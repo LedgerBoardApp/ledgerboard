@@ -398,6 +398,6 @@ test('the sample creates an editable cloud starting point in this tab', async ({
   await expect(page.getByTestId('topbar-title')).toHaveText('Web app on AWS');
   await expect.poll(() => page.evaluate(() => Object.values(window.LedgerBoardStudio.store.getState().document.pages.p1.objects)
     .some((object) => object.shape === 'cloud-boundaries.aws-cloud'))).toBe(true);
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await page.getByRole('button', { name: 'Diagrams, back to all', exact: true }).click();
   await expect(home(page).getByRole('button', { name: /^Web app on AWS(?: |$)/ })).toBeVisible();
 });

@@ -238,6 +238,84 @@ test.describe('settings view', () => {
     await expect(page.locator('#cardAssignee option')).toHaveCount(6);
   });
 
+  test('removes the person by ID when an external edit reorders people during confirmation', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    await page.locator('#addPersonButton').click();
+    const person = page.locator('#peopleList .person-row').last();
+    await person.getByLabel('Person name').fill('Unassigned person');
+    await person.getByLabel('Person name').blur();
+    await saveNow(page);
+    await person.getByRole('button', { name: 'Remove Unassigned person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const config = model.parseConfig(harness.configSource());
+      config.people.unshift(config.people.pop());
+      harness.externalWrite({ configSource: model.serializeConfig(harness.configSource(), config) });
+    });
+    await expect(page.locator('#peopleList .person-row').first().getByLabel('Person name')).toHaveValue('Unassigned person');
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Remove person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#peopleList .person-row')).toHaveCount(4);
+    await expect(page.locator('#peopleList input[aria-label="Person name"]').first()).toHaveValue('Alex Smith');
+    await expect(page.locator('#peopleList input[aria-label="Person name"]').last()).toHaveValue('Priya Shah');
+    await expect(page.getByRole('button', { name: 'Remove Unassigned person' })).toHaveCount(0);
+    await saveNow(page);
+    expect(await configSource(page)).not.toContain('"id": "person-5"');
+  });
+
+  test('checks ticket assignments again before removing a person after confirmation', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    await page.locator('#addPersonButton').click();
+    const person = page.locator('#peopleList .person-row').last();
+    await person.getByLabel('Person name').fill('New assignee');
+    await person.getByLabel('Person name').blur();
+    await saveNow(page);
+    await person.getByRole('button', { name: 'Remove New assignee' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      model.findCard(board, 'AO-002').card.detailValues.assignee = 'person-5';
+      harness.externalWrite({ boardSource: model.serializeBoard(board) });
+    });
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('New assignee');
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Remove person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#peopleList .person-row')).toHaveCount(5);
+    await expect(page.locator('.toast[data-tone="error"]')).toHaveText('New assignee has 1 ticket. Give it to someone else first.');
+    expect(await configSource(page)).toContain('"id": "person-5"');
+  });
+
+  test('leaves the people list alone when the person disappears during confirmation', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    await page.locator('#addPersonButton').click();
+    const person = page.locator('#peopleList .person-row').last();
+    await person.getByLabel('Person name').fill('Removed elsewhere');
+    await person.getByLabel('Person name').blur();
+    await saveNow(page);
+    await person.getByRole('button', { name: 'Remove Removed elsewhere' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const config = model.parseConfig(harness.configSource());
+      config.people = config.people.filter((item) => item.id !== 'person-5');
+      harness.externalWrite({ configSource: model.serializeConfig(harness.configSource(), config) });
+    });
+    await expect(page.locator('#peopleList .person-row')).toHaveCount(4);
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Remove person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#peopleList input[aria-label="Person name"]').first()).toHaveValue('Alex Smith');
+    await expect(page.locator('.toast[data-tone="warning"]')).toContainText('This person is no longer in the people list.');
+    expect(await configSource(page)).not.toContain('"id": "person-5"');
+  });
+
   for (const directory of [
     { list: '#entityList', add: '#addEntityButton', name: 'Label name', id: 'Label ID', initialId: 'label-4', kind: 'label' },
     { list: '#peopleList', add: '#addPersonButton', name: 'Person name', id: 'Person ID', initialId: 'person-5', kind: 'person' },

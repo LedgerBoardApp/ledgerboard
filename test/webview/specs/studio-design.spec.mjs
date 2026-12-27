@@ -456,7 +456,7 @@ test('the sample gallery picture grows and returns to its own gallery card', asy
   await pictureTransitions(page);
   await launch.click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Launch flow');
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await page.getByRole('button', { name: 'Diagrams, back to all', exact: true }).click();
   await expect(launch).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__pictureTransitions)).toEqual([
     { source: 'studio-home__thumb', target: 'studioCanvasHost', picture: { inert: true, pointer: 'none', objects: 8 } },

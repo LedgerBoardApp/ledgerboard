@@ -2,6 +2,16 @@ import { expect, test } from '@playwright/test';
 
 import { boardAction, boardSource, holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
 
+test.describe('saved time', () => {
+  test.use({ locale: 'en-US', timezoneId: 'UTC' });
+
+  test('uses the browser clock settings without seconds', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-04-03T15:04:00Z') });
+    await openBoard(page);
+    await expect(page.locator('#statusMessage')).toContainText('Saved in the folder harness, 3:04 PM');
+  });
+});
+
 test.describe('load, save, and recovery states', () => {
   test('autosaves ordinary edits after the brief pending state without a review dialog', async ({ page }) => {
     await page.clock.install();
@@ -129,6 +139,70 @@ test.describe('load, save, and recovery states', () => {
     await page.locator('#appConfirmDialog').getByRole('button', { name: 'Replace files' }).click();
     await waitForSaved(page);
     expect(await boardSource(page)).toContain('Pending local replacement');
+  });
+
+  test('does not replace files when a newer review arrives during confirmation', async ({ page }) => {
+    await openBoard(page);
+    await holdOrdinaryAutosave(page);
+    await page.evaluate(() => window.addEventListener('message', (event) => {
+      if (event.data?.type === 'saveReview') window.__lastSaveReview = event.data;
+    }));
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Keep the first review separate');
+    await page.locator('#cardPanelClose').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      harness.replaceSources({ boardSource: `${harness.boardSource()}\n` });
+    });
+    await page.locator('#replaceReviewedButton').click();
+    await expect(page.locator('#reviewLatestButton')).toBeVisible();
+    await page.locator('#reviewLatestButton').click();
+    await expect(page.locator('#saveReviewDetails')).toContainText('Changes since the original base: BOARD.md');
+    await expect(page.locator('#replaceReviewedButton')).toBeEnabled();
+    await page.locator('#replaceReviewedButton').click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    const previous = await page.evaluate(() => window.ledgerboardHarness.posted.filter((message) => message.type === 'confirmSave').map((message) => message.operationId));
+    await page.evaluate(() => {
+      const message = window.__lastSaveReview;
+      window.__replacementReview = `${message.review.operationId}-new`;
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        ...message, requestId: undefined, review: { ...message.review, operationId: window.__replacementReview, changes: [] },
+      } }));
+    });
+    await expect.poll(() => page.evaluate(() => window.__lastSaveReview.review.operationId))
+      .toBe(await page.evaluate(() => window.__replacementReview));
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Replace files' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('.toast[data-tone="warning"]')).toContainText('The review changed');
+    expect(await page.evaluate(() => window.ledgerboardHarness.posted.filter((message) => message.type === 'confirmSave').map((message) => message.operationId))).toEqual(previous);
+  });
+
+  test('does not reload unsaved work when the files change during confirmation', async ({ page }) => {
+    await openBoard(page);
+    await holdOrdinaryAutosave(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Keep this local edit');
+    await page.locator('#cardPanelClose').click();
+    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await expect(page.locator('#externalChangeNotice')).toBeVisible();
+    await boardAction(page, '#reloadButton');
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      model.findCard(board, 'AO-002').card.title = 'External edit during confirmation';
+      harness.externalWrite({ boardSource: model.serializeBoard(board) });
+    });
+    await expect(page.locator('#externalChangeNotice')).toBeHidden();
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Reload board' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('.toast[data-tone="warning"]')).toContainText('The board changed');
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Keep this local edit');
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('reload'))).toBeNull();
   });
 
   test('retains the original partial evidence when a later recovery read fails', async ({ page }) => {

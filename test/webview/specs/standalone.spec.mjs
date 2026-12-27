@@ -82,6 +82,11 @@ async function installStandaloneFolder(
         if (!handles[name] || window.__standaloneMissing.has(name)) throw new window.DOMException(`${name} missing`, 'NotFoundError');
         return handles[name];
       },
+      entries: async function* () {
+        for (const [name, handle] of Object.entries(handles)) {
+          if (!window.__standaloneMissing.has(name)) yield [name, handle];
+        }
+      },
     };
     window.__standaloneDirectory = directory;
     window.showDirectoryPicker = async () => directory;
@@ -1719,7 +1724,7 @@ test('remembers only the selected directory handle and disconnects without delet
       });
     };
   }));
-  expect(stored).toEqual({ keys: ['handle', 'kind', 'opfs'], kind: 'directory' });
+  expect(stored).toEqual({ keys: ['handle', 'kind'], kind: 'directory' });
 
   await page.reload();
   await expect(page.locator('#welcomePanel')).toBeHidden();

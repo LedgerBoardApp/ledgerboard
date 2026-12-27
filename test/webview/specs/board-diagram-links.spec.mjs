@@ -345,7 +345,9 @@ test('sample pictures and gallery stay inside the sample', async ({ page }) => {
   await expect(page.locator('[data-testid="home-card"]')).toHaveCount(7);
   await page.locator('[data-testid="home-card-open"]').filter({ hasText: 'Hosting on Azure' }).click();
   await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Hosting on Azure');
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  const back = page.getByRole('button', { name: 'Diagrams, back to all', exact: true });
+  await expect(back).toHaveText('Diagrams');
+  await back.click();
   await expect(page.locator('[data-testid="home-card"]')).toHaveCount(7);
   await page.locator('[data-testid="home-card-open"]').filter({ hasText: 'Hosting on Azure' }).click();
   await page.locator('#startBoardLink').click();

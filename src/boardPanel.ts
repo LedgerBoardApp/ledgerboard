@@ -350,7 +350,6 @@ export class BoardPanel implements vscode.Disposable {
     } catch (error) {
       if (saveOperation && !this.isCurrentSaveOperation(saveOperation)) {return;}
       this.finishSaveOperation(saveOperation);
-      const messageText = errorMessage(error);
       const isSaveMessage = ['save', 'stageSave', 'confirmSave', 'retrySave'].includes(message.type ?? '');
       const serialized = isSaveMessage || message.type === 'reload'
         ? storageContract.serializeError(error)
@@ -377,9 +376,6 @@ export class BoardPanel implements vscode.Disposable {
           ...saveFailure,
           ...(message.requestId ? { requestId: message.requestId } : {}),
         });
-      }
-      if (messageType === 'loadError') {
-        void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository?.name ?? 'the board'}: ${messageText}`);
       }
     }
   }
@@ -715,8 +711,12 @@ export class BoardPanel implements vscode.Disposable {
     return this.panel.webview.postMessage(message);
   }
 
+  private notifyLoadError(error: unknown): void {
+    void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository?.name ?? 'the board'}: ${errorMessage(error)}`);
+  }
+
   private async postLoadError(error: unknown): Promise<void> {
-    await this.postBoardMessage({
+    const posted = await this.postBoardMessage({
       type: 'loadError',
       message: errorMessage(error),
       code: error && typeof error === 'object' && 'code' in error ? error.code : null,
@@ -731,6 +731,7 @@ export class BoardPanel implements vscode.Disposable {
       historySource: error && typeof error === 'object' && 'historySource' in error ? error.historySource : null,
       canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
     });
+    if (!posted) {this.notifyLoadError(error);}
   }
 
   /**

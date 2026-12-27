@@ -115,7 +115,7 @@ test('every starting point opens at full size and stays editable in both themes'
       }
       await shot(page, null, `starting-${choice.id}-${dark ? 'dark' : 'light'}`);
     }
-    await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+    await page.getByRole('button', { name: 'Diagrams, back to all', exact: true }).click();
     await expect(home).toBeVisible();
   }
   expect(errors).toEqual([]);

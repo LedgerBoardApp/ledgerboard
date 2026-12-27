@@ -144,10 +144,12 @@ suite('Extension Test Suite', function () {
 			await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(boardSource));
 			const panel = Reflect.construct(BoardPanel, [boardPanelContext(), undefined]) as BoardPanel;
 			const messages: Array<Record<string, unknown>> = [];
+			const notices: string[] = [];
 			Reflect.set(panel, 'postBoardMessage', (message: Record<string, unknown>) => {
 				messages.push(message);
 				return Promise.resolve(true);
 			});
+			Reflect.set(panel, 'notifyLoadError', (error: unknown) => { notices.push(String(error)); });
 			try {
 				let failure: unknown;
 				try { await panel.setRepository(repository); } catch (error) { failure = error; }
@@ -166,6 +168,16 @@ suite('Extension Test Suite', function () {
 				assert.equal(message.historySource, bundle.historySource);
 
 				const handle = Reflect.get(panel, 'handleMessage').bind(panel);
+				Reflect.set(panel, 'repository', repository);
+				await handle({ type: 'reload' });
+				assert.deepEqual(notices, []);
+				Reflect.set(panel, 'postBoardMessage', (message: Record<string, unknown>) => {
+					messages.push(message);
+					return Promise.resolve(false);
+				});
+				await handle({ type: 'reload' });
+				assert.equal(notices.length, 1);
+				assert.match(notices[0], /Missing label configuration: missing-label/);
 				await handle({ type: 'openBoardFile', fileName: CONFIG_FILE });
 				assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), repository.uri(CONFIG_FILE).toString());
 				await handle({ type: 'openBoardFile', fileName: '../outside.md' });

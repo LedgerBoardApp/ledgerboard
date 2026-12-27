@@ -489,13 +489,13 @@
       sampleReturn.hidden = !current.file?.sample;
       const backLabel = ctx.sample?.backLabel?.() || `Back to ticket ${ctx.sample?.ticket?.() || "AO-007"}`;
       sampleReturn.querySelector("span").textContent = backLabel.startsWith("Back to diagrams") ? "Diagrams" : backLabel.replace(/^Back to ticket\s+/i, "") || "Ticket";
-      sampleReturn.setAttribute("aria-label", backLabel.startsWith("Back to diagrams") ? "Diagrams" : `${backLabel.replace(/^Back to ticket\s+/i, "") || "Ticket"}, back to ticket`);
+      sampleReturn.setAttribute("aria-label", backLabel.startsWith("Back to diagrams") ? "Diagrams, back to all" : `${backLabel.replace(/^Back to ticket\s+/i, "") || "Ticket"}, back to ticket`);
       ticketLink.hidden = !open;
       homeButton.hidden = !open || Boolean(current.file?.sample);
       const ticketBack = !current.file?.sample && ctx.backLabel?.();
       homeButton.querySelector("span").textContent = ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") || "Ticket" : "Diagrams";
       homeButton.title = ticketBack || "All diagrams";
-      homeButton.setAttribute("aria-label", ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") + ", back to ticket" : "Diagrams, all diagrams");
+      homeButton.setAttribute("aria-label", ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") + ", back to ticket" : "Diagrams, back to all");
       homeTitle.hidden = open;
       titleWrap.hidden = !open;
       saveButton.hidden = !open;

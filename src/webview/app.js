@@ -2441,9 +2441,8 @@
     return boardSwitch;
   }
 
-  function finishBoardSwitch({ restore = false } = {}) {
-    const switching = boardSwitch;
-    if (!switching) return;
+  function finishBoardSwitch({ restore = false, switching = boardSwitch } = {}) {
+    if (!switching || boardSwitch !== switching) return;
     boardSwitch = null;
     elements.boardView.inert = false;
     elements.boardToolGroup.inert = false;
@@ -3612,10 +3611,24 @@
   }
 
   async function askBoardQuestion(title, copy, confirmLabel, opener = document.activeElement) {
-    return await showAppConfirmation({ title, copy, opener, actions: [
+    const target = {
+      identity: state.boardIdentity, project: state.project?.id, storage: state.storageMode,
+      board: state.boardSource, config: state.configSource, history: state.historySource,
+      external: state.externalChange, merge: state.mergeExternal, recovery: state.storageRecovery,
+    };
+    const answer = await showAppConfirmation({ title, copy, opener, actions: [
       { id: "cancel", label: "Keep it", primary: true },
       { id: "confirm", label: confirmLabel, danger: true },
-    ] }) === "confirm";
+    ] });
+    if (answer !== "confirm") return false;
+    if (target.identity !== state.boardIdentity || target.project !== state.project?.id || target.storage !== state.storageMode
+        || target.external !== state.externalChange || target.merge !== state.mergeExternal || target.recovery !== state.storageRecovery
+        || (target.board !== state.boardSource || target.config !== state.configSource || target.history !== state.historySource)
+          && (hasPendingBoardChanges() || state.externalChange || state.mergeExternal)) {
+      showToast("The board changed while this question was open. Check it and try again.", "warning");
+      return false;
+    }
+    return true;
   }
 
   function chooseProjectOneDrive(custom = false) {
@@ -4624,23 +4637,25 @@
       return;
     }
     if (keepUnfinishedCard()) return;
-    beginBoardSwitch("folder");
+    const switching = beginBoardSwitch("folder");
     if (!await settleProjectWork()) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
+    if (boardSwitch !== switching) return;
     if (state.storageMode === "google-drive") {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       openGoogleDriveConnection();
       return;
     }
     if (hasPendingBoardChanges()
         && !await askBoardQuestion("Leave this board?", "Changes that are not saved or exported would be lost. Keep a copy before opening another board.", "Leave board")) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
+    if (boardSwitch !== switching) return;
     if (standalone && !state.directoryCanChoose) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       elements.importBoardFilesInput.click();
       return;
     }
@@ -4649,16 +4664,18 @@
 
   async function openSavedRepository({ entryAction = false } = {}) {
     if (keepUnfinishedCard()) return;
-    beginBoardSwitch("folder");
+    const switching = beginBoardSwitch("folder");
     if (!await settleProjectWork()) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
+    if (boardSwitch !== switching) return;
     if (hasPendingBoardChanges()
         && !await askBoardQuestion("Leave this board?", "Changes that are not saved or exported would be lost. Keep a copy before opening another board.", "Leave board")) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
+    if (boardSwitch !== switching) return;
     vscode.postMessage({ type: "openSavedBoard", ...(entryAction ? { entryAction: true } : {}) });
   }
 
@@ -4731,18 +4748,20 @@
 
   async function importFiles(files) {
     if (keepUnfinishedCard()) return;
-    beginBoardSwitch("folder");
+    const switching = beginBoardSwitch("folder");
     if (!await settleProjectWork()) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
+    if (boardSwitch !== switching) return;
     if (hasPendingBoardChanges()
         && !await askBoardQuestion("Import another board?", "Changes that are not saved or exported would be lost when this board is replaced.", "Import board")) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
+    if (boardSwitch !== switching) return;
     if (files.length === 0) {
-      finishBoardSwitch({ restore: true });
+      finishBoardSwitch({ restore: true, switching });
       return;
     }
     vscode.postMessage({ type: "importBoardFiles", files });
@@ -9499,7 +9518,7 @@
     remove.addEventListener("click", () => {
       const entry = directoryRows.get(row).item;
       if (isPerson) {
-        removePerson(state.config.people.indexOf(entry));
+        removePerson(entry.id);
       } else {
         requestLabelRemoval(entry.id, remove);
       }
@@ -9565,21 +9584,45 @@
     lastRow?.querySelector("input[type='text']")?.select();
   }
 
-  async function removePerson(index) {
-    const person = state.config.people[index];
-    const usage = state.board
-      ? state.board.columns.flatMap((column) => column.cards)
-        .filter((card) => card.detailValues.assignee === person.id)
-      : [];
-    if (usage.length > 0) {
-      showError(new Error(`${person.name} has ${usage.length} ticket${usage.length === 1 ? "" : "s"}. Give ${usage.length === 1 ? "it" : "them"} to someone else first.`));
+  function personRemoveButton(id) {
+    return [...elements.peopleList.children].find((row) => row.dataset.directoryId === id)?.querySelector(".remove-person-button");
+  }
+
+  function personTicketCount(id) {
+    return state.board?.columns.flatMap((column) => column.cards).filter((card) => card.detailValues.assignee === id).length || 0;
+  }
+
+  function personRemovalError(person, usage) {
+    showError(new Error(`${person.name} has ${usage} ticket${usage === 1 ? "" : "s"}. Give ${usage === 1 ? "it" : "them"} to someone else first.`));
+  }
+
+  async function removePerson(id) {
+    const person = state.config.people.find((item) => item.id === id);
+    if (!person) return;
+    const usage = personTicketCount(id);
+    if (usage > 0) {
+      personRemovalError(person, usage);
       return;
     }
     if (!await showAppConfirmation({ title: `Remove ${person.name}?`,
       copy: "This person will no longer appear in the people list. No tickets use this person.",
-      opener: elements.peopleList.children[index]?.querySelector(".remove-person-button"),
+      opener: personRemoveButton(id),
       actions: [{ id: "cancel", label: "Keep person", primary: true }, { id: "remove", label: "Remove person", danger: true }] })
         .then((answer) => answer === "remove")) {
+      personRemoveButton(id)?.focus();
+      return;
+    }
+    const index = state.config.people.findIndex((item) => item.id === id);
+    if (index < 0) {
+      showToast("This person is no longer in the people list.", "warning");
+      elements.addPersonButton.focus();
+      return;
+    }
+    const current = state.config.people[index];
+    const currentUsage = personTicketCount(id);
+    if (currentUsage > 0) {
+      personRemovalError(current, currentUsage);
+      personRemoveButton(id)?.focus();
       return;
     }
     state.config.people.splice(index, 1);
@@ -9587,6 +9630,7 @@
     renderSettings();
     populateAssigneeFilter();
     populatePersonOptions();
+    elements.addPersonButton.focus();
   }
 
   function changeEntityId(entity, input) {
@@ -12260,10 +12304,15 @@
     if (!review || elements.replaceReviewedButton.disabled) return;
     if (!reviewedBundleMatchesBase(review)
         && !await askBoardQuestion("Replace the changed files?", "The files changed after you began editing. The reviewed changes would replace what is in the files now.", "Replace files")) return;
+    if (state.saveReview !== review) {
+      showToast("The review changed. Check it again before replacing the files.", "warning");
+      return;
+    }
     writeReviewedSave(review);
   }
 
   function writeReviewedSave(review) {
+    if (state.saveReview !== review) return;
     elements.saveReviewDialog.close();
     if (!state.pendingSave) return;
     state.saveInFlight = true;
@@ -12650,9 +12699,8 @@
 
   function formatTime(date) {
     return new Intl.DateTimeFormat(undefined, {
-      hour: "2-digit",
+      hour: "numeric",
       minute: "2-digit",
-      hourCycle: "h23",
     }).format(date);
   }
 
