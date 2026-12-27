@@ -17,6 +17,7 @@ test('reports opens at its heading and shows tickets in a right-hand panel', asy
   await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reports', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Tickets', exact: true })).toBeVisible();
+  await expect(page.locator('.metric-grid')).toHaveAttribute('aria-label', 'Key numbers');
   await expect(page.locator('#analyticsDrilldownPanel')).toBeHidden();
   await expect(page.locator('#analyticsDetails')).not.toContainText(/\b(Unavailable|WIP|P85|drill-down|ledger|aggregates|assignee)\b/i);
   const open = page.locator('#analyticsTitle button').first();
