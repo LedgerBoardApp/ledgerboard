@@ -277,13 +277,13 @@ for (const mode of ['VS Code', 'site']) {
     await drawer.getByRole('button', { name: 'Close' }).click();
     await (mode === 'VS Code' ? page.locator('#diagramsTab') : page.locator('#startDiagramsLink')).click();
     await expect(page.locator('#studioCanvas')).toBeVisible();
-    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams', exact: true })).toBeVisible();
+    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams, all diagrams', exact: true })).toBeVisible();
     if (mode === 'site') {
       await page.locator('#startDiagramsLink').click();
       await expect(page.locator('#studioHome')).toBeVisible();
       await expect(page.locator('#studioCanvas')).toBeHidden();
     } else {
-      await page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams', exact: true }).click();
+      await page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams, all diagrams', exact: true }).click();
       await expect(page.locator('#studioHome')).toBeVisible();
     }
     expect(errors).toEqual([]);
@@ -306,7 +306,7 @@ for (const mode of ['VS Code', 'site']) {
     await expect(page.locator('[data-card-id="AO-001"]')).toBeFocused();
     await (mode === 'VS Code' ? page.locator('#diagramsTab') : page.locator('#startDiagramsLink')).click();
     await expect(page.locator('#studioCanvas')).toBeVisible();
-    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams', exact: true })).toBeVisible();
+    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams, all diagrams', exact: true })).toBeVisible();
   });
 }
 
