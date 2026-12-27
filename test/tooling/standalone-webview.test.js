@@ -151,26 +151,23 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = ['app', 'board-model', 'standalone'].includes(name);
+    const syntax = ['app', 'board-model', 'diagram-links', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: name === 'app' ? 'inline' : 'none', minifyWhitespace: true,
-      minifyIdentifiers: ['app', 'board-model', 'standalone'].includes(name),
-      minifySyntax: syntax, keepNames: name === 'standalone',
+      charset: 'utf8', legalComments: ['app', 'standalone'].includes(name) ? 'inline' : 'none', minifyWhitespace: true,
+      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'standalone'].includes(name),
+      minifySyntax: syntax,
     }).code.trimEnd() : source;
-    if (syntax) {
+    const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name];
+    if (wrapper) {
       expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
-        `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+        `(function ${wrapper}(`);
     }
-    if (name === 'app') {
-      const binding = expected.match(/\/\*! @ledgerboard-name:hasUnsavedLocalWork \*\/\s*function\s+([A-Za-z_$][\w$]*)/)?.[1];
+    if (name === 'app' || name === 'standalone') {
+      const debug = name === 'app' ? 'hasUnsavedLocalWork' : 'resumeProject';
+      const binding = expected.match(new RegExp(`/\\*! @ledgerboard-name:${debug} \\*/\\s*(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)`))?.[1];
       assert.ok(binding);
-      expected = expected.replace('/*! @ledgerboard-name:hasUnsavedLocalWork */', '')
-        .replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'hasUnsavedLocalWork');
-    }
-    if (name === 'standalone') {
-      const binding = expected.match(/\b[A-Za-z_$][\w$]*\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*"resumeProject"\s*\)/)?.[1];
-      assert.ok(binding);
-      expected = expected.replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'resumeProject');
+      expected = expected.replace(`/*! @ledgerboard-name:${debug} */`, '')
+        .replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), debug);
     }
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
@@ -184,6 +181,17 @@ test('the generated webview does not inject HTML indentation into classic script
       assert.ok(script.source.includes('function resumeProject'), name);
     }
   }
+});
+
+test('the compact diagram links retain their public API', () => {
+  const html = buildWebviewHtml();
+  const script = [...html.matchAll(/<script nonce="[^"]+" data-ledgerboard-module="diagram-links">([\s\S]*?)<\/script>/g)][0]?.[1];
+  assert.ok(script);
+  const window = {};
+  vm.runInNewContext(script, { window });
+  assert.equal(window.LedgerBoardDiagramLinks.metadata('["ledgerdraw",2,{"id":"p1","title":"Plan","tickets":["AO-001"]}]').title, 'Plan');
+  assert.equal(window.LedgerBoardDiagramLinks.nameOf({ name: 'Plan.ledgerdraw' }), 'Plan');
+  assert.equal(typeof window.LedgerBoardDiagramLinks.create, 'function');
 });
 
 test('the compact board model retains its public API and can merge a board', () => {

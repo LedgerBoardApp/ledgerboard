@@ -1540,6 +1540,7 @@
     return null;
   }
 
+  /*! @ledgerboard-name:resumeProject */
   async function resumeProject() {
     const store = getProjectStore();
     if (!store) return false;

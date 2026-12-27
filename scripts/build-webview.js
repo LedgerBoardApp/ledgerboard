@@ -10,9 +10,11 @@ const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src', 'webview');
 const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 const SYNTAX_COMPACT = new Set(['app.js', 'board-model.js', 'entry.js', 'standalone.js', 'ticket-panel.js',
-  'storage-contract.js', 'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js']);
+  'storage-contract.js', 'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js',
+  'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js']);
 const IDENTIFIER_COMPACT = new Set(['app.js', 'entry.js', 'board-model.js', 'ticket-panel.js', 'storage-contract.js', 'standalone.js',
-  'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js']);
+  'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js',
+  'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js']);
 const NAMED_DEBUG_FUNCTIONS = new Map([['app.js', ['hasUnsavedLocalWork']], ['standalone.js', ['resumeProject']]]);
 
 function readSource(fileName) {
@@ -75,22 +77,19 @@ function inlineScript(source, moduleName, spaces = 6) {
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
   // Keep cold scripts compact without renaming public APIs or changing literals.
-  const wrapper = source.match(/^\s*(?:\/\/[^\n]*\n\s*)*\(function ([A-Za-z_$][\w$]*)\s*\(/)?.[1];
+  const wrapper = source.match(/^\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*\(function ([A-Za-z_$][\w$]*)\s*\(/)?.[1];
   source = transformSync(source, {
     charset: 'utf8',
-    legalComments: fileName === 'app.js' ? 'inline' : 'none',
+    legalComments: ['app.js', 'standalone.js'].includes(fileName) ? 'inline' : 'none',
     minifyWhitespace: true,
     minifyIdentifiers: IDENTIFIER_COMPACT.has(fileName),
     minifySyntax: SYNTAX_COMPACT.has(fileName),
-    keepNames: fileName === 'standalone.js',
   }).code;
   // esbuild drops a named IIFE when it is not recursive; keep the named startup/debugging boundary.
   if (wrapper && SYNTAX_COMPACT.has(fileName)) source = source.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/, `(function ${wrapper}(`);
   for (const name of NAMED_DEBUG_FUNCTIONS.get(fileName) || []) {
     const marker = `/*! @ledgerboard-name:${name} */`;
-    const binding = fileName === 'app.js'
-      ? source.match(new RegExp(`/\\*! @ledgerboard-name:${name} \\*/\\s*function\\s+([A-Za-z_$][\\w$]*)`))?.[1]
-      : source.match(new RegExp(`\\b[A-Za-z_$][\\w$]*\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*,\\s*${JSON.stringify(name)}\\s*\\)`))?.[1];
+    const binding = source.match(new RegExp(`/\\*! @ledgerboard-name:${name} \\*/\\s*(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)`))?.[1];
     if (!binding) throw new Error(`Missing compact debugging name: ${fileName} ${name}`);
     source = source.replace(marker, '').replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), name);
   }
