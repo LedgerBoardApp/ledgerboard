@@ -56,7 +56,7 @@
     return { board: added ? numbering.serializeBoard(local) : board, numbers };
   }
   function pendingAfterSave(pending, step, request, numbering) {
-    if (!pending || !step || pending.saveId && pending.saveId !== step.saveId || !pending.saveId && step.saveId && pending.owner && request.owner && pending.owner !== request.owner) return pending;
+    if (!pending || !step || pending.saveId && pending.saveId !== step.saveId || !pending.saveId && step.saveId && pending.owner && request?.owner && pending.owner !== request.owner) return pending;
     if (sameRequest(step, pending) || sameSources(pending, step.bundle)) return null;
     if (pending.baseSaveId === step.saveId) return pending;
     if (!step.saveId || pending.saveId !== step.saveId) return pending;
@@ -399,7 +399,7 @@
         if (expected !== undefined && (!current || Object.entries(expected).some(([field, source]) => current[field] !== source))) return current;
         if (!value?.saveId) return value;
         const step = findSave(known, value.saveId, value.owner);
-        const next = step?.bundle ? pendingAfterSave(value, step, step.request, numbering) : value;
+        const next = step?.bundle ? pendingAfterSave(value, step, step, numbering) : value;
         return !next && current?.saveId === value.saveId && current.baseSaveId === value.saveId && !sameRequest(step, current)
           && !sameSources(current, step?.bundle) ? current : next;
       }
