@@ -42,8 +42,8 @@ test.describe('board rendering', () => {
   test('reports board statistics from the loaded bundle', async ({ page }) => {
     await openBoard(page);
 
-    await expect(page.locator('#statusTotal')).toHaveText('5 WIP tickets');
-    await expect(page.locator('#historyEventCount')).toHaveText('3 events');
+    await expect(page.locator('#statusTotal')).toHaveText('5 open tickets');
+    expect(await page.evaluate(() => window.LedgerBoardModel.parseHistory(window.ledgerboardHarness.historySource()).events.length)).toBe(3);
     await expect(page.locator('#activeCount')).toHaveText('5');
     await expect(page.locator('#doingCount')).toHaveText('1');
     await expect(page.locator('#blockedCount')).toHaveText('1');

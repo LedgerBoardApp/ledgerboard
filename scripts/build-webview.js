@@ -106,6 +106,7 @@ function inlineSampleData() {
 // import a sibling by URL. Each dependency-free ES module keeps its own scope
 // inside one classic script, and its exports are published together.
 const DIAGRAM_MODULES = [
+  'diagram-keyboard.mjs',
   'diagram-document.mjs',
   'diagram-codec.mjs',
   'diagram-transaction.mjs',
@@ -207,10 +208,14 @@ function inlineScripts(fileNames) {
 
 function buildWebviewHtml(_options = {}) {
   const thumbnailFiles = THUMBNAIL_MODULES.flatMap(([, files]) => files);
-  const diagramModules = DIAGRAM_MODULES.filter((file) => !thumbnailFiles.includes(file));
+  const diagramModules = DIAGRAM_MODULES.filter((file) => !thumbnailFiles.includes(file) && file !== 'diagram-keyboard.mjs');
   const landing = Object.entries(buildLandingDemo()).reduce((html, [name, content]) =>
     html.replace(`<!-- LEDGERBOARD_LANDING_${name} -->`, () => content), readSource('landing.html'))
     .replace('<!-- LEDGERBOARD_MONO -->', () => inlineTheme(true));
+  // Keep the deferred Studio compact without renaming its shared exports.
+  const diagramBundle = transformSync(bundleModules(diagramModules, 'LedgerBoardDiagram', [...thumbnailFiles, 'diagram-keyboard.mjs']), {
+    charset: 'utf8', minifyWhitespace: true, legalComments: 'inline',
+  }).code;
   const prior = [];
   const thumbnails = THUMBNAIL_MODULES.map(([name, files]) => {
     const script = inlineScript(bundleModules(files, 'LedgerBoardDiagram', prior, { thumbnail: true }), name);
@@ -228,6 +233,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_LANDING -->', indent(landing, 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
+    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineScript(bundleModules(['diagram-keyboard.mjs'], 'LedgerBoardKeyboard'), 'diagram-keyboard')],
     ['    <!-- LEDGERBOARD_ENTRY -->', inlineCritical('entry.js')],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineCritical('build-info.js')],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineCritical('storage-contract.js')],
@@ -249,7 +255,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_GITHUB_AUTH -->', inlineScript(readSource('diagram-github-auth.js'), 'diagram-github-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_THUMBNAILS -->', thumbnails],
-    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram', thumbnailFiles), 'diagram-modules')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(diagramBundle, 'diagram-modules')],
     ['    <!-- LEDGERBOARD_STUDIO_BASE -->', inlineScripts(STUDIO_BASE_SCRIPTS)],
     ['    <!-- LEDGERBOARD_STUDIO_CANVAS -->', inlineScripts(STUDIO_CANVAS_SCRIPTS)],
     ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineCritical('diagram-editor.js', 'diagram-editor')],

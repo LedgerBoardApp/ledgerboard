@@ -911,7 +911,7 @@
   }
 
   async function initializeComputerBoard(directory) {
-    const bundle = window.LedgerBoardModel.createDraftBundle();
+    const bundle = window.LedgerBoardModel.createDraftBundle({ timeZone: window.LedgerBoardModel.computerTimeZone() });
     const config = window.LedgerBoardModel.parseConfig(bundle.configSource);
     config.workspace.boardTitle = directory.name;
     bundle.configSource = window.LedgerBoardModel.serializeConfig(bundle.configSource, config);
@@ -1369,7 +1369,7 @@
       record = await store.update(record.id, { kind: "board", ...(name && !record.name ? { name } : {}) });
     }
     if (kind === "board") {
-      const bundle = window.LedgerBoardModel.createDraftBundle();
+      const bundle = window.LedgerBoardModel.createDraftBundle({ timeZone: window.LedgerBoardModel.computerTimeZone() });
       const entries = [];
       for (const [index, name] of Object.values(FILES).entries()) {
         if (await store.read(record.id, name) === null) {
@@ -2327,7 +2327,7 @@
       await ensureProject("board", { fresh: !join && fresh });
       return;
     }
-    draftBundle = { ...window.LedgerBoardModel.createDraftBundle(), rootName: "Untitled project", needsExport: true };
+    draftBundle = { ...window.LedgerBoardModel.createDraftBundle({ timeZone: window.LedgerBoardModel.computerTimeZone() }), rootName: "Untitled project", needsExport: true };
     await load();
     await reportDirectoryState();
   }

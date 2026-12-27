@@ -82,7 +82,8 @@ export interface GoogleDriveModel {
     events: HistoryEvent[];
     changedFiles: StorageBundleFile[];
   };
-  createDefaultConfig(): unknown;
+  computerTimeZone(): string;
+  createDefaultConfig(timeZone?: string): unknown;
   serializeConfig(markdown: string, config: unknown): string;
 }
 

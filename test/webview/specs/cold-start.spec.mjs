@@ -8,7 +8,7 @@ test('the first board action is ready without mounting hidden Studio or computin
   await expect(page.locator('#addCardButton')).toBeEnabled();
   await expect(page.locator('#studioCanvasHost')).not.toHaveClass(/studio-canvas-ready/);
   await expect(page.locator('#studioTabDiagrams')).toHaveCount(0);
-  await expect(page.locator('#metricActive')).toHaveText('0');
+  await expect(page.locator('#metricActive strong')).toHaveText('0');
   expect(await page.evaluate(() => typeof window.LedgerBoardStart)).toBe('undefined');
   expect(await page.evaluate(() => window.ledgerboardHarness.posted
     .filter(({ type }) => ['diagramDriveStatus', 'diagramOneDriveStatus', 'diagramTree'].includes(type)))).toEqual([]);
@@ -19,7 +19,8 @@ test('the first board action is ready without mounting hidden Studio or computin
   await page.locator('#quickAddComposer').getByRole('button', { name: 'Cancel' }).click();
 
   await page.locator('#boardAnalyticsButton').click();
-  await expect(page.locator('#metricActive')).toHaveText('5');
+  await page.locator('#analyticsDetailedToggle').click();
+  await expect(page.locator('#metricActive strong')).toHaveText('5');
   await expect(page.locator('#statusChart')).not.toBeEmpty();
   await page.locator('.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);

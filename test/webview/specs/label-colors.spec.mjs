@@ -7,6 +7,10 @@ const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.con
 test.describe('label colors', () => {
   test('applies, persists, and reloads a committed label color change', async ({ page }) => {
     await openBoard(page);
+    await page.locator('#boardAnalyticsButton').click();
+    await page.locator('#analyticsDetailedToggle').click();
+    await expect(page.locator('#entityChart')).toContainText('Northstar launch');
+    await page.locator('.view-tab[data-view="board"]').click();
     await openSettings(page, 'people');
 
     await page.getByLabel('Northstar launch color').evaluate((input) => {

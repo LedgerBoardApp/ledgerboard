@@ -124,7 +124,31 @@
 
 <dialog class="start-dialog" id="startGuideDialog" aria-labelledby="startGuideTitle">
   <button class="start-icon-btn start-close" id="startGuideClose" type="button" aria-label="Close"><svg class="start-icon" aria-hidden="true"><use href="#start-close"/></svg></button>
-  <section id="startGuidePane" hidden><h2 id="startGuideTitle">Quick guide</h2><h3 class="coral">Plan with a board</h3><p>Start a board or open a dedicated Markdown folder. Press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to search. <kbd>Enter</kbd> adds it and keeps quick add open; <kbd>Shift</kbd>+<kbd>Enter</kbd> makes a new line and <kbd>Escape</kbd> closes it. Drag a ticket, edit its status, or use <kbd>Alt</kbd>+<kbd>Left</kbd> or <kbd>Alt</kbd>+<kbd>Right</kbd> to move it between columns. The project menu holds board settings and <strong>Analytics</strong> opens reports.</p><h3 class="purple">Draw without a board</h3><p>Go straight to a blank canvas or open a diagram. Choose where to save when you are ready.</p><h3>Folder permission</h3><p>When opening a board folder, browser permission covers the folder and its subfolders, not just the three Markdown files. Choose a dedicated folder; files stay on your device.</p><button class="start-btn primary" id="startGuideSampleButton" type="button">Explore sample board</button><button class="start-btn" id="startBuildButton" type="button">About this build</button></section>
+  <section id="startGuidePane" hidden>
+    <h2 id="startGuideTitle" tabindex="-1">Quick guide</h2>
+    <div class="start-guide-content">
+      <div class="start-guide-parts">
+        <section><h3>Plan</h3><p>New ticket, or the <kbd>N</kbd> key, adds a ticket. Press <kbd>Enter</kbd> and type the next one. <span class="guide-plan-desktop">Drag a ticket to move it, or use <kbd data-guide-key="alt">Alt</kbd> with the arrow keys.</span><span class="guide-plan-phone">Open a ticket to move it to another column.</span> Select a ticket to add details; they save by themselves.</p></section>
+        <section><h3>Draw</h3><p>Go to Diagrams and choose New diagram. Drag shapes in, pull an arrow from one to the next, double-click to write. Azure, AWS and Google Cloud have their own tabs.</p></section>
+        <section><h3>Put the diagram on the ticket</h3><p>Open a ticket and choose Draw a new one or Choose a diagram. Or press Link diagrams on the board and drag a picture onto a ticket. The ticket shows its drawing and stays up to date.</p></section>
+        <section><h3>Keep it</h3><p id="startGuideKeep">Your work is in this browser until you choose where to save it: a folder on this computer, OneDrive or GitHub. After that every change saves by itself.</p></section>
+      </div>
+      <section class="start-guide-keys"><h3>Keys</h3><dl>
+        <div><dt><kbd>N</kbd></dt><dd>New ticket</dd></div>
+        <div><dt><kbd>/</kbd></dt><dd>Find a ticket</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Add a ticket and keep going</dd></div>
+        <div><dt><kbd>Shift</kbd> + <kbd>Enter</kbd></dt><dd>New line</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div>
+        <div><dt><kbd data-guide-key="alt">Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd></dt><dd>Move between columns</dd></div>
+        <div><dt><kbd data-guide-key="alt">Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd></dt><dd>Move within a column</dd></div>
+        <div><dt><kbd data-guide-key="mod">Ctrl</kbd> + <kbd>S</kbd></dt><dd>Save</dd></div>
+      </dl></section>
+    </div>
+    <footer class="start-guide-footer">
+      <button class="start-btn primary" id="startGuideSampleButton" type="button" hidden>Try the sample board</button>
+      <div class="start-guide-links"><a href="https://github.com/LedgerBoardApp/ledgerboard/tree/main/docs" target="_blank" rel="noopener noreferrer">Guides on GitHub</a><button id="startBuildButton" type="button">About</button></div>
+    </footer>
+  </section>
   <section id="startFolderPane" hidden><h2 id="startFolderTitle">Open a board folder</h2><p>Choose a dedicated folder containing <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code>, and <code>KANBAN-HISTORY.md</code> at its root.</p><p>Your browser may ask to view and edit the folder and its subfolders, not just those three files. LedgerBoard uses this access to save locally; it does not upload board content.</p><p id="startFolderUnavailable" hidden>This browser cannot open local folders directly. Use a current Chrome or Edge, or import the three Markdown files to edit and export a complete bundle.</p><div id="startFolderGuideSlot"></div><button class="start-btn primary" id="startChooseFolderButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Choose board folder</button><button class="start-btn" id="startSavedBoardButton" type="button" hidden>Open previous board</button><button class="start-btn" id="startImportFilesButton" type="button" hidden>Import board files</button><button class="start-btn" id="startImportFolderButton" type="button" hidden>Import board folder</button></section>
   <section id="startFilePane" hidden><h2 id="startFileTitle">Open a diagram file</h2><p>The browser needs a fresh press to open a file. Choose a diagram to continue.</p><button class="start-btn primary" id="startChooseFileButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>Choose diagram file</button></section>
 </dialog>

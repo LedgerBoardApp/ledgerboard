@@ -120,7 +120,7 @@
   }
 
   function createInitialBundle(model) {
-    const config = model.createDefaultConfig();
+    const config = model.createDefaultConfig(model.computerTimeZone());
     config.workspace.name = "OneDrive board";
     config.workspace.boardTitle = "OneDrive board";
     const columns = config.columns.map((column) => [

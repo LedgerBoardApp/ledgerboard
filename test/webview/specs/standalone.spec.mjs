@@ -2366,12 +2366,15 @@ test('explains the folder grant before any prompt and fits a narrow welcome scre
   await page.keyboard.press('Escape');
   await page.locator('#landingGuideButton').click();
   const guidance = page.getByRole('region', { name: 'What happens next' });
-  await expect(page.getByRole('dialog', { name: 'Quick guide' })).toContainText('folder and its subfolders');
+  const guide = page.getByRole('dialog', { name: 'Quick guide' }).locator('#startGuidePane');
+  await expect(guide).not.toContainText('folder and its subfolders');
+  await expect(page.locator('#startFolderPane')).toBeHidden();
   await expect(guidance).toBeHidden();
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   await page.keyboard.press('Escape');
   await openOwn(page, 'startOpenFolderButton');
+  await expect(page.getByRole('dialog', { name: 'Open a project' })).toContainText('Pick the folder it is in.');
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(1);

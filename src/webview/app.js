@@ -38,9 +38,9 @@
   const SAVE_WRITE_TIMEOUT_MS = 30_000;
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
-  const COLUMN_COLORS = ["#647081", "#3570c8", "#d65330", "#b66b19", "#1e8668", "#a65b48"];
+  const COLUMN_COLORS = Array.from({ length: 10 }, (_, index) => `var(--c-extra-${index})`);
   const COLUMN_SYMBOLS = { inbox: "board-inbox", next: "board-next", doing: "board-doing", blocked: "board-blocked", done: "board-done" };
-  const DEFAULT_COLUMN_COLORS = { inbox: "var(--status-slate)", next: "var(--status-slate)", blocked: "var(--status-review)", done: "var(--success)" };
+  const DEFAULT_COLUMN_COLORS = { inbox: "var(--c-inbox)", next: "var(--c-next)", blocked: "var(--amber)", done: "var(--green)" };
   const EMPTY_COLUMN_COPY = { next: "Ready to start", doing: "Work in progress", blocked: "Waiting for review", done: "Completed work" };
   const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
   const MERGE_RETRY_LIMIT = 2;
@@ -186,10 +186,9 @@
     analytics: null,
     analyticsDetails: false,
     analyticsDrilldown: null,
+    analyticsOpener: null,
     ticketColumnFilter: null,
     ticketOpenFilter: false,
-    analyticsPendingPreset: sample ? null : vscode.getState()?.analytics || null,
-    analyticsPreset: null,
     pendingColumnRemoval: null,
     columnRemovalFocusTarget: null,
     pendingLabelRemovalId: null,
@@ -449,20 +448,23 @@
       "submitGoogleDriveButton",
       "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
       "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
-      "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
+      "analyticsView", "analyticsCoverage", "analyticsRangeSummary",
       "analyticsScope", "analyticsScopeValue", "analyticsDetailedToggle", "analyticsOverview", "analyticsDetails", "analyticsTitle",
-      "overviewCompletionCount", "overviewProgress", "overviewCompletedLink", "overviewColumns",
+      "overviewTitle", "overviewCompletionCount", "overviewProgress", "overviewCompletedLink", "overviewColumns",
       "overviewWorkload", "overviewCritical", "overviewCriticalTitle",
       "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
       "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
-      "analyticsAggregation", "analyticsShowAssignees", "analyticsSavePreset", "analyticsRestorePreset",
+      "analyticsAggregation", "analyticsShowAssignees",
       "analyticsExport", "analyticsForecastDate", "metricActive", "metricBlocked", "metricAging",
+      "analyticsOverviewToggle", "analyticsMoreButton", "analyticsMoreMenu", "analyticsShowNames",
+      "analyticsDefinitionsButton", "analyticsMobilePeriod", "analyticsFiltersToggle", "analyticsFilterFields", "analyticsClear", "analyticsFlowToggle",
+      "analyticsWorth", "analyticsForecastLabel", "analyticsDrilldownPanel", "analyticsDrilldownClose",
       "metricCompletedLabel", "metricCompletedRange", "metricNetWork", "metricRework", "metricCycle",
       "metricForecast", "metricForecastDetail", "analyticsHealthSummary", "analyticsDefinitions",
       "statusTotal", "statusChart", "priorityChart", "throughputChart", "completedWorkTotal",
-      "completedWorkComparison", "entityChart", "cumulativeFlow",
+      "entityChart", "cumulativeFlow",
       "agingWork", "workload", "timeInStatus", "qualityChecks", "insights", "forecast",
-      "historyEventCount", "recentActivity", "analyticsDrilldown", "analyticsDrilldownTitle",
+      "recentActivity", "analyticsDrilldown", "analyticsDrilldownTitle",
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy",
@@ -589,7 +591,6 @@
     if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true, diagramId: navigation.sampleDiagramId() });
     else if (standalone) setView(navigation.initialView(), { fromLocation: true });
     bindEvents();
-    restoreAnalyticsPreset({ render: false });
     updateAnalyticsRangeVisibility();
     populateColumnSelect();
     applyConfig();
@@ -725,7 +726,7 @@
     if (!sampleState) {
       const contents = sample.create();
       sampleState = createBoardState({ sample: true });
-      Object.assign(sampleState, contents, { storageMode: "sample", rootName: "Website launch", mobileColumn: contents.board.columns[0].id, analyticsDetails: false, analyticsPendingPreset: null });
+      Object.assign(sampleState, contents, { storageMode: "sample", rootName: "Website launch", mobileColumn: contents.board.columns[0].id, analyticsDetails: false });
     }
     if (!sampleActive()) {
       realState = state;
@@ -757,7 +758,7 @@
       elements.analyticsAggregation.value = "week";
       elements.analyticsStartDate.value = "";
       elements.analyticsEndDate.value = "";
-      elements.analyticsShowAssignees.checked = false;
+      elements.analyticsShowAssignees.checked = true;
       state = sampleState;
       refreshProjectDeletionNotice(realState.project?.id);
       if (!sampleUi) clearTicketFilters();
@@ -1149,17 +1150,29 @@
       if (standalone) startScreen.openGuide("guide", elements.boardActionsToggle);
       else {
         const dialog = document.getElementById("startGuideDialog");
+        entry?.guideKeys();
         for (const pane of dialog.querySelectorAll(":scope > section")) pane.hidden = pane.id !== "startGuidePane";
         dialog.setAttribute("aria-labelledby", "startGuideTitle");
+        document.getElementById("startGuideKeep").textContent = "Everything is saved in the workspace folder.";
+        document.getElementById("startGuideSampleButton").hidden = Boolean(state.board);
         dialog.showModal();
-        document.getElementById("startGuideClose").focus();
+        document.getElementById("startGuideTitle").focus();
       }
     });
     if (!standalone) {
       document.getElementById("startGuideClose").addEventListener("click", () => document.getElementById("startGuideDialog").close());
-      document.getElementById("startGuideDialog").addEventListener("close", () => elements.boardActionsToggle.focus());
-      document.getElementById("startGuideSampleButton").hidden = true;
-      document.getElementById("startBuildButton").hidden = true;
+      document.getElementById("startGuideDialog").addEventListener("close", () => {
+        if (!elements.aboutDialog.open && (document.activeElement === document.body || document.activeElement === elements.boardActionsToggle
+          || document.getElementById("startGuideDialog").contains(document.activeElement))) elements.boardActionsToggle.focus();
+      });
+      document.getElementById("startGuideSampleButton").addEventListener("click", () => {
+        document.getElementById("startGuideDialog").close();
+        openSample("board");
+      });
+      document.getElementById("startBuildButton").addEventListener("click", () => {
+        document.getElementById("startGuideDialog").close();
+        openAbout({ currentTarget: elements.boardActionsToggle });
+      });
     }
     elements.welcomeSampleButton.addEventListener("click", () => openSample("board"));
     elements.sampleStartOwnButton.addEventListener("click", () => {
@@ -1179,7 +1192,10 @@
     elements.connectGoogleDriveMenuButton.addEventListener("click", openGoogleDriveConnection);
     elements.welcomeOneDriveButton.addEventListener("click", openProjectDialog);
     elements.welcomeGitHubButton.addEventListener("click", (event) => openProjectPlace(event, { mode: "open", provider: "github" }));
-    elements.analyticsBackButton.addEventListener("click", () => setView("board"));
+    elements.analyticsBackButton.addEventListener("click", () => {
+      setView("board");
+      document.querySelector('.view-tab[data-view="board"]').focus();
+    });
     elements.boardAnalyticsButton.addEventListener("click", () => setView("analytics"));
     elements.boardLinkDiagramsButton.addEventListener("click", () => toggleDiagramTray());
     elements.boardDiagramTrayNew.addEventListener("click", () => {
@@ -1464,18 +1480,52 @@
     ].forEach((control) => {
       control.addEventListener("change", () => {
         updateAnalyticsRangeVisibility();
-        persistAnalyticsViewState();
+        if ([elements.analyticsRange, elements.analyticsStartDate, elements.analyticsEndDate].includes(control)) syncAnalyticsAggregation();
         renderAnalytics();
       });
     });
     elements.analyticsSearch.addEventListener("input", () => {
-      persistAnalyticsViewState();
       renderAnalytics();
     });
-    elements.analyticsSavePreset.addEventListener("click", saveAnalyticsPreset);
-    elements.analyticsRestorePreset.addEventListener("click", () => restoreAnalyticsPreset({ render: true }));
-    elements.analyticsExport.addEventListener("click", exportAnalytics);
-    elements.analyticsDetailedToggle.addEventListener("click", toggleAnalyticsDetails);
+    elements.analyticsExport.addEventListener("click", () => { closeAnalyticsMore(); exportAnalytics(); });
+    elements.analyticsDetailedToggle.addEventListener("click", () => setAnalyticsDetails(true));
+    elements.analyticsOverviewToggle.addEventListener("click", () => setAnalyticsDetails(false));
+    elements.analyticsMoreButton.addEventListener("click", toggleAnalyticsMore);
+    elements.analyticsMoreMenu.addEventListener("keydown", handleAnalyticsMoreKeydown);
+    elements.analyticsShowNames.addEventListener("click", () => {
+      elements.analyticsShowAssignees.checked = !elements.analyticsShowAssignees.checked;
+      syncAnalyticsControls();
+      renderAnalytics();
+    });
+    elements.analyticsDefinitionsButton.addEventListener("click", () => {
+      const open = elements.analyticsDefinitions.hidden;
+      elements.analyticsDefinitions.hidden = !open;
+      elements.analyticsDefinitionsButton.setAttribute("aria-expanded", String(open));
+    });
+    elements.analyticsFiltersToggle.addEventListener("click", () => {
+      const open = elements.analyticsFiltersToggle.getAttribute("aria-expanded") !== "true";
+      elements.analyticsFiltersToggle.setAttribute("aria-expanded", String(open));
+    });
+    elements.analyticsClear.addEventListener("click", () => {
+      for (const control of [elements.analyticsSearch, elements.analyticsStatus, elements.analyticsPriority, elements.analyticsArea, elements.analyticsAssignee]) control.value = "";
+      renderAnalytics();
+      elements.analyticsSearch.focus();
+    });
+    elements.analyticsFlowToggle.addEventListener("click", () => {
+      const open = !elements.cumulativeFlow.classList.contains("show-table");
+      elements.cumulativeFlow.classList.toggle("show-table", open);
+      elements.analyticsFlowToggle.textContent = open ? "Show as a chart" : "Show as a table";
+      elements.analyticsFlowToggle.setAttribute("aria-expanded", String(open));
+      if (open) state.analyticsFlowTable?.();
+      else elements.cumulativeFlow.querySelector(".reports-flow-table")?.replaceChildren();
+    });
+    for (const button of document.querySelectorAll("[data-aggregation]")) button.addEventListener("click", () => {
+      elements.analyticsAggregation.value = button.dataset.aggregation;
+      renderAnalytics();
+    });
+    elements.analyticsDrilldownClose.addEventListener("click", () => closeAnalyticsDrilldown());
+    window.matchMedia("(max-width: 760px)").addEventListener("change", syncAnalyticsPlacement);
+    syncAnalyticsPlacement();
     elements.addPersonButton.addEventListener("click", addPerson);
     elements.addEntityButton.addEventListener("click", addEntity);
     elements.addColumnButton.addEventListener("click", addColumn);
@@ -1586,6 +1636,12 @@
 
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && document.querySelector("dialog:modal")) return;
+      if (event.key === "Escape" && !elements.analyticsMoreMenu.hidden) {
+        event.preventDefault(); event.stopPropagation(); closeAnalyticsMore(true); return;
+      }
+      if (event.key === "Escape" && elements.analyticsFiltersToggle.getAttribute("aria-expanded") === "true" && window.matchMedia("(max-width: 760px)").matches) {
+        event.preventDefault(); event.stopPropagation(); closeAnalyticsFilters(); return;
+      }
       if (event.key === "Escape" && !elements.cardPanelMenu.hidden) {
         ticketPanel.onKeydown(event);
         return;
@@ -1626,6 +1682,9 @@
         ticketPanel.onKeydown(event);
         return;
       }
+      if (event.key === "Escape" && !elements.analyticsDrilldownPanel.hidden) {
+        event.preventDefault(); event.stopPropagation(); closeAnalyticsDrilldown(); return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (state.currentView === "diagrams") {
@@ -1637,6 +1696,11 @@
         }
       }
       handleBoardShortcut(event);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!elements.analyticsMoreMenu.hidden && !event.target.closest(".reports-more")) closeAnalyticsMore();
+      if (elements.analyticsFiltersToggle.getAttribute("aria-expanded") === "true" && window.matchMedia("(max-width: 760px)").matches
+          && !event.target.closest("#analyticsFilters")) closeAnalyticsFilters();
     });
 
     document.addEventListener("visibilitychange", () => {
@@ -1687,7 +1751,7 @@
   function handleBoardShortcut(event) {
     const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
     const target = event.target instanceof Element ? event.target : document.activeElement;
-    if (event.altKey && (key === "arrowleft" || key === "arrowright")) {
+    if (event.altKey && ["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key)) {
       const card = target?.closest?.(".kanban-card[data-card-id]");
       if (!card || state.currentView !== "board" || !state.board || elements.boardView.hidden
           || document.querySelector("dialog:modal")) return;
@@ -1696,6 +1760,26 @@
       if (event.isComposing || event.repeat || event.ctrlKey || event.metaKey) return;
       const found = model.findCard(state.board, card.dataset.cardId);
       if (!found) return;
+      if (key === "arrowup" || key === "arrowdown") {
+        const up = key === "arrowup";
+        const visible = [...card.closest(".card-list").querySelectorAll(".kanban-card[data-card-id]:not(.is-filtered-out)")];
+        const visibleIndex = visible.findIndex((item) => item.dataset.cardId === card.dataset.cardId);
+        const neighbor = visible[visibleIndex + (up ? -1 : 1)];
+        if (!neighbor) {
+          setStatus(`No further ticket ${up ? "above" : "below"}.`);
+          return;
+        }
+        const neighborIndex = found.column.cards.findIndex((item) => item.id === neighbor.dataset.cardId);
+        const targetIndex = neighborIndex + (up ? 0 : 1);
+        try {
+          moveTicket(card.dataset.cardId, found.column.id, targetIndex);
+          focusCard(card.dataset.cardId);
+          setStatus(`${card.dataset.cardId} moved ${up ? "up" : "down"} in ${found.column.label}.`);
+        } catch (error) {
+          showError(error);
+        }
+        return;
+      }
       const columnIndex = state.board.columns.findIndex((column) => column.id === found.column.id);
       const destination = state.board.columns[columnIndex + (key === "arrowleft" ? -1 : 1)];
       if (!destination) {
@@ -3682,7 +3766,7 @@
 
   function draftHasContent() {
     if (!isDraft() || !state.board) return false;
-    const initial = model.createDraftBundle();
+    const initial = model.createDraftBundle({ timeZone: state.config.workspace.timezone });
     return model.serializeBoard(state.board) !== initial.boardSource
       || JSON.stringify(state.config) !== JSON.stringify(model.parseConfig(initial.configSource))
       || state.historySource !== initial.historySource;
@@ -6266,7 +6350,7 @@
     if (state.currentView === "analytics") {
       if (state.analyticsDetails) renderAnalytics();
       else {
-        renderAnalyticsOverview();
+        if (!state.analyticsDetails) renderAnalyticsOverview();
         renderAnalyticsMode();
       }
     }
@@ -7128,8 +7212,8 @@
   }
 
   function focusAnalyticsTarget() {
-    const target = state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle;
-    const fallback = elements.analyticsTitle.getClientRects().length ? elements.analyticsTitle : elements.analyticsBackButton;
+    const target = state.analyticsDetails && !elements.analyticsDrilldownPanel.hidden ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle;
+    const fallback = state.analyticsDetails && elements.analyticsTitle.getClientRects().length ? elements.analyticsTitle : elements.analyticsBackButton;
     (target.getClientRects().length ? target : fallback).focus({ preventScroll: true });
   }
 
@@ -9121,7 +9205,12 @@
     if (context === "analytics") {
       renderAnalytics();
       renderAnalyticsMode();
+      if (previous !== view) {
+        elements.analyticsView.scrollTop = 0;
+        (state.analyticsDetails ? elements.analyticsTitle : elements.overviewTitle).focus({ preventScroll: true });
+      }
     }
+    if (view !== "analytics") elements.analyticsDrilldownPanel.hidden = true;
     if (view === "diagrams") {
       const diagrams = ensureDiagrams();
       const started = diagrams.gallery.ensureStarted();
@@ -9179,37 +9268,42 @@
     }
 
     startupMark("analytics-start");
-    renderAnalyticsOverview();
+    if (!elements.analyticsForecastDate.value) elements.analyticsForecastDate.value = defaultForecastDate();
+    if (!state.analyticsDetails) renderAnalyticsOverview();
     syncAnalyticsFilterOptions();
+    syncAnalyticsControls();
+    if (elements.analyticsRange.value === "custom") {
+      const start = elements.analyticsStartDate.value;
+      const end = elements.analyticsEndDate.value;
+      const message = start && end && start > end ? "The end date must be on or after the start date."
+        : start && end && (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000 >= 3660
+          ? "Choose a period of ten years or less." : "";
+      if (message) {
+        if (elements.analyticsEndDate.validationMessage !== message) {
+          elements.analyticsEndDate.setCustomValidity(message);
+          showToast(message, "error");
+        }
+        return;
+      }
+    }
+    elements.analyticsEndDate.setCustomValidity("");
     const analytics = model.buildAnalytics(state.board, analyticsHistoryEvents(), analyticsOptions());
     state.analytics = analytics;
+    if (!state.analyticsDetails) {
+      updateAnalyticsSummary();
+      return;
+    }
     syncAnalyticsDrilldown();
-    elements.metricActive.textContent = String(analytics.active);
-    elements.metricBlocked.textContent = String(analytics.blocked);
-    elements.metricAging.textContent = String(analytics.aging.stale.length);
-    elements.metricCompletedLabel.textContent = `${analytics.metadata.range.days} days, ${analytics.metadata.timeZone}`;
-    elements.metricCompletedRange.textContent = String(analytics.completedInRange);
-    elements.metricNetWork.textContent = formatSignedNumber(analytics.comparison.netWorkChange);
-    elements.metricRework.textContent = String(analytics.reworkCount);
-    elements.metricCycle.textContent = analytics.medianCycleDays === null
-      ? "Unavailable"
-      : `${analytics.medianCycleDays}d`;
-    elements.metricForecast.textContent = formatForecastRange(analytics.forecast);
-    elements.metricForecastDetail.textContent = analytics.forecast.available
-      ? "Historical throughput range"
-      : "Needs more recorded history";
-    elements.statusTotal.textContent = `${analytics.wip.total} WIP tickets`;
-    elements.completedWorkTotal.textContent = `${analytics.completedWork.total} completed`;
-    const completionChange = analytics.completedWork.comparison.change;
-    elements.completedWorkComparison.textContent = `${completionChange === 0
-      ? "Matches"
-      : `${Math.abs(completionChange)} ${completionChange > 0 ? "more" : "fewer"} than`} the preceding equivalent period. Grouped by ${elements.analyticsAggregation.value}.`;
-    elements.historyEventCount.textContent = `${analytics.historyEvents} events`;
-    elements.analyticsTimeZone.textContent = analytics.metadata.timeZone;
+    renderAnalyticsHeadline(analytics);
+    renderAnalyticsMetrics(analytics);
+    elements.statusTotal.textContent = `${analytics.wip.total} open tickets`;
+    elements.completedWorkTotal.textContent = `${analytics.completedWork.total} finished`;
     elements.analyticsRangeSummary.textContent = `${formatShortDateKey(analytics.metadata.range.start)} to ${formatShortDateKey(analytics.metadata.range.end)}`;
-    elements.analyticsCoverage.textContent = analytics.historySince
-      ? `History tracked from ${formatShortDate(analytics.historySince)}. ${analytics.metadata.historyCoverage}`
-      : analytics.metadata.historyCoverage;
+    const hasMoves = analyticsHistoryEvents().some((event) => event.event !== "baseline");
+    const historySince = analyticsHistorySince();
+    elements.analyticsCoverage.textContent = hasMoves
+      ? `Counted from the moves since ${formatShortDate(historySince)}.`
+      : "No moves yet.";
 
     renderStatusChart(analytics);
     renderPriorityChart(analytics);
@@ -9219,39 +9313,213 @@
     renderAgingWork(analytics);
     renderWorkload(analytics);
     renderTimeInStatus(analytics);
-    renderQualityChecks(analytics);
-    renderInsights(analytics);
+    renderWorthALook(analytics);
     renderForecast(analytics);
     renderRecentActivity(analytics);
     renderAnalyticsContext(analytics);
     startupMark("analytics-ready");
   }
 
-  function toggleAnalyticsDetails() {
-    state.analyticsDetails = !state.analyticsDetails;
+  function setAnalyticsDetails(details) {
+    if (state.analyticsDetails === details) return;
+    state.analyticsDetails = details;
+    closeAnalyticsMore();
+    closeAnalyticsFilters();
+    clearAnalyticsDrilldown();
     renderAnalyticsMode();
-    if (state.analyticsDetails) {
-      renderAnalytics();
-      elements.analyticsTitle.focus({ preventScroll: true });
-    } else renderAnalyticsOverview();
+    renderAnalytics();
+    elements.analyticsView.scrollTop = 0;
+    window.scrollTo(0, 0);
+    if (details) elements.analyticsTitle.focus({ preventScroll: true });
+    else elements.overviewTitle.focus({ preventScroll: true });
   }
 
   function renderAnalyticsMode() {
     elements.analyticsOverview.hidden = state.analyticsDetails;
     elements.analyticsDetails.hidden = !state.analyticsDetails;
-    elements.analyticsDetailedToggle.setAttribute("aria-expanded", String(state.analyticsDetails));
-    elements.analyticsDetailedToggle.textContent = state.analyticsDetails ? "Back to overview" : "Detailed reports";
+    elements.analyticsDetailedToggle.setAttribute("aria-pressed", String(state.analyticsDetails));
+    elements.analyticsOverviewToggle.setAttribute("aria-pressed", String(!state.analyticsDetails));
+    document.querySelector(".reports-period").hidden = !state.analyticsDetails;
+    elements.analyticsMoreButton.parentElement.hidden = !state.analyticsDetails;
     elements.analyticsScopeValue.textContent = state.analyticsDetails ? "Reports" : "All tickets";
+    if (state.analyticsDetails && state.analyticsDrilldown) elements.analyticsDrilldownPanel.hidden = false;
+  }
+
+  function analyticsPeriod(analytics, { previous = false } = {}) {
+    const range = analytics.metadata.range;
+    if (elements.analyticsRange.value === "custom") return previous ? `the ${range.days} days before` : `between ${formatChartDate(range.start, true)} and ${formatChartDate(range.end, true)}`;
+    return previous ? `the ${range.days} days before` : `the last ${range.days} days`;
+  }
+
+  function analyticsInPeriod(analytics) {
+    return elements.analyticsRange.value === "custom" ? analyticsPeriod(analytics) : `in ${analyticsPeriod(analytics)}`;
+  }
+
+  function analyticsCardIds(cards) {
+    return [...new Set(cards.map((card) => typeof card === "string" ? card : card.id).filter(Boolean))];
+  }
+
+  function analyticsHistorySince() {
+    return analyticsHistoryEvents().reduce((earliest, event) => !earliest || Date.parse(event.at) < Date.parse(earliest) ? event.at : earliest, null);
+  }
+
+  function analyticsButton(label, ids, { title, key, className = "" } = {}) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = label;
+    button.dataset.reportKey = key || label;
+    button.addEventListener("click", () => showAnalyticsDrilldown(title || label, analyticsCardIds(ids), button));
+    return button;
+  }
+
+  function analyticsHeadlineButton(label, ids, title, key) {
+    const button = analyticsButton(label, ids, { title, key });
+    const copy = document.createElement("span");
+    copy.textContent = label;
+    button.replaceChildren(copy);
+    button.setAttribute("aria-label", label);
+    button.setAttribute("role", "button");
+    return button;
+  }
+
+  function renderAnalyticsHeadline(analytics) {
+    const open = analytics.wip.cards;
+    const waiting = analytics.cards.filter((card) => card.columnId === "blocked");
+    const finished = analytics.daily.flatMap((bucket) => bucket.completedCardIds);
+    const hasMoves = analyticsHistoryEvents().some((event) => event.event !== "baseline");
+    const difference = analytics.comparison.completionChange;
+    const historySince = analyticsHistorySince();
+    const compare = historySince && boardDateKey(historySince) <= analytics.metadata.range.previousStart;
+    const headline = elements.analyticsTitle;
+    headline.replaceChildren();
+    headline.append(analyticsHeadlineButton(`${open.length} ${open.length === 1 ? "ticket is" : "tickets are"} open${waiting.length ? "," : "."}`, open, `${open.length} open`, "headline-open"));
+    if (waiting.length) headline.append(" ", analyticsHeadlineButton(`${waiting.length} of them waiting.`, waiting, `${waiting.length} waiting`, "headline-waiting"));
+    headline.append(" ");
+    if (!hasMoves) {
+      headline.append("Finished tickets are counted from the first move on.");
+      return;
+    }
+    headline.append(analyticsHeadlineButton(`${analytics.completedInRange} ${analytics.completedInRange === 1 ? "was" : "were"} finished`, finished, `${analytics.completedInRange} finished`, "headline-finished"));
+    headline.append(` ${analyticsInPeriod(analytics)}${compare ? "," : "."}`);
+    if (compare) {
+      if (difference) headline.append(` ${Math.abs(difference)} ${difference > 0 ? "more" : "fewer"} than in ${analyticsPeriod(analytics, { previous: true })}.`);
+      else if (analytics.comparison.previous.completed) headline.append(` the same as in ${analyticsPeriod(analytics, { previous: true })}.`);
+      else headline.append(` none in ${analyticsPeriod(analytics, { previous: true })}.`);
+    }
+  }
+
+  function renderAnalyticsMetrics(analytics) {
+    const open = analytics.wip.cards;
+    const waiting = analytics.cards.filter((card) => card.columnId === "blocked");
+    const aging = analytics.aging.stale;
+    const finished = analytics.daily.flatMap((bucket) => bucket.completedCardIds);
+    const created = analytics.daily.flatMap((bucket) => bucket.createdCardIds);
+    const oldest = analytics.aging.items[0];
+    const metric = (id, value, detail, ids, title) => {
+      const node = elements[id];
+      node.querySelector("strong").textContent = value;
+      if (detail !== undefined) node.querySelector("small").textContent = detail;
+      node.classList.toggle("is-none", value === "–");
+      if (ids) node.onclick = () => showAnalyticsDrilldown(title || `${ids.length} tickets`, analyticsCardIds(ids), node);
+    };
+    metric("metricActive", String(analytics.active), "on the board now", open, `${analytics.active} open`);
+    const waitingName = statusLabel("blocked");
+    metric("metricBlocked", String(analytics.blocked), waitingName === "blocked" ? "in the waiting column" : `in ${waitingName}`, waiting, `${analytics.blocked} waiting`);
+    metric("metricAging", !aging.length && analytics.aging.unknown.length ? "–" : String(aging.length), oldest === undefined ? analytics.aging.unknown.length ? `${analytics.aging.unknown.length} ${analytics.aging.unknown.length === 1 ? "ticket has" : "tickets have"} no move into its column yet` : "no moves yet" : `the oldest for ${oldest.lowerBound ? "at least " : ""}${formatAge(oldest.ageDays)}`, aging, `${aging.length} not moved for 14 days`);
+    metric("metricCompletedRange", String(analytics.completedInRange), analyticsInPeriod(analytics), finished, `${analytics.completedInRange} finished`);
+    const changed = analyticsCardIds([...created, ...finished]);
+    metric("metricNetWork", formatSignedNumber(analytics.comparison.netWorkChange), `${created.length} added, ${finished.length} finished`, changed, `${changed.length} added or finished`);
+    const done = state.board.columns.find((column) => column.id === "done");
+    const doing = state.board.columns.find((column) => column.id === "doing");
+    elements.metricRework.querySelector("span").textContent = done ? `Came back from ${done.label}` : "Came back from finished";
+    elements.metricCycle.querySelector("span").textContent = doing && done ? `Usual time from ${doing.label} to ${done.label}` : "Usual time to finish";
+    metric("metricRework", String(analytics.reworkCount), analyticsInPeriod(analytics), analytics.reopenedCardIds, `${analytics.reworkCount} came back from ${done?.label || "finished"}`);
+    metric("metricCycle", analytics.medianCycleDays === null ? "–" : formatDuration(analytics.medianCycleDays), analytics.medianCycleDays === null ? doing && done ? `no moves from ${doing.label} to ${done.label}` : "needs a column for work and a finished column" : "half of them were faster");
+    metric("metricForecast", analytics.forecast.available ? formatForecastRange(analytics.forecast) : "–", analytics.forecast.available ? forecastPace(analytics.forecast) : forecastMissing(analytics));
+    elements.analyticsForecastLabel.textContent = `by ${formatForecastDate(elements.analyticsForecastDate.value)}`;
+  }
+
+  function forecastMissing(analytics) {
+    const missing = [];
+    if (analytics.rangeDays < 14) missing.push(`${14 - analytics.rangeDays} more days of moves`);
+    if (analytics.completedInRange < 5) missing.push(`${5 - analytics.completedInRange} more finished tickets`);
+    if (missing.length) return `needs ${missing.join(" and ")}`;
+    return "needs a steadier record of finished tickets";
+  }
+
+  function formatAge(days) {
+    const whole = Math.floor(days);
+    return whole < 1 ? "less than a day" : `${whole} ${whole === 1 ? "day" : "days"}`;
+  }
+
+  function syncAnalyticsControls() {
+    for (const control of [elements.analyticsSearch, elements.analyticsStatus, elements.analyticsPriority, elements.analyticsArea, elements.analyticsAssignee]) {
+      control.parentElement.dataset.set = String(Boolean(control.value));
+    }
+    elements.analyticsClear.hidden = ![elements.analyticsSearch, elements.analyticsStatus, elements.analyticsPriority, elements.analyticsArea, elements.analyticsAssignee].some((control) => control.value);
+    const selected = [elements.analyticsSearch, elements.analyticsStatus, elements.analyticsPriority, elements.analyticsArea, elements.analyticsAssignee].filter((control) => control.value).length;
+    elements.analyticsFiltersToggle.dataset.set = String(selected > 0);
+    elements.analyticsFiltersToggle.querySelector("span").textContent = selected ? ` (${selected})` : "";
+    elements.analyticsShowNames.setAttribute("aria-checked", String(elements.analyticsShowAssignees.checked));
+    for (const button of document.querySelectorAll("[data-aggregation]")) button.setAttribute("aria-pressed", String(button.dataset.aggregation === elements.analyticsAggregation.value));
+    updateAnalyticsRangeVisibility();
+  }
+
+  function syncAnalyticsAggregation() {
+    const custom = elements.analyticsRange.value === "custom";
+    const days = custom && elements.analyticsStartDate.value && elements.analyticsEndDate.value
+      ? (Date.parse(`${elements.analyticsEndDate.value}T00:00:00Z`) - Date.parse(`${elements.analyticsStartDate.value}T00:00:00Z`)) / 86400000 + 1
+      : Number(elements.analyticsRange.value);
+    if (Number.isFinite(days) && days > 0) elements.analyticsAggregation.value = days >= 30 ? "week" : "day";
+  }
+
+  function toggleAnalyticsMore() {
+    if (!elements.analyticsMoreMenu.hidden) { closeAnalyticsMore(true); return; }
+    elements.analyticsMoreMenu.hidden = false;
+    elements.analyticsMoreButton.setAttribute("aria-expanded", "true");
+    elements.analyticsMoreMenu.querySelector("button").focus();
+  }
+
+  function closeAnalyticsMore(restore = false) {
+    if (elements.analyticsMoreMenu.hidden) return;
+    elements.analyticsMoreMenu.hidden = true;
+    elements.analyticsMoreButton.setAttribute("aria-expanded", "false");
+    if (restore) elements.analyticsMoreButton.focus();
+  }
+
+  function handleAnalyticsMoreKeydown(event) {
+    const buttons = [...elements.analyticsMoreMenu.querySelectorAll("button")];
+    const index = buttons.indexOf(document.activeElement);
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+  }
+
+  function closeAnalyticsFilters() {
+    const mobile = window.matchMedia("(max-width: 760px)").matches;
+    elements.analyticsFiltersToggle.setAttribute("aria-expanded", "false");
+    if (mobile && elements.analyticsFilterFields.contains(document.activeElement)) elements.analyticsFiltersToggle.focus();
+  }
+
+  function syncAnalyticsPlacement() {
+    const period = document.querySelector(".reports-period");
+    const mobile = window.matchMedia("(max-width: 760px)").matches;
+    const target = mobile ? elements.analyticsMobilePeriod : elements.boardAnalyticsTools;
+    if (period.parentElement === target) return;
+    if (mobile) target.append(period);
+    else target.insertBefore(period, elements.analyticsMoreButton.parentElement);
   }
 
   function renderAnalyticsOverview() {
     const overview = model.buildAnalyticsOverview(state.board);
     const percent = `${overview.percent}%`;
-    elements.overviewCompletionCount.textContent = !overview.completionColumn ? "No completion column configured."
-      : overview.total ? `${overview.completed} of ${overview.total} ${overview.total === 1 ? "ticket" : "tickets"} completed`
+    elements.overviewCompletionCount.textContent = !overview.completionColumn ? "No finished column configured."
+      : overview.total ? `${overview.completed} of ${overview.total} ${overview.total === 1 ? "ticket" : "tickets"} finished`
         : "No tickets on this board yet.";
     elements.overviewProgress.style.setProperty("--pct", percent);
-    elements.overviewProgress.setAttribute("aria-label", overview.completionColumn ? `${percent} completed` : "No completion column configured");
+    elements.overviewProgress.setAttribute("aria-label", overview.completionColumn ? `${percent} finished` : "No finished column configured");
     elements.overviewProgress.querySelector("strong").textContent = percent;
     const completion = overview.completionColumn;
     elements.overviewCompletedLink.disabled = !completion || overview.completed === 0;
@@ -9277,7 +9545,7 @@
       return row;
     });
     const unassigned = overviewChartRow(
-      "Unassigned", workload.get(null)?.length || 0, overview.total - overview.completed,
+      "No one yet", workload.get(null)?.length || 0, overview.total - overview.completed,
       "var(--overview-slate)", () => showTicketScope({ assignee: null, open: true }), null, true,
     );
     unassigned.dataset.overviewAssignee = "__unassigned__";
@@ -9338,8 +9606,7 @@
   function updateAnalyticsSummary() {
     if (!state.board) return;
     const active = state.board.columns.flatMap((column) => column.cards).filter((card) => !card.checked).length;
-    elements.statusTotal.textContent = `${active} WIP tickets`;
-    elements.historyEventCount.textContent = `${analyticsHistoryEvents().length} events`;
+    elements.statusTotal.textContent = `${active} open tickets`;
   }
 
   function analyticsOptions() {
@@ -9397,21 +9664,22 @@
     const entities = state.config.entities
       .map((entity) => ({ value: entity.id, label: entity.name }))
       .sort((left, right) => left.label.localeCompare(right.label));
+    const includeNames = elements.analyticsShowAssignees.checked;
     const people = state.config.people
       .map((person) => ({ value: person.id, label: person.name }))
-      .sort((left, right) => left.label.localeCompare(right.label));
-    const assigned = new Set(cards.map((card) => card.detailValues.assignee).filter(Boolean));
-    populateAnalyticsSelect(elements.analyticsStatus, "All statuses", statuses);
-    populateAnalyticsSelect(elements.analyticsArea, "All labels", entities);
-    populateAnalyticsSelect(elements.analyticsAssignee, "All assignees", [
-      { value: "unassigned", label: "Unassigned" },
-      ...people.filter((person) => assigned.has(person.value)),
-    ]);
-    if (state.analyticsPendingPreset) {
-      elements.analyticsArea.value = state.analyticsPendingPreset.area || "";
-      elements.analyticsAssignee.value = state.analyticsPendingPreset.assignee || "";
-      state.analyticsPendingPreset = null;
+      .sort((left, right) => left.label.localeCompare(right.label))
+      .map((person, index) => ({ value: person.value, label: includeNames ? person.label : `Person ${index + 1}` }));
+    const configured = new Set(people.map((person) => person.value));
+    for (const card of cards) if (card.detailValues.assignee && !configured.has(card.detailValues.assignee)) {
+      people.push({ value: card.detailValues.assignee, label: includeNames ? getPerson(card.detailValues.assignee).name : `Person ${people.length + 1}` });
+      configured.add(card.detailValues.assignee);
     }
+    populateAnalyticsSelect(elements.analyticsStatus, "Any column", statuses);
+    populateAnalyticsSelect(elements.analyticsArea, "Any label", entities);
+    populateAnalyticsSelect(elements.analyticsAssignee, "Anyone", [
+      { value: "unassigned", label: "No one yet" },
+      ...people,
+    ]);
   }
 
   function populateAnalyticsSelect(select, allLabel, options) {
@@ -9429,77 +9697,19 @@
       select.append(element);
     });
     select.value = values.includes(selected) ? selected : "";
+    select.title = select.selectedOptions[0]?.textContent || "";
   }
 
   function updateAnalyticsRangeVisibility() {
     const customRange = elements.analyticsRange.value === "custom";
     elements.analyticsCustomRange.hidden = !customRange;
     if (customRange && !elements.analyticsEndDate.value) {
-      const end = new Date();
-      const start = new Date(end);
-      start.setDate(start.getDate() - 29);
-      elements.analyticsStartDate.value = localDateInputValue(start);
-      elements.analyticsEndDate.value = localDateInputValue(end);
+      const today = boardDateKey(new Date());
+      const start = new Date(`${today}T00:00:00Z`);
+      start.setUTCDate(start.getUTCDate() - 29);
+      elements.analyticsStartDate.value = start.toISOString().slice(0, 10);
+      elements.analyticsEndDate.value = today;
     }
-  }
-
-  function localDateInputValue(date) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }
-
-  function persistAnalyticsViewState({ preset = false } = {}) {
-    const analytics = {
-      range: elements.analyticsRange.value,
-      startDate: elements.analyticsStartDate.value,
-      endDate: elements.analyticsEndDate.value,
-      search: elements.analyticsSearch.value,
-      status: elements.analyticsStatus.value,
-      priority: elements.analyticsPriority.value,
-      area: elements.analyticsArea.value,
-      assignee: elements.analyticsAssignee.value,
-      aggregation: elements.analyticsAggregation.value,
-      showAssignees: elements.analyticsShowAssignees.checked,
-      forecastDate: elements.analyticsForecastDate.value,
-    };
-    if (sampleActive()) {
-      if (preset) state.analyticsPreset = analytics;
-      return;
-    }
-    const current = vscode.getState() || {};
-    vscode.setState({ ...current, analytics });
-  }
-
-  function restoreAnalyticsPreset({ render }) {
-    const saved = sampleActive() ? state.analyticsPreset : vscode.getState()?.analytics;
-    if (!saved) {
-      if (render) showToast(sampleActive() ? "No sample analytics filters saved yet." : "No locally saved analytics filters yet.", "info");
-      return;
-    }
-    elements.analyticsRange.value = saved.range || "30";
-    elements.analyticsStartDate.value = saved.startDate || "";
-    elements.analyticsEndDate.value = saved.endDate || "";
-    elements.analyticsSearch.value = saved.search || "";
-    elements.analyticsStatus.value = saved.status || "";
-    elements.analyticsPriority.value = saved.priority || "";
-    elements.analyticsArea.value = saved.area || "";
-    elements.analyticsAssignee.value = saved.assignee || "";
-    elements.analyticsAggregation.value = saved.aggregation || "day";
-    elements.analyticsShowAssignees.checked = Boolean(saved.showAssignees);
-    elements.analyticsForecastDate.value = saved.forecastDate || "";
-    state.analyticsPendingPreset = saved;
-    updateAnalyticsRangeVisibility();
-    if (render) {
-      renderAnalytics();
-      showToast(sampleActive() ? "Restored sample analytics filters." : "Restored locally saved analytics filters.", "success");
-    }
-  }
-
-  function saveAnalyticsPreset() {
-    persistAnalyticsViewState({ preset: true });
-    showToast(sampleActive() ? "Saved analytics filters in this preview." : "Saved analytics filters locally in this webview.", "success");
   }
 
   function exportAnalytics() {
@@ -9547,7 +9757,7 @@
     link.download = "ledgerboard-analytics.json";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
-    showToast("Downloaded filtered aggregate analytics. No board data was sent anywhere.", "success");
+    showToast("Downloaded the filtered numbers. No board data was sent anywhere.", "success");
   }
 
   function exportWorkload(workload, includeAssignees) {
@@ -9585,18 +9795,22 @@
   }
 
   function renderAnalyticsContext(analytics) {
-    const comparison = analytics.comparison;
-    const direction = comparison.completionChange === 0
-      ? "matched"
-      : comparison.completionChange > 0 ? "increased by" : "decreased by";
-    elements.analyticsHealthSummary.textContent = `${analytics.active} open, ${analytics.blocked} blocked, and `
-      + `${analytics.completedInRange} recorded completions. Completion throughput ${direction} `
-      + `${Math.abs(comparison.completionChange)} compared with the preceding equivalent period.`;
+    elements.analyticsHealthSummary.textContent = `${analytics.active} open, ${analytics.blocked} waiting, and ${analytics.completedInRange} finished.`;
     elements.analyticsDefinitions.replaceChildren();
-    Object.entries(analytics.definitions).forEach(([name, definition]) => {
+    const column = (id) => statusLabel(id);
+    const definitions = [
+      ["Days", `Days begin at midnight in the board's time zone, ${analytics.metadata.timeZone}.`],
+      ["Open", analytics.completedWork.column ? `Every ticket that is not in ${column("done")}.` : "Every ticket; there is no finished column."],
+      ["Finished", analytics.completedWork.column ? `A ticket counts each time it moves to ${column("done")}.` : "A ticket counts when it moves to a finished column; none is set."],
+      ["Moves", "Moves are written down from the day the board starts here. What happened before is not guessed."],
+      ["Not moved", 'Since the ticket came to its column. "At least" means that it was already there when the first move was written down.'],
+      ["Usual time", 'Half were faster, half slower. "Nearly always under": 85 of 100 stayed below it.'],
+      ["What could be finished", "From the number finished each week. It needs two weeks and five finished tickets, and it is an estimate."],
+    ];
+    definitions.forEach(([name, definition]) => {
       const item = document.createElement("p");
       const label = document.createElement("strong");
-      label.textContent = `${titleCase(name)}: `;
+      label.textContent = `${name}: `;
       item.append(label, document.createTextNode(definition));
       elements.analyticsDefinitions.append(item);
     });
@@ -9606,66 +9820,80 @@
     elements.statusChart.replaceChildren();
     const wip = analytics.wip;
     if (wip.total === 0) {
-      elements.statusChart.append(createAnalyticsEmpty("No work in progress matches this filter."));
+      elements.statusChart.append(createAnalyticsEmpty("No open tickets match these filters."));
+      setupAnalyticsChart(elements.statusChart, []);
       return;
     }
     const track = document.createElement("div");
     track.className = "status-track";
-    wip.columns.forEach((column, index) => {
+    wip.columns.forEach((column) => {
       const count = wip.status[column.id];
       if (count === 0) return;
+      const ids = wip.cards.filter((card) => card.columnId === column.id).map((card) => card.id);
       const segment = createAnalyticsAction(
-        `${column.label}: ${count} tickets`,
+        `${count} in ${column.label}`,
         "status-segment",
-        wip.cards.filter((card) => card.columnId === column.id).map((card) => card.id),
+        ids,
       );
       segment.className = "status-segment";
       segment.dataset.status = column.id;
-      segment.style.setProperty("--status-color", columnColor(column.id, index));
-      segment.style.flexBasis = `${(count / Math.max(1, wip.total)) * 100}%`;
-      segment.textContent = count;
-      if (segment instanceof HTMLButtonElement) segment.setAttribute("aria-label", `${column.label}: ${count} tickets`);
+      segment.style.setProperty("--status-color", columnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
+      segment.style.flex = `${count} 1 0`;
+      segment.setAttribute("aria-label", `${column.label}: ${count} ${count === 1 ? "ticket" : "tickets"}`);
       track.append(segment);
     });
 
     const legend = document.createElement("div");
     legend.className = "status-legend";
-    wip.columns.forEach((column, index) => {
+    wip.columns.forEach((column) => {
+      const count = wip.status[column.id];
       const item = createAnalyticsAction(
-        `${column.label}: ${wip.status[column.id]} tickets`,
+        `${count} in ${column.label}`,
         "status-legend-item",
         wip.cards.filter((card) => card.columnId === column.id).map((card) => card.id),
+        true,
       );
       item.className = "status-legend-item";
-      item.style.setProperty("--legend-color", columnColor(column.id, index));
+      item.tabIndex = -1;
+      item.style.setProperty("--legend-color", columnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
+      item.setAttribute("aria-label", `${column.label} ${count} ${count === 1 ? "ticket" : "tickets"}`);
       const swatch = document.createElement("i");
       const label = document.createElement("span");
       label.textContent = column.label;
-      const count = document.createElement("strong");
-      count.textContent = String(wip.status[column.id]);
-      item.append(swatch, label, " ", count);
+      const value = document.createElement("strong");
+      value.textContent = String(count);
+      item.append(swatch, label, " ", value);
       legend.append(item);
     });
     elements.statusChart.append(track, legend);
+    setupAnalyticsChart(elements.statusChart, [...track.querySelectorAll("button")].map((button) => [button]), {
+      label: "Open tickets by column. Use left and right arrow keys.",
+    });
   }
 
   function renderPriorityChart(analytics) {
     elements.priorityChart.replaceChildren();
     const wip = analytics.wip;
     if (wip.total === 0) {
-      elements.priorityChart.append(createAnalyticsEmpty("No work in progress matches this filter."));
+      elements.priorityChart.append(createAnalyticsEmpty("No open tickets match these filters."));
+      setupAnalyticsChart(elements.priorityChart, []);
       return;
     }
-    const colors = { P1: "#b52f42", P2: "#c65d18", P3: "#2e6ea6", P4: "#617078" };
+    const colors = { P1: "var(--coral)", P2: "var(--priority-p2)", P3: "var(--status-slate)", P4: "var(--status-blue)" };
     const maximum = Math.max(1, ...Object.values(wip.priority));
     Object.entries(wip.priority).forEach(([priority, count]) => {
+      if (!count) return;
       elements.priorityChart.append(createAnalyticsBar(
         priority,
         count,
         maximum,
         colors[priority],
         wip.cards.filter((card) => card.priority === priority).map((card) => card.id),
+        { priority },
       ));
+    });
+    setupAnalyticsChart(elements.priorityChart, [...elements.priorityChart.querySelectorAll("button")].map((button) => [button]), {
+      label: "Open tickets by priority. Use up and down arrow keys.", vertical: true,
     });
   }
 
@@ -9675,7 +9903,8 @@
     const entries = Object.entries(wip.labels)
       .sort((left, right) => right[1] - left[1] || getEntity(left[0]).name.localeCompare(getEntity(right[0]).name));
     if (entries.length === 0) {
-      elements.entityChart.append(createAnalyticsEmpty("No active label work."));
+      elements.entityChart.append(createAnalyticsEmpty("No open tickets have a label in these filters."));
+      setupAnalyticsChart(elements.entityChart, []);
       return;
     }
     const maximum = Math.max(1, ...entries.map(([, count]) => count));
@@ -9687,16 +9916,59 @@
         maximum,
         sampleColor(entity.color, entity.id),
         wip.cards.filter((card) => card.area === area).map((card) => card.id),
+        { entity },
       ));
+    });
+    setupAnalyticsChart(elements.entityChart, [...elements.entityChart.querySelectorAll("button")].map((button) => [button]), {
+      label: "Open tickets by label. Use up and down arrow keys.", vertical: true,
     });
   }
 
-  function createAnalyticsBar(labelText, value, maximum, color, cardIds) {
-    const row = createAnalyticsAction(`${labelText}: ${value} tickets`, "analytics-bar-row", cardIds);
+  function createAnalyticsBar(labelText, value, maximum, color, cardIds, { priority, entity, person } = {}) {
+    const row = createAnalyticsAction(`${value} ${labelText}`, "analytics-bar-row", cardIds, value > 0);
     row.className = "analytics-bar-row";
+    if (entity) row.title = labelText;
     const label = document.createElement("span");
-    label.textContent = labelText;
+    label.className = "reports-bar-label";
     label.title = labelText;
+    if (priority) {
+      const indicator = document.createElement("span");
+      indicator.className = "card-priority";
+      indicator.dataset.priority = priority;
+      const bars = document.createElement("span");
+      bars.className = "priority-bars";
+      for (let index = 0; index < 4; index += 1) {
+        const part = document.createElement("i");
+        if (index < 5 - Number(priority.slice(1))) part.className = "on";
+        bars.append(part);
+      }
+      indicator.append(bars);
+      label.append(indicator);
+    } else if (entity) {
+      const chip = document.createElement("span");
+      chip.className = "card-entity";
+      chip.style.setProperty("--entity-color", color);
+      const dot = document.createElement("i");
+      dot.className = "entity-swatch";
+      const name = document.createElement("span");
+      name.textContent = labelText;
+      chip.append(dot, name);
+      label.append(chip);
+    } else if (person) {
+      const avatar = document.createElement("span");
+      avatar.className = "overview-avatar person-avatar";
+      paintPersonAvatar(avatar, person);
+      label.append(avatar);
+    } else if (labelText === "No one yet") {
+      const dot = document.createElement("i");
+      dot.className = "reports-person-empty";
+      label.append(dot);
+    }
+    if (!entity) {
+      const name = document.createElement("span");
+      name.textContent = labelText;
+      label.append(name);
+    }
     const track = document.createElement("div");
     track.className = "analytics-bar-track";
     const fill = document.createElement("div");
@@ -9706,12 +9978,12 @@
     track.append(fill);
     const count = document.createElement("strong");
     count.textContent = String(value);
-    row.append(label, " ", track, " ", count);
+    row.append(label, track, count);
     return row;
   }
 
-  function createAnalyticsAction(label, className, cardIds) {
-    if (!cardIds?.length) {
+  function createAnalyticsAction(label, className, cardIds, allowEmpty = false, title = label) {
+    if (typeof cardIds !== "function" && !cardIds?.length && !allowEmpty) {
       const item = document.createElement("div");
       item.className = className;
       item.title = label;
@@ -9720,9 +9992,59 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = className;
-    button.title = `View supporting work: ${label}`;
-    button.addEventListener("click", () => showAnalyticsDrilldown(label, cardIds));
+    button.title = label;
+    button.dataset.reportKey = label;
+    button.addEventListener("click", () => showAnalyticsDrilldown(title, analyticsCardIds(typeof cardIds === "function" ? cardIds() : cardIds || []), button));
     return button;
+  }
+
+  function setupAnalyticsChart(target, rows, { label, vertical = false } = {}) {
+    const buttons = rows.flat();
+    if (!buttons.length) {
+      target.removeAttribute("tabindex");
+      target.onkeydown = null;
+      return;
+    }
+    target.tabIndex = 0;
+    target.setAttribute("role", "group");
+    if (label) target.setAttribute("aria-label", label);
+    buttons.forEach((button) => { button.tabIndex = -1; });
+    target.onkeydown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const active = event.target.closest("button");
+      const index = buttons.indexOf(active);
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(event.key)) return;
+      if (event.key === "Enter" && active) return;
+      event.preventDefault();
+      if (event.key === "Enter" && event.target === target) {
+        buttons[0].focus({ preventScroll: true });
+        return;
+      }
+      if (event.key === "Home" || event.key === "End") {
+        (event.key === "Home" ? buttons[0] : buttons.at(-1)).focus({ preventScroll: true });
+        return;
+      }
+      let next;
+      if (index < 0) next = ["ArrowLeft", "ArrowUp"].includes(event.key) ? buttons.at(-1) : buttons[0];
+      else if (vertical) {
+        if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        next = buttons[Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))];
+      } else {
+        const groupIndex = rows.findIndex((row) => row.includes(active));
+        const group = rows[groupIndex];
+        const itemIndex = group.indexOf(active);
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          const offset = event.key === "ArrowUp" ? -1 : 1;
+          next = group[Math.max(0, Math.min(group.length - 1, itemIndex + offset))];
+        } else {
+          const offset = event.key === "ArrowRight" ? 1 : -1;
+          const nextGroup = (offset > 0 ? rows.slice(groupIndex + 1) : rows.slice(0, groupIndex).reverse()).find((items) => items.length);
+          if (!nextGroup) return;
+          next = nextGroup[Math.min(itemIndex, nextGroup.length - 1)];
+        }
+      }
+      next?.focus({ preventScroll: true });
+    };
   }
 
   function renderCompletedWorkChart(analytics) {
@@ -9730,53 +10052,128 @@
     const { completedWork } = analytics;
     if (completedWork.total === 0) {
       elements.throughputChart.append(createAnalyticsEmpty(
-        "No completed work matches this selected period and filter.",
+        "No finished tickets were recorded in this period.",
       ));
       return;
     }
-    const maximum = Math.max(1, ...completedWork.throughput.map((bucket) => bucket.completed));
-    const labelEvery = completedWork.throughput.length <= 7
-      ? 1
-      : completedWork.throughput.length <= 30 ? 5 : 15;
+    const maximum = Math.max(4, ...completedWork.throughput.map((bucket) => bucket.completed));
+    const chart = document.createElement("div");
+    chart.className = "reports-bars";
     completedWork.throughput.forEach((bucket, index) => {
       const day = createAnalyticsAction(
-        `${bucket.key}: ${bucket.completed} completed`,
-        "activity-day completed-work-period",
+        `${bucket.completed} finished on ${formatChartDate(bucket.key)}`,
+        "activity-day completed-work-period activity-bar",
         bucket.completedCardIds,
+        bucket.completed > 0,
       );
-      day.className = "activity-day completed-work-period";
+      day.className = "activity-day completed-work-period activity-bar";
+      day.dataset.value = String(bucket.completed);
+      day.dataset.date = bucket.key;
+      day.title = `${formatChartDate(bucket.key)}: ${bucket.completed} finished`;
+      if (bucket.completed) day.setAttribute("aria-label", day.title);
+      else day.setAttribute("aria-hidden", "true");
       const completed = document.createElement("div");
       completed.className = "completed-bar";
       completed.style.height = `${(bucket.completed / maximum) * 100}%`;
       day.append(completed);
-      if (index % labelEvery === 0 || index === analytics.throughput.length - 1) {
-        const label = document.createElement("span");
-        label.className = "activity-day-label";
-        label.textContent = formatChartDate(bucket.key);
-        day.append(label);
-      }
-      elements.throughputChart.append(day);
+      chart.append(day);
+    });
+    elements.throughputChart.append(chart, analyticsAxis(completedWork.throughput.map((bucket) => bucket.key)));
+    setupAnalyticsChart(chart, [...chart.querySelectorAll(".activity-day")].map((day) => day.matches("button") ? [day] : []), {
+      label: "Finished tickets by period. Use left and right arrow keys.",
     });
   }
 
   function renderCumulativeFlow(analytics) {
+    elements.cumulativeFlow.replaceChildren();
+    state.analyticsFlowTable = null;
     if (analytics.cumulativeFlow.every((row) => row.known === 0)) {
-      elements.cumulativeFlow.replaceChildren(createAnalyticsEmpty(
-        "No recorded state observations match this range and filter.",
+      elements.cumulativeFlow.append(createAnalyticsEmpty(
+        "No moves in this period yet.",
       ));
       return;
     }
-    const rows = sampleAnalyticsRows(analytics.cumulativeFlow, 12);
-    renderAnalyticsTable(
-      elements.cumulativeFlow,
-      ["Date", ...currentColumns().map((column) => column.label), "Known"],
-      rows.map((row) => [
-        formatChartDate(row.date),
-        ...currentColumns().map((column) => String(row[column.id])),
-        String(row.known),
-      ]),
-      "No recorded state history matches this range.",
-    );
+    const first = analytics.cumulativeFlow.findIndex((row) => row.known > 0);
+    const rows = analytics.cumulativeFlow.slice(first);
+    const columns = currentColumns().slice().sort((left, right) => Number(left.id === "done") - Number(right.id === "done") || Number(right.id === "inbox") - Number(left.id === "inbox"));
+    const chart = document.createElement("div");
+    chart.className = "reports-flow";
+    const maximum = Math.max(1, ...rows.map((row) => row.known));
+    const flowRows = rows.length > 90 ? rows.filter((row, index) => index === 0 || index === rows.length - 1 || new Date(`${row.date}T00:00:00Z`).getUTCDay() === 0) : rows;
+    flowRows.forEach((row) => {
+      const day = document.createElement("div");
+      day.className = "reports-flow-day";
+      day.dataset.date = row.date;
+      day.title = formatChartDate(row.date);
+      day.style.height = `${row.known / maximum * 100}%`;
+      for (const column of columns) {
+        const count = row[column.id];
+        if (!count) continue;
+        const action = createAnalyticsAction(
+          `${count} in ${column.label} on ${formatChartDate(row.date)}`,
+          "reports-flow-segment",
+          () => analyticsFlowTickets(analytics, row.date, column.id),
+          true,
+        );
+        action.dataset.reportKey = `flow-${row.date}-${column.id}`;
+        action.dataset.value = String(count);
+        action.dataset.column = column.id;
+        action.style.flexGrow = String(count);
+        action.style.setProperty("--flow-color", columnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
+        action.setAttribute("aria-label", `${column.label}: ${count} on ${formatChartDate(row.date)}`);
+        day.append(action);
+      }
+      chart.append(day);
+    });
+    elements.cumulativeFlow.append(chart, analyticsAxis(flowRows.map((row) => row.date)));
+    setupAnalyticsChart(chart, [...chart.querySelectorAll(".reports-flow-day")].map((day) => [...day.querySelectorAll("button")]), {
+      label: "Tickets by day and column. Use left and right for days and up and down for columns.",
+    });
+    const table = document.createElement("div");
+    table.className = "reports-flow-table";
+    elements.cumulativeFlow.append(table);
+    state.analyticsFlowTable = () => {
+      if (table.childElementCount) return;
+      renderAnalyticsTable(
+        table,
+        ["Date", ...columns.map((column) => column.label), "Known tickets"],
+        rows.map((row) => [
+          formatChartDate(row.date),
+          ...columns.map((column) => String(row[column.id])),
+          String(row.known),
+        ]),
+        "No moves in this period yet.",
+        undefined,
+        rows.map((row) => Object.fromEntries([
+          ...columns.map((column, index) => [index + 1, { label: `${row[column.id]} in ${column.label} on ${formatChartDate(row.date)}`, ids: () => analyticsFlowTickets(analytics, row.date, column.id) }]),
+          [columns.length + 1, { label: `${row.known} known on ${formatChartDate(row.date)}`, ids: () => analyticsFlowTickets(analytics, row.date) }],
+        ])),
+      );
+    };
+    if (elements.cumulativeFlow.classList.contains("show-table")) state.analyticsFlowTable();
+  }
+
+  function analyticsAxis(dates) {
+    const axis = document.createElement("div");
+    axis.className = "reports-axis";
+    const points = dates.length <= 3 ? dates : [dates[0], dates[Math.floor(dates.length / 2)], dates.at(-1)];
+    for (const date of points) {
+      const label = document.createElement("span");
+      label.textContent = formatChartDate(date);
+      axis.append(label);
+    }
+    return axis;
+  }
+
+  function analyticsFlowTickets(analytics, date, column) {
+    const states = new Map();
+    for (const event of analytics.cumulativeFlowEvents) {
+      if (event.date > date) break;
+      if (event.event === "moved" && event.from && event.from === event.to) continue;
+      if (event.event === "deleted") states.delete(event.card);
+      else if (event.to) states.set(event.card, event.to);
+    }
+    return [...states.entries()].filter(([, status]) => !column || status === column).map(([card]) => card);
   }
 
   function renderAgingWork(analytics) {
@@ -9784,43 +10181,62 @@
     if (analytics.aging.items.length === 0) {
       elements.agingWork.append(createAnalyticsEmpty(
         analytics.aging.unknown.length > 0
-          ? "Active tickets have no recorded entry into their current status yet."
-          : "No active work matches this filter.",
+          ? "These tickets have no move into their current column yet."
+          : "No open tickets match these filters.",
       ));
       return;
     }
-    analytics.aging.items.slice(0, 12).forEach((item) => {
+    analytics.aging.items.slice(0, 5).forEach((item) => {
       const row = createAnalyticsAction(
-        `${item.id}: ${item.title}`,
+        `${item.id}: ${item.title}, ${formatAge(item.ageDays)} in ${statusLabel(item.columnId)}`,
         "analytics-record",
         [item.id],
       );
+      const id = document.createElement("span");
+      id.className = "reports-ticket-id";
+      id.textContent = item.id;
       const heading = document.createElement("strong");
-      heading.textContent = `${item.id}: ${item.title}`;
+      heading.textContent = item.title;
       const detail = document.createElement("span");
-      detail.textContent = `${statusLabel(item.columnId)} - ${item.priority} - ${item.area} - `
-        + `${item.ageDays} recorded days${item.lowerBound ? " minimum" : ""}`;
-      row.append(heading, " ", detail);
+      detail.className = "reports-record-detail";
+      detail.textContent = `${item.lowerBound ? "at least " : ""}${formatAge(item.ageDays)} in ${statusLabel(item.columnId)}`;
+      row.append(id, heading, detail);
       elements.agingWork.append(row);
     });
     if (analytics.aging.unknown.length > 0) {
       const unknown = document.createElement("p");
       unknown.className = "analytics-note";
-      unknown.textContent = `${analytics.aging.unknown.length} active ticket(s) have an unknown age because history has no recorded entry into the current status.`;
+      unknown.textContent = `${analytics.aging.unknown.length} ${analytics.aging.unknown.length === 1 ? "ticket has" : "tickets have"} no move into their current column yet.`;
       elements.agingWork.append(unknown);
     }
   }
 
   function renderWorkload(analytics) {
+    elements.workload.replaceChildren();
     const includeAssignees = elements.analyticsShowAssignees.checked;
     const rows = includeAssignees ? analytics.workload : aggregateHiddenWorkload(analytics.workload);
-    renderAnalyticsTable(
-      elements.workload,
-      ["Workload", "Active", "Blocked", "Completed"],
-      rows.map((item) => [item.assignee === "unassigned" ? "Unassigned" : displayAssignee(item.assignee, includeAssignees), String(item.active), String(item.blocked), String(item.completed)]),
-      "No active workload matches this filter.",
-      rows.map((item) => item.cardIds),
-    );
+    if (!rows.length) {
+      elements.workload.append(createAnalyticsEmpty("No open tickets match these filters."));
+      setupAnalyticsChart(elements.workload, []);
+      return;
+    }
+    const maximum = Math.max(1, ...rows.map((item) => item.active));
+    rows.forEach((item) => {
+      const person = includeAssignees && item.assignee !== "unassigned" ? getPerson(item.assignee) : null;
+      const name = item.assignee === "unassigned" ? "No one yet" : includeAssignees ? person.name : "People";
+      const row = createAnalyticsBar(name, item.active, maximum, "var(--ink-3)", item.cardIds, { person });
+      row.title = `${name}: ${item.active} open, ${item.blocked} waiting, ${item.completed} finished`;
+      if (item.completed || item.blocked) {
+        const detail = document.createElement("span");
+        detail.className = "visually-hidden";
+        detail.textContent = `${item.blocked} waiting, ${item.completed} finished`;
+        row.append(detail);
+      }
+      elements.workload.append(row);
+    });
+    setupAnalyticsChart(elements.workload, [...elements.workload.querySelectorAll("button")].map((button) => [button]), {
+      label: "Open tickets by person. Use up and down arrow keys.", vertical: true,
+    });
   }
 
   function aggregateHiddenWorkload(workload) {
@@ -9844,149 +10260,120 @@
   }
 
   function displayAssignee(assignee, includeAssignees) {
-    if (!includeAssignees) return "Assigned work";
+    if (!includeAssignees) return "People";
     return getPerson(assignee).name;
   }
 
   function renderTimeInStatus(analytics) {
-    renderAnalyticsTable(
-      elements.timeInStatus,
-      ["Status", "Intervals", "Median", "Average", "P85"],
-      analytics.timeInStatus.map((item) => [
-        statusLabel(item.status),
-        String(item.count),
-        formatDuration(item.medianDays),
-        formatDuration(item.averageDays),
-        formatDuration(item.p85Days),
-      ]),
-      "No completed, non-baseline status intervals match this history.",
-    );
+    const rows = analytics.timeInStatus.filter((item) => item.count > 0);
+    if (!rows.length) {
+      elements.timeInStatus.replaceChildren(createAnalyticsEmpty("No time in a column yet."));
+      return;
+    }
+    renderAnalyticsTable(elements.timeInStatus, ["Column", "Usually", "Nearly always under"],
+      rows.map((item) => [statusLabel(item.status), formatDuration(item.medianDays), formatDuration(item.p85Days, true)]),
+      "No time in a column yet.");
   }
 
-  function renderQualityChecks(analytics) {
+  function renderWorthALook(analytics) {
     elements.qualityChecks.replaceChildren();
-    const checks = [
-      {
-        label: "Active tickets without a description",
-        items: analytics.quality.missingDescriptions,
-      },
-      {
-        label: "Unassigned active work",
-        items: analytics.quality.unassigned,
-      },
-      {
-        label: "No recent recorded activity",
-        items: analytics.quality.stale,
-      },
-      {
-        label: "Duplicate-looking active titles",
-        items: analytics.quality.duplicates.flat(),
-      },
-      {
-        label: "Inconsistent status history",
-        items: analytics.quality.historyIssues,
-      },
-    ];
-    const hasChecks = checks.some((check) => check.items.length > 0);
-    if (!hasChecks) {
-      elements.qualityChecks.append(createAnalyticsEmpty("No data-quality checks need attention in this filtered view."));
-      return;
-    }
-    checks.forEach((check) => {
-      if (check.items.length === 0) return;
-      const ids = check.items.map((item) => item.id || item.card).filter(Boolean);
-      const row = createAnalyticsAction(
-        `${check.label}: ${check.items.length}`,
-        "quality-check",
-        ids,
-      );
-      const title = document.createElement("strong");
-      title.textContent = check.label;
-      const detail = document.createElement("span");
-      detail.textContent = `${check.items.length} item${check.items.length === 1 ? "" : "s"} to review`;
-      row.append(title, " ", detail);
-      elements.qualityChecks.append(row);
-    });
-  }
-
-  function renderInsights(analytics) {
     elements.insights.replaceChildren();
-    if (analytics.insights.length === 0) {
-      elements.insights.append(createAnalyticsEmpty("No significant changes need attention in this filtered view."));
-      return;
+    const items = [];
+    const insights = new Map(analytics.insights.map((insight) => [insight.id, insight]));
+    const add = (key, text, cards, target = elements.insights) => {
+      if (!text) return;
+      items.push({ key, text, ids: analyticsCardIds(cards || []), target });
+    };
+    const limit = insights.get("wip-limit");
+    if (limit) add("wip-limit", `${limit.cardIds.length} ${limit.cardIds.length === 1 ? "ticket is" : "tickets are"} in ${statusLabel("doing")} at the same time.`, limit.cardIds);
+    const unassigned = analytics.quality.unassigned;
+    if (unassigned.length) add("unassigned", `${unassigned.length} open ${unassigned.length === 1 ? "ticket belongs" : "tickets belong"} to no one yet.`, unassigned, elements.qualityChecks);
+    const issues = analytics.quality.historyIssues;
+    if (issues.length) add("history", `${issues.length} ${issues.length === 1 ? "move does" : "moves do"} not agree with the move before it.`, issues.map((item) => item.card), elements.qualityChecks);
+    const duplicates = analytics.quality.duplicates.flat();
+    if (duplicates.length) add("duplicates", `${duplicates.length} open tickets share a title.`, duplicates, elements.qualityChecks);
+    const missing = analytics.quality.missingDescriptions;
+    if (missing.length) add("missing", `${missing.length} open ${missing.length === 1 ? "ticket has" : "tickets have"} no description.`, missing, elements.qualityChecks);
+    const noRecent = analytics.quality.stale.filter((card) => !analytics.aging.stale.some((item) => item.id === card.id));
+    if (noRecent.length) add("no-recent", `${noRecent.length} open ${noRecent.length === 1 ? "ticket has" : "tickets have"} no recent move.`, noRecent, elements.qualityChecks);
+    const queue = insights.get("growing-queue");
+    if (queue) add("queue", `${statusLabel("next")} grew from ${analytics.cumulativeFlow[0].next} to ${analytics.cumulativeFlow.at(-1).next} tickets.`, queue.cardIds);
+    const throughput = insights.get("throughput-change");
+    if (throughput && analyticsHistorySince() && boardDateKey(analyticsHistorySince()) <= analytics.metadata.range.previousStart) add("throughput", `${Math.abs(analytics.comparison.completionChange)} fewer tickets were finished than in ${analyticsPeriod(analytics, { previous: true })}.`, analytics.previousCompletedCardIds);
+    elements.analyticsWorth.hidden = !items.length;
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "reports-insight";
+      row.dataset.insight = item.key;
+      const copy = document.createElement("span");
+      copy.id = `reports-insight-${item.key}`;
+      copy.textContent = item.text;
+      row.append(copy);
+      if (item.ids.length) {
+        const action = analyticsButton("Show them", item.ids, { title: item.text.replace(/[.]$/, ""), key: `insight-${item.key}` });
+        action.className = "reports-insight-action";
+        action.setAttribute("aria-describedby", copy.id);
+        row.append(action);
+      }
+      row.style.order = String(items.indexOf(item));
+      item.target.append(row);
     }
-    analytics.insights.forEach((insight) => {
-      const row = createAnalyticsAction(insight.title, "analytics-insight", insight.cardIds);
-      row.dataset.tone = insight.tone;
-      const title = document.createElement("strong");
-      title.textContent = insight.title;
-      const detail = document.createElement("span");
-      detail.textContent = insight.detail;
-      const action = document.createElement("small");
-      action.textContent = insight.action;
-      row.append(title, " ", detail, " ", action);
-      elements.insights.append(row);
-    });
   }
 
   function renderForecast(analytics) {
     elements.forecast.replaceChildren();
     if (!analytics.forecast.available) {
-      elements.forecast.append(createAnalyticsEmpty(analytics.forecast.reason));
+      elements.forecast.append(createAnalyticsEmpty(forecastMissing(analytics) + "."));
       return;
     }
-    const range = analytics.forecast.finishRangeWeeks;
     const summary = document.createElement("p");
-    summary.textContent = range.latest === null
-      ? `The current filtered open work could finish in about ${range.earliest} week(s) at the stronger observed weekly throughput. The slower range is too uneven to estimate.`
-      : `Historical weekly throughput suggests a range of ${range.earliest} to ${range.latest} weeks for the current filtered open work. This is not a promised date.`;
+    const weeks = Math.max(1, Math.floor(analytics.rangeDays / 7));
+    const pace = `if work goes on as in the last ${weeks} ${weeks === 1 ? "week" : "weeks"}`;
+    summary.textContent = analytics.forecast.whatCanFinish <= analytics.active
+      ? `About ${analytics.forecast.whatCanFinish} of the ${analytics.active} open tickets, ${pace}.`
+      : `About ${analytics.forecast.whatCanFinish} tickets at this pace; ${analytics.active} are open now, ${pace}.`;
     elements.forecast.append(summary);
-    if (analytics.forecast.targetDate) {
-      const target = document.createElement("p");
-      target.textContent = `${analytics.forecast.whatCanFinish} tickets could finish by ${formatShortDateKey(analytics.forecast.targetDate)} at typical recorded throughput.`;
-      elements.forecast.append(target);
-    }
   }
 
   function renderRecentActivity(analytics) {
     elements.recentActivity.replaceChildren();
     if (analytics.recent.length === 0) {
       elements.recentActivity.append(createAnalyticsEmpty(
-        "No recorded activity matches this range and filter.",
+        "No changes were recorded in this period.",
       ));
       return;
     }
 
-    const symbols = { created: "+", moved: "→", updated: "~", deleted: "×" };
-    const colors = { created: "#2e6ea6", moved: "#a96912", updated: "#7a5ca8", deleted: "#b52f42" };
-    analytics.recent.forEach((event) => {
-      const row = document.createElement("article");
-      row.className = "activity-event";
+    analytics.recent.slice(0, 6).forEach((event) => {
+      const row = createAnalyticsAction(`${event.card}: ${event.title}`, "activity-event recent-event", [event.card]);
+      row.className = "activity-event recent-event";
+      const id = document.createElement("span");
+      id.className = "reports-ticket-id";
+      id.textContent = event.card;
+      const title = document.createElement("strong");
+      title.textContent = event.title;
+      const detail = document.createElement("span");
+      detail.className = "reports-record-detail";
+      const description = eventDescription(event);
+      if (description) detail.append(`${description}, `);
       const time = document.createElement("time");
       time.dateTime = event.at;
       time.textContent = formatEventTime(event.at);
-      const symbol = document.createElement("span");
-      symbol.className = "event-symbol";
-      symbol.style.setProperty("--event-color", colors[event.event]);
-      symbol.textContent = symbols[event.event];
-      const copy = document.createElement("div");
-      copy.className = "activity-event-copy";
-      const title = document.createElement("strong");
-      title.textContent = `${event.card} · ${event.title}`;
-      const detail = document.createElement("span");
-      detail.textContent = eventDescription(event);
-      copy.append(title, detail);
-      row.append(time, symbol, copy);
+      detail.append(time);
+      row.append(id, title, detail);
       elements.recentActivity.append(row);
     });
   }
 
-  function showAnalyticsDrilldown(title, cardIds) {
+  function showAnalyticsDrilldown(title, cardIds, opener = document.activeElement) {
     state.analyticsDrilldown = {
       title, cardIds, context: analyticsDrilldownContext(),
       boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource,
     };
+    if (opener instanceof HTMLElement) state.analyticsOpener = { node: opener, id: opener.id, key: opener.dataset.reportKey };
+    elements.analyticsDrilldownPanel.hidden = false;
     renderAnalyticsDrilldown(title, cardIds);
+    elements.analyticsDrilldownTitle.focus({ preventScroll: true });
   }
 
   function analyticsDrilldownContext() {
@@ -9996,11 +10383,28 @@
     ]);
   }
 
-  function clearAnalyticsDrilldown() {
+  function clearAnalyticsDrilldown({ close = false } = {}) {
+    const focused = elements.analyticsDrilldownPanel.contains(document.activeElement);
     state.analyticsDrilldown = null;
+    if (close || state.currentView !== "analytics" || !state.analyticsDetails) {
+      elements.analyticsDrilldownPanel.hidden = true;
+    }
+    elements.analyticsDrilldownTitle.textContent = "Tickets";
     elements.analyticsDrilldown.replaceChildren(createAnalyticsEmpty(
-      "Select a chart segment, insight, or check to inspect the supporting tickets.",
+      "Choose a number or a bar to see its tickets.",
     ));
+    if (focused && !elements.analyticsDrilldownPanel.hidden) elements.analyticsDrilldownTitle.focus({ preventScroll: true });
+  }
+
+  function closeAnalyticsDrilldown() {
+    const opener = state.analyticsOpener;
+    clearAnalyticsDrilldown({ close: true });
+    const target = opener?.node?.isConnected ? opener.node
+      : opener?.id ? document.getElementById(opener.id)
+        : opener?.key ? [...elements.analyticsDetails.querySelectorAll("[data-report-key]")].find((node) => node.dataset.reportKey === opener.key) : null;
+    if (target?.isConnected && (target.getClientRects().length || [...target.children].some((child) => child.getClientRects().length))) target.focus({ preventScroll: true });
+    else if (state.analyticsDetails) elements.analyticsTitle.focus({ preventScroll: true });
+    state.analyticsOpener = null;
   }
 
   function syncAnalyticsDrilldown() {
@@ -10016,34 +10420,38 @@
 
   function renderAnalyticsDrilldown(title, cardIds) {
     elements.analyticsDrilldown.replaceChildren();
-    const heading = document.createElement("p");
-    heading.className = "analytics-drilldown-heading";
-    heading.textContent = title;
-    elements.analyticsDrilldown.append(heading);
     const ids = new Set(cardIds || []);
-    const cards = state.analytics.cards.filter((card) => ids.has(card.id));
+    const current = new Map(state.board.columns.flatMap((column) => column.cards.map((card) => [card.id, card])));
+    const cards = [...ids].map((id) => current.get(id)).filter(Boolean);
+    const completion = /^(\d+) finished(?: on (.+))?$/.exec(title);
+    const panelTitle = completion && cards.length !== Number(completion[1])
+      ? `${cards.length} ${cards.length === 1 ? "ticket" : "tickets"}, finished ${completion[1]} times${completion[2] ? ` on ${completion[2]}` : ""}`
+      : title.replace(/[.]$/, "");
+    elements.analyticsDrilldownTitle.textContent = panelTitle;
     if (cards.length === 0) {
       elements.analyticsDrilldown.append(createAnalyticsEmpty(
-        "The supporting data has no current ticket to open. It may be historical or deleted work.",
+        "There are no current tickets to open here. A ticket may have been deleted.",
       ));
       return;
     }
     cards.forEach((card) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "analytics-record";
+      const row = createCardElement(card, true);
+      row.classList.add("reports-ticket");
       row.dataset.analyticsCardId = card.id;
-      row.addEventListener("click", () => openCardDialog(card.id, card.columnId));
-      const label = document.createElement("strong");
-      label.textContent = `${card.id}: ${card.title}`;
-      const detail = document.createElement("span");
-      detail.textContent = `${statusLabel(card.columnId)} - ${card.priority} - ${getEntity(card.area).name}`;
-      row.append(label, detail);
-      elements.analyticsDrilldown.append(row);
+      if (card.detailValues.assignee && !elements.analyticsShowAssignees.checked) {
+        row.querySelector(".card-assignee").textContent = "Person";
+        row.querySelector(".card-assignee").removeAttribute("title");
+        row.setAttribute("aria-label", [getEntity(card.area).name, card.id, card.title, card.detailValues.description, card.priority, "Person"].filter(Boolean).join(", "));
+      }
+      const colon = document.createElement("span");
+      colon.className = "visually-hidden";
+      colon.textContent = ":";
+      row.querySelector(".card-id").append(colon);
+      elements.analyticsDrilldown.append(refreshCardDiagram(card, row));
     });
   }
 
-  function renderAnalyticsTable(target, headers, rows, emptyCopy, cardIdsByRow) {
+  function renderAnalyticsTable(target, headers, rows, emptyCopy, cardIdsByRow, actionsByCell) {
     target.replaceChildren();
     if (rows.length === 0) {
       target.append(createAnalyticsEmpty(emptyCopy));
@@ -10064,7 +10472,12 @@
       const row = document.createElement("tr");
       cells.forEach((value, cellIndex) => {
         const cell = document.createElement("td");
-        if (cardIdsByRow?.[index]?.length && cellIndex === 0) {
+        const actionData = actionsByCell?.[index]?.[cellIndex];
+        if (actionData && Number(value) > 0) {
+          const action = createAnalyticsAction(actionData.label, "analytics-table-action", actionData.ids, true);
+          action.textContent = value;
+          cell.append(action);
+        } else if (cardIdsByRow?.[index]?.length && cellIndex === 0) {
           const action = createAnalyticsAction(value, "analytics-table-action", cardIdsByRow[index]);
           action.textContent = value;
           cell.append(action);
@@ -10079,51 +10492,62 @@
     target.append(table);
   }
 
-  function sampleAnalyticsRows(rows, limit) {
-    if (rows.length <= limit) return rows;
-    return Array.from({ length: limit }, (_, index) => rows[Math.round((index * (rows.length - 1)) / (limit - 1))]);
-  }
-
   function formatSignedNumber(value) {
     return value > 0 ? `+${value}` : String(value);
   }
 
   function formatForecastRange(forecast) {
-    if (!forecast.available) return "Unavailable";
+    if (!forecast.available) return "–";
     const { earliest, latest } = forecast.finishRangeWeeks;
-    return latest === null ? `${earliest}+w` : `${earliest}-${latest}w`;
+    if (earliest === null) return "–";
+    const now = boardDateKey(new Date());
+    const date = (weeks) => {
+      const date = new Date(`${now}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + weeks * 7);
+      return date;
+    };
+    const month = (value) => new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "Etc/UTC" }).format(value);
+    const year = (value) => value.getUTCFullYear();
+    const current = Number(now.slice(0, 4));
+    const first = date(earliest);
+    if (latest === null) return `${month(first)}${year(first) === current ? "" : ` ${year(first)}`} or later`;
+    const last = date(latest);
+    if (month(first) === month(last) && year(first) === year(last)) return `${month(first)}${year(first) === current ? "" : ` ${year(first)}`}`;
+    if (year(first) === year(last)) return `${month(first)} to ${month(last)}${year(first) === current ? "" : ` ${year(first)}`}`;
+    return `${month(first)} ${year(first)} to ${month(last)} ${year(last)}`;
   }
 
-  function formatDuration(value) {
-    return value === null ? "Unavailable" : `${value}d`;
+  function forecastPace(forecast) {
+    const { earliest, latest } = forecast.finishRangeWeeks;
+    if (latest === null) return `${earliest} ${earliest === 1 ? "week" : "weeks"} or longer at the present pace`;
+    return `${earliest === latest ? earliest : `${earliest} to ${latest}`} ${latest === 1 ? "week" : "weeks"} at the present pace`;
   }
 
-  function titleCase(value) {
-    return value.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+  function formatDuration(value, upper = false) {
+    if (value === null) return "–";
+    const whole = upper ? Math.ceil(value) : Math.round(value);
+    return whole < 1 ? "less than a day" : `${whole} ${whole === 1 ? "day" : "days"}`;
   }
 
   function eventDescription(event) {
-    const entity = getEntity(event.area).name;
-    let description;
-    if (event.event === "created") description = `Created in ${statusLabel(event.to)} · ${entity} · ${event.priority}`;
+    const parts = [];
+    const changeNames = { assignee: "person", area: "label", status: "column", column: "column", priority: "priority", title: "title", description: "description" };
+    const person = (id) => id ? elements.analyticsShowAssignees.checked ? getPerson(id).name : "Person" : "No one yet";
+    if (event.event === "created") parts.push("Added");
     if (event.event === "moved") {
-      description = event.from === event.to
-        ? `Reordered in ${statusLabel(event.to)} · ${entity}`
-        : `Moved ${statusLabel(event.from)} → ${statusLabel(event.to)} · ${entity}`;
+      parts.push(event.from === event.to ? `Reordered in ${statusLabel(event.to)}` : `${statusLabel(event.from)} to ${statusLabel(event.to)}`);
     }
-    if (event.event === "updated" && event.changes.includes("assignee")) {
-      const previous = event.previousAssignee ? getPerson(event.previousAssignee).name : "Unassigned";
-      const current = event.assignee ? getPerson(event.assignee).name : "Unassigned";
+    if (event.event === "updated" && event.changes?.includes("assignee")) {
+      const previous = person(event.previousAssignee);
+      const current = person(event.assignee);
       const otherChanges = event.changes.filter((change) => change !== "assignee");
-      description = `Assignment: ${previous} → ${current}`;
-      if (otherChanges.length > 0) description += ` · Updated ${otherChanges.join(", ")}`;
-      description += ` · ${entity}`;
+      parts.push(`Person: ${previous} → ${current}`);
+      if (otherChanges.length) parts.push(`Updated ${otherChanges.map((change) => changeNames[change] || change).join(", ")}`);
     } else if (event.event === "updated") {
-      description = `Updated ${event.changes.join(", ")} · ${entity}`;
+      parts.push(`Updated ${(event.changes || []).map((change) => changeNames[change] || change).join(", ")}`);
     }
-    if (event.event === "deleted") description = `Deleted from ${statusLabel(event.from)} · ${entity}`;
-    description ||= entity;
-    return event.actor ? `${description} · by ${event.actor}` : description;
+    if (event.event === "deleted") parts.push(`Deleted from ${statusLabel(event.from)}`);
+    return parts.join(" · ");
   }
 
   function statusLabel(status) {
@@ -10138,27 +10562,57 @@
   }
 
   function formatShortDate(timestamp) {
-    return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" })
+    const timeZone = model.resolveAnalyticsTimeZone(state.config.workspace.timezone);
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone })
       .format(new Date(timestamp));
   }
 
-  function formatChartDate(dateKey) {
-    return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" })
-      .format(new Date(`${dateKey}T00:00:00`));
+  function formatChartDate(dateKey, full = false) {
+    if (/^\d{4}-\d{2}$/.test(dateKey)) {
+      return new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "Etc/UTC" })
+        .format(new Date(`${dateKey}-01T00:00:00Z`));
+    }
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: full ? "long" : "short", timeZone: "Etc/UTC" })
+      .format(new Date(`${dateKey}T00:00:00Z`));
   }
 
   function formatShortDateKey(dateKey) {
-    return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" })
-      .format(new Date(`${dateKey}T00:00:00`));
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Etc/UTC" })
+      .format(new Date(`${dateKey}T00:00:00Z`));
+  }
+
+  function formatForecastDate(dateKey) {
+    const year = dateKey.slice(0, 4) === boardDateKey(new Date()).slice(0, 4) ? undefined : "numeric";
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year, timeZone: "Etc/UTC" })
+      .format(new Date(`${dateKey}T00:00:00Z`));
+  }
+
+  function defaultForecastDate() {
+    const [year, month] = boardDateKey(new Date()).split("-").map(Number);
+    return new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10);
   }
 
   function formatEventTime(timestamp) {
-    return new Intl.DateTimeFormat(undefined, {
-      day: "numeric",
-      month: "short",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(new Date(timestamp));
+    const date = new Date(timestamp);
+    const key = boardDateKey(date);
+    const today = boardDateKey(new Date());
+    const yesterday = new Date(`${today}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    const timeZone = model.resolveAnalyticsTimeZone(state.config.workspace.timezone);
+    if (key === today || key === yesterday.toISOString().slice(0, 10)) {
+      const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(date);
+      return `${key === today ? "today" : "yesterday"} ${time}`;
+    }
+    const year = key.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric";
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year, timeZone }).format(date);
+  }
+
+  function boardDateKey(timestamp) {
+    const date = new Date(timestamp);
+    const timeZone = model.resolveAnalyticsTimeZone(state.config.workspace.timezone);
+    const formatter = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+    const parts = Object.fromEntries(formatter.formatToParts(date).filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
   }
 
   function markDirty(target, { autosave = true, ticketMove = false } = {}) {

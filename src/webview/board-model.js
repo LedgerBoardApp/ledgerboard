@@ -2658,6 +2658,7 @@
     }));
     const dailyByDate = new Map(daily.map((bucket) => [bucket.date, bucket]));
     const previous = { activity: 0, created: 0, completed: 0, reopened: 0 };
+    const previousCompletedCardIds = [];
     const rangeEvents = [];
 
     indexedEvents.forEach((item) => {
@@ -2681,6 +2682,7 @@
       if (isCompletion(item.record, doneColumnId)) {
         counters.completed += 1;
         if (counters.completedCardIds) counters.completedCardIds.push(item.record.card);
+        else previousCompletedCardIds.push(item.record.card);
       }
       if (isReopen(item.record, doneColumnId)) {
         counters.reopened += 1;
@@ -2703,6 +2705,7 @@
     const createdInRange = daily.reduce((sum, bucket) => sum + bucket.created, 0);
     const activityInRange = daily.reduce((sum, bucket) => sum + bucket.activity, 0);
     const reworkCount = daily.reduce((sum, bucket) => sum + bucket.reopened, 0);
+    const reopenedCardIds = [...new Set(daily.flatMap((bucket) => bucket.reopenedCardIds))];
     const periodComparison = {
       current: { activity: activityInRange, created: createdInRange, completed: completedInRange, reopened: reworkCount },
       previous,
@@ -2717,6 +2720,7 @@
       cumulativeFlow,
       periodComparison,
       reworkCount,
+      reopenedCardIds,
     });
     const forecast = buildForecast(activeCards.length, daily, range, options.forecastDate);
     const historySince = indexedEvents.length > 0
@@ -2742,6 +2746,8 @@
       createdInRange,
       activityInRange,
       reworkCount,
+      reopenedCardIds,
+      previousCompletedCardIds,
       medianCycleDays: cycleTimes.cycle.medianDays,
       status,
       priority,
@@ -2771,6 +2777,8 @@
       daily,
       throughput: aggregateAnalyticsBuckets(daily, options.aggregation),
       cumulativeFlow,
+      cumulativeFlowEvents: [...indexedEvents].sort((left, right) => left.timestamp - right.timestamp || left.index - right.index)
+        .map(({ date, record }) => ({ date, card: record.card, event: record.event, to: record.to, from: record.from })),
       leadTime: cycleTimes.lead,
       cycleTime: cycleTimes.cycle,
       timeInStatus: history.timeInStatus,
@@ -2815,7 +2823,7 @@
   function resolveAnalyticsTimeZone(timeZone) {
     const candidate = typeof timeZone === "string" && timeZone.trim()
       ? timeZone
-      : Intl.DateTimeFormat().resolvedOptions().timeZone;
+      : Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC";
     try {
       new Intl.DateTimeFormat("en-US", { timeZone: candidate }).format();
       return candidate;
@@ -3253,7 +3261,7 @@
     return addDaysToDateKey(dateKey, -offset);
   }
 
-  function buildInsights({ activeCards, status, aging, quality, cumulativeFlow, periodComparison, reworkCount }) {
+  function buildInsights({ activeCards, status, aging, quality, cumulativeFlow, periodComparison, reworkCount, reopenedCardIds }) {
     const insights = [];
     if (status.doing > 3) {
       insights.push({
@@ -3306,7 +3314,7 @@
         title: "Completed work returned to the board",
         detail: `${reworkCount} recorded reopen${reworkCount === 1 ? "" : "s"} occurred in the selected period.`,
         action: "Review reopened items for acceptance or handoff patterns.",
-        cardIds: [],
+        cardIds: reopenedCardIds,
       });
     }
     if (cumulativeFlow.length > 1) {
@@ -3722,13 +3730,17 @@
     });
   }
 
-  function createDefaultConfig() {
+  function computerTimeZone() {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC";
+  }
+
+  function createDefaultConfig(timeZone = "Etc/UTC") {
     return {
       version: BUNDLE_FORMAT_VERSION,
       workspace: {
         name: "My Workspace",
         boardTitle: "LedgerBoard",
-        timezone: "Etc/UTC",
+        timezone: timeZone,
       },
       appearance: {
         accent: "#e24a35",
@@ -3742,8 +3754,8 @@
     };
   }
 
-  function createDraftBundle() {
-    const config = createDefaultConfig();
+  function createDraftBundle({ timeZone } = {}) {
+    const config = createDefaultConfig(timeZone);
     config.workspace.boardTitle = "Untitled board";
     config.appearance.accent = "#f56843";
     config.entities = [
@@ -3797,6 +3809,7 @@
     createBaselineEvents,
     createDefaultConfig,
     createDraftBundle,
+    computerTimeZone,
     diffBoardEvents,
     describeBundleChanges,
     duplicateCard,
@@ -3827,6 +3840,7 @@
     parseConfig,
     parseHistory,
     reconfigureColumns,
+    resolveAnalyticsTimeZone,
     serializeBoard,
     serializeConfig,
     SUPPORTED_BUNDLE_VERSIONS,

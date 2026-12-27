@@ -39,7 +39,7 @@
   }
 
   function createInitialBundle(model) {
-    const config = model.createDefaultConfig();
+    const config = model.createDefaultConfig(model.computerTimeZone());
     config.workspace.name = "Google Drive board";
     config.workspace.boardTitle = "Google Drive board";
     const columns = config.columns.map((column) => [

@@ -105,8 +105,10 @@ test('the standalone entry shows the working actions and guide', async ({ page }
   await page.locator('#landingGuideButton').click();
   const guide = page.getByRole('dialog', { name: 'Quick guide' });
   await expect(guide).toBeVisible();
-  await expect(guide).toContainText('without a board');
-  await expect(guide).toContainText('folder and its subfolders');
+  await expect(guide).toContainText('Put the diagram on the ticket');
+  await expect(guide.locator('#startGuidePane')).not.toContainText('folder and its subfolders');
+  await expect(page.locator('#startFolderPane')).toBeHidden();
+  await expect(guide.getByRole('button', { name: 'Try the sample board' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#landingGuideButton')).toBeFocused();
   await start(page).getByRole('link', { name: 'Try the sample board' }).click();
@@ -561,7 +563,7 @@ test('Open file uses the real diagram picker without a board and keeps About rea
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#boardView')).toBeHidden();
   await boardAction(page, '#projectGuideButton');
-  await page.getByRole('button', { name: 'About this build' }).click();
+  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'About', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
 });
 

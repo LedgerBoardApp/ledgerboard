@@ -444,6 +444,21 @@ test('createDefaultConfig produces a configuration that round trips', () => {
   assert.deepEqual(model.parseConfig(model.serializeConfig('', config)), config);
 });
 
+test('new drafts can capture a computer zone without changing the deterministic default', () => {
+  assert.equal(model.createDefaultConfig().workspace.timezone, 'Etc/UTC');
+  assert.equal(model.createDefaultConfig('Etc/GMT-13').workspace.timezone, 'Etc/GMT-13');
+  const bundle = model.createDraftBundle({ timeZone: 'Etc/GMT-13' });
+  assert.equal(model.parseConfig(bundle.configSource).workspace.timezone, 'Etc/GMT-13');
+  assert.equal(model.parseConfig(model.createDraftBundle().configSource).workspace.timezone, 'Etc/UTC');
+});
+
+test('computerTimeZone reads the host zone and falls back to UTC when Intl omits it', (t) => {
+  const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.equal(model.computerTimeZone(), hostZone || 'Etc/UTC');
+  t.mock.method(Intl, 'DateTimeFormat', () => ({ resolvedOptions: () => ({}) }));
+  assert.equal(model.computerTimeZone(), 'Etc/UTC');
+});
+
 test('validateBundleSources rejects cards referencing unknown labels', () => {
   const board = boardWith(card({ id: 'AO-001', title: 'Orphan', area: 'nonexistent' }));
   assert.throws(

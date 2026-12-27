@@ -84,6 +84,20 @@
   --status-review: oklch(.55 .13 72);
   --status-done: oklch(.55 .13 160);
   --status-blocked: var(--status-review);
+  --amber: oklch(.67 .13 72);
+  --green: oklch(.6 .12 160);
+  --c-inbox: oklch(.7 .012 290);
+  --c-next: oklch(.5 .02 290);
+  --c-extra-0: oklch(.62 .13 255);
+  --c-extra-1: oklch(.64 .13 315);
+  --c-extra-2: oklch(.66 .11 195);
+  --c-extra-3: oklch(.58 .12 125);
+  --c-extra-4: oklch(.62 .12 25);
+  --c-extra-5: oklch(.56 .09 235);
+  --c-extra-6: oklch(.64 .15 335);
+  --c-extra-7: oklch(.64 .1 175);
+  --c-extra-8: oklch(.56 .14 45);
+  --c-extra-9: oklch(.6 .1 275);
   --overview-green: var(--success);
   --overview-slate: var(--status-slate);
   --overview-blue: var(--status-blue);
@@ -286,6 +300,26 @@
   --studio-hover: color-mix(in srgb, var(--ink) 9%, transparent);
   --studio-active-bg: color-mix(in srgb, var(--violet) 20%, var(--surface));
   --studio-selected-bg: color-mix(in srgb, var(--focus) 16%, transparent);
+}
+
+:root[data-theme="dark"],
+.dark,
+:root:has(body.vscode-dark),
+:root:has(body.vscode-high-contrast:not(.vscode-high-contrast-light)) {
+  --amber: oklch(.76 .12 76);
+  --green: oklch(.7 .12 160);
+  --c-inbox: oklch(.56 .015 290);
+  --c-next: oklch(.75 .015 290);
+  --c-extra-0: oklch(.72 .13 255);
+  --c-extra-1: oklch(.72 .13 315);
+  --c-extra-2: oklch(.73 .11 195);
+  --c-extra-3: oklch(.7 .12 125);
+  --c-extra-4: oklch(.72 .12 25);
+  --c-extra-5: oklch(.66 .09 235);
+  --c-extra-6: oklch(.74 .15 335);
+  --c-extra-7: oklch(.74 .1 175);
+  --c-extra-8: oklch(.68 .14 45);
+  --c-extra-9: oklch(.7 .1 275);
 }
 
 :root:has(body.vscode-high-contrast-light) {
