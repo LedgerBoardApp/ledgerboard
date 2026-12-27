@@ -143,6 +143,9 @@ suite('Extension Test Suite', function () {
 			const boardSource = bundle.boardSource.replace('<!-- empty -->', card({ id: 'AO-001', title: 'Broken ticket', area: 'missing-label' }));
 			await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(boardSource));
 			const panel = Reflect.construct(BoardPanel, [boardPanelContext(), undefined]) as BoardPanel;
+			const handle = Reflect.get(panel, 'handleMessage').bind(panel);
+			// The real webview may send ready while this test drives host messages itself.
+			Reflect.set(panel, 'handleMessage', () => Promise.resolve());
 			const messages: Array<Record<string, unknown>> = [];
 			const notices: string[] = [];
 			Reflect.set(panel, 'postBoardMessage', (message: Record<string, unknown>) => {
@@ -167,7 +170,6 @@ suite('Extension Test Suite', function () {
 				assert.equal(message.configSource, bundle.configSource);
 				assert.equal(message.historySource, bundle.historySource);
 
-				const handle = Reflect.get(panel, 'handleMessage').bind(panel);
 				Reflect.set(panel, 'repository', repository);
 				await handle({ type: 'reload' });
 				assert.deepEqual(notices, []);
