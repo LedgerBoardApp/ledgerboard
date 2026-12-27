@@ -204,9 +204,11 @@ test('sample ticket and link controls leave Undo clear at 600 and 640 pixels', a
       const layout = await page.evaluate(() => {
         const link = document.querySelector('[data-testid="topbar-link-tickets"]').getBoundingClientRect();
         const undo = document.querySelector('[data-testid="topbar-undo"]').getBoundingClientRect();
-        return { link: link.right, undo: undo.left };
+        const back = document.querySelector('.studio-topbar__sample-return');
+        return { link: link.right, undo: undo.left, back: back.scrollWidth - back.clientWidth };
       });
       expect(layout.link, `${route}: link stays left of Undo at ${width}`).toBeLessThanOrEqual(layout.undo);
+      expect(layout.back, `${route}: back keeps its whole word at ${width}`).toBeLessThanOrEqual(1);
     }
   }
   expect(errors).toEqual([]);
@@ -222,7 +224,7 @@ test('renaming a ticket drawing keeps its name clear of the linked ticket at nar
   await page.getByRole('button', { name: 'Draw a new one' }).click();
   const name = page.getByTestId('topbar-title-input');
   await expect(name).toBeFocused();
-  for (const width of [600, 640, 680, 760]) {
+  for (const width of [600, 640, 680, 760, 800, 820]) {
     await page.setViewportSize({ width, height: 700 });
     await settled(page);
     const layout = await page.evaluate(() => {
