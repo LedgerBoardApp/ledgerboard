@@ -65,6 +65,56 @@ async function gallery(page) {
   return errors;
 }
 
+test('the project menu and save action keep their pressed text through identical project updates', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  const active = () => page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active())?.id);
+  await expect.poll(active).toBeTruthy();
+  const id = await active();
+  const update = async (place = null, state = 'local') => page.evaluate(({ id, place, state }) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'projectState',
+      project: { id, kind: 'board', name: 'My project', place, persistent: true }, state } }));
+  }, { id, place, state });
+  await update();
+  await expect(page.locator('#projectName')).toHaveText('My project');
+  await page.evaluate(() => {
+    window.__projectText = document.getElementById('projectName').firstChild;
+    document.addEventListener('pointerdown', (event) => { window.__pressedId = event.target.id; }, { capture: true });
+  });
+  const menu = page.locator('#projectName');
+  const releaseMenu = await press(page, menu, 'mouse');
+  expect(await page.evaluate(() => window.__pressedId)).toBe('boardActionsToggle');
+  await update();
+  expect(await page.evaluate(() => document.getElementById('projectName').firstChild === window.__projectText)).toBe(true);
+  await releaseMenu();
+  await expect(page.locator('#boardActionsMenu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await update('onedrive', 'auth');
+  const action = page.locator('#saveStateAction');
+  await expect(action).toHaveText('Sign in to OneDrive');
+  await action.evaluate((node) => { window.__saveText = node.firstChild; });
+  const releaseSave = await press(page, action, 'mouse');
+  await update('onedrive', 'auth');
+  expect(await action.evaluate((node) => node.firstChild === window.__saveText)).toBe(true);
+  await releaseSave();
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+});
+
+test('the sample button keeps its pressed text through a matching redraw', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#landingSample span').click();
+  const target = page.locator('#sampleStartOwnButton');
+  await expect(target).toBeVisible();
+  await target.evaluate((node) => { window.__sampleText = node.firstChild; });
+  const release = await press(page, target, 'mouse');
+  await page.evaluate(() => document.getElementById('boardTab').click());
+  expect(await target.evaluate((node) => node.firstChild === window.__sampleText)).toBe(true);
+  await release();
+  await expect(page.locator('#sampleFooter')).toBeHidden();
+  await expect(page.locator('#boardView')).toBeVisible();
+});
+
 for (const method of ['mouse', 'Space']) {
   test(`a ${method} click immediately focuses the new column field and still applies the queued board redraw`, async ({ page }) => {
     await openBoard(page);

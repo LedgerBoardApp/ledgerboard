@@ -82,6 +82,7 @@ async function write(handle, source) {
 function fakeIndexedDB() {
   const data = new Map(['projects', 'files', 'revisions', 'settings'].map((name) => [name, new Map()]));
   const calls = [];
+  const operations = [];
   let fail = false;
   let lost = false;
   let hangingOpen = false;
@@ -96,14 +97,23 @@ function fakeIndexedDB() {
     close() {},
     transaction(_names) {
       if (lost || lostConnection === connection) throw new globalThis.DOMException('Connection to Indexed Database server lost', 'InvalidStateError');
-      const transaction = { objectStore(name) {
+      const transaction = { commit() { operations.push({ name: 'transaction', operation: 'commit' }); }, objectStore(name) {
         const values = data.get(name);
         const request = (operation) => { const value = {}; globalThis.queueMicrotask(() => { try { value.result = operation(); value.onsuccess?.(); } catch (error) { value.error = error; value.onerror?.(); } }); return value; };
+        const selected = (range) => [...values.entries()].filter(([key, value]) => !range || (Array.isArray(range.lower)
+          ? value.project === range.lower[0] : key >= range.lower && key <= range.upper));
         return {
-          get: (key) => { calls.push({ name, key }); return request(() => values.get(storageKey(key))); },
-          getAll: (range) => { calls.push({ name, range }); return request(() => [...values.values()].filter((value) => !range || value.project === range.lower[0])); },
-          put(value, key) { if (fail) throw new Error('Quota'); values.set(storageKey(key ?? value.id), value); },
-          delete(key) { if (fail) throw new Error('Quota'); values.delete(storageKey(key)); },
+          get: (key) => { calls.push({ name, key }); operations.push({ name, operation: 'get', key }); return request(() => values.get(storageKey(key))); },
+          getAll: (range) => { calls.push({ name, range }); operations.push({ name, operation: 'getAll', range }); return request(() => selected(range).map(([, value]) => value)); },
+          getAllKeys: (range) => { operations.push({ name, operation: 'getAllKeys', range }); return request(() => selected(range).map(([key]) => key)); },
+          openCursor(range) {
+            operations.push({ name, operation: 'openCursor', range });
+            const items = selected(range); const result = {}; let index = 0;
+            const next = () => { const item = items[index++]; result.result = item ? { key: item[0], value: item[1], continue: () => globalThis.queueMicrotask(next) } : null; result.onsuccess?.(); };
+            globalThis.queueMicrotask(next); return result;
+          },
+          put(value, key) { operations.push({ name, operation: 'put', key }); if (fail) throw new Error('Quota'); values.set(storageKey(key ?? value.id), value); },
+          delete(key) { operations.push({ name, operation: 'delete', key }); if (fail) throw new Error('Quota'); values.delete(storageKey(key)); },
         };
       } };
       if (!hangingTransactions) globalThis.setImmediate(() => transaction.oncomplete?.());
@@ -117,7 +127,22 @@ function fakeIndexedDB() {
     fail(value) { fail = value; }, lose(value) { lost = value; }, loseCurrent() { lostConnection = last; },
     hangOpen(value) { hangingOpen = value; }, hangTransactions(value) { hangingTransactions = value; },
     releaseOpen() { for (const request of waiting.splice(0)) { request.result = database(); request.onsuccess?.(); } },
-    get opened() { return opened; }, calls };
+    get opened() { return opened; }, calls, operations };
+}
+
+function fakeLocal() {
+  const values = new Map();
+  return {
+    values, quota: false,
+    get length() { return values.size; },
+    key(index) { return [...values.keys()][index] ?? null; },
+    getItem(key) { return values.get(key) ?? null; },
+    setItem(key, value) {
+      if (this.quota) throw new globalThis.DOMException('Storage is full.', 'QuotaExceededError');
+      values.set(key, String(value));
+    },
+    removeItem(key) { values.delete(key); },
+  };
 }
 
 test('a late IndexedDB answer adopts the connection and writes what waited in memory', async () => {
@@ -501,7 +526,7 @@ function ticket(source, title, id) {
 }
 
 function raceBundle(titles) {
-  return { boardSource: fixtures.buildBoard({ Inbox: titles.map(([id, title]) => fixtures.card({ id, title })).join('\n\n') }),
+  return { boardSource: fixtures.buildBoard(titles.length ? { Inbox: titles.map(([id, title]) => fixtures.card({ id, title })).join('\n\n') } : {}),
     configSource: fixtures.CURRENT_CONFIG, historySource: fixtures.HISTORY };
 }
 
@@ -560,6 +585,348 @@ async function raceWait(promise) {
     })]);
   } finally { globalThis.clearTimeout(timer); }
 }
+
+async function recoveryComputer(indexed = null, place = 'onedrive', options = {}) {
+  const store = project.createStore(indexed, { numbering: model, ...options });
+  const record = await store.create({ name: 'Recovery' });
+  const base = raceBundle([]);
+  await store.update(record.id, { place });
+  for (const [index, path] of project.BOARD.entries()) await store.write(record.id, path, [base.boardSource, base.configSource, base.historySource][index]);
+  const provider = fakeProvider();
+  const sync = trackedSync({ store, provider, delay: 60_000, plan: model.planBundleMergeSave,
+    merge: model.mergeBoardBundles, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  return { store, record, base, sync, provider };
+}
+
+function recoveryNote(base, next, saveId = 'save-one', owner = 'this-tab') {
+  return { base, boardSource: next.boardSource, configSource: next.configSource, historySource: next.historySource,
+    version: 0, ...(saveId ? { saveId } : {}), owner };
+}
+
+function recoverySave(note) {
+  return { ...raceSave(note.base, note.boardSource), nextConfigSource: note.configSource, saveConfig: true,
+    version: note.version, ...(note.saveId ? { saveId: note.saveId } : {}), ...(note.baseSaveId ? { baseSaveId: note.baseSaveId } : {}), owner: note.owner };
+}
+
+function recoveryHistory(bundle) {
+  return model.parseHistory(bundle.historySource).events.filter((event) => event.event === 'created');
+}
+
+test('each tab keeps its own pending note and a save clears only its own note', async () => {
+  for (const indexed of [null, fakeIndexedDB()]) {
+    const { store, record, base, sync } = await recoveryComputer(indexed);
+    const first = recoveryNote(base, raceBundle([['AO-001', 'First tab']]), 'save-first', 'first-tab');
+    const second = recoveryNote(base, raceBundle([['AO-001', 'Second tab']]), 'save-second', 'second-tab');
+    await store.pending(record.id, first);
+    await store.pending(record.id, second);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'first-tab')).boardSource, first.boardSource);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'second-tab')).boardSource, second.boardSource);
+    assert.deepEqual((await store.pendingNotes(record.id)).map((note) => note.owner).sort(), ['first-tab', 'second-tab']);
+    await sync.save(record.id, recoverySave(first));
+    assert.equal(await store.pending(record.id, undefined, undefined, 'first-tab'), null);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'second-tab')).boardSource, second.boardSource);
+    await sync.save(record.id, recoverySave(second));
+    assert.deepEqual(raceTitles((await raceStored(store, record.id)).boardSource), ['First tab', 'Second tab']);
+    assert.deepEqual(await store.pendingNotes(record.id), []);
+  }
+});
+
+test('clearing an ownerless legacy note does not touch a matching note owned by another tab', async () => {
+  for (const indexed of [null, fakeIndexedDB()]) {
+    const { store, record, base } = await recoveryComputer(indexed, 'onedrive', { local: fakeLocal() });
+    const next = raceBundle([['AO-001', 'Shared title']]);
+    const legacy = recoveryNote(base, next, null, null);
+    const other = recoveryNote(base, next, 'other-save', 'other-tab');
+    await store.pending(record.id, legacy);
+    await store.pending(record.id, other);
+    assert.equal((await store.pending(record.id, undefined, undefined, null)).boardSource, legacy.boardSource);
+    await store.pending(record.id, null, { boardSource: legacy.boardSource, configSource: legacy.configSource }, null);
+    assert.equal(await store.pending(record.id, undefined, undefined, null), null);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'other-tab')).boardSource, other.boardSource);
+  }
+});
+
+test('writing a pending note issues one put and commits without reading first', async () => {
+  const indexed = fakeIndexedDB();
+  const { store, record, base } = await recoveryComputer(indexed);
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Written once']]), 'save-once', 'one-tab');
+  indexed.operations.length = 0;
+  await store.pending(record.id, note);
+  assert.deepEqual(indexed.operations.filter((item) => item.name === 'settings' || item.name === 'transaction'),
+    [{ name: 'settings', operation: 'put', key: `pending:${record.id}:one-tab` }, { name: 'transaction', operation: 'commit' }]);
+});
+
+test('a pending note is written synchronously and falls back to one committed IndexedDB put when local storage is full', async () => {
+  const indexed = fakeIndexedDB();
+  const local = fakeLocal();
+  const { store, record, base } = await recoveryComputer(indexed, 'onedrive', { local, now: () => 1_000 });
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Local first']]), 'local-save', 'local-tab');
+  const key = `pending:${record.id}:local-tab`;
+  indexed.operations.length = 0;
+  const written = store.pending(record.id, note);
+  assert.equal(JSON.parse(local.getItem(key)).boardSource, note.boardSource);
+  assert.deepEqual(indexed.operations, []);
+  await written;
+  assert.equal((await store.pending(record.id)).boardSource, note.boardSource);
+  local.quota = true;
+  const fallback = recoveryNote(base, raceBundle([['AO-001', 'Newer fallback']]), 'fallback-save', 'local-tab');
+  indexed.operations.length = 0;
+  assert.equal(store.pendingNow(record.id, fallback), false);
+  await store.pending(record.id);
+  assert.deepEqual(indexed.operations.filter((item) => item.name === 'settings' && item.operation === 'put' || item.name === 'transaction'),
+    [{ name: 'settings', operation: 'put', key }, { name: 'transaction', operation: 'commit' }]);
+  assert.equal((await store.pending(record.id)).boardSource, fallback.boardSource);
+  assert.equal((await store.pendingNotes(record.id)).length, 1);
+  local.quota = false;
+  local.setItem(key, '{}');
+  assert.equal((await store.pendingNotes(record.id))[0].boardSource, fallback.boardSource);
+  assert.equal(local.getItem(key), null);
+  const newest = recoveryNote(base, raceBundle([['AO-001', 'Newest local']]), 'newest-save', 'local-tab');
+  await store.pending(record.id, newest);
+  assert.equal((await store.pending(record.id)).boardSource, newest.boardSource);
+  assert.equal((await store.pendingNotes(record.id)).length, 1);
+});
+
+test('a confirmed save clears its own note in local storage and IndexedDB without touching a different tab', async () => {
+  const indexed = fakeIndexedDB();
+  const local = fakeLocal();
+  const { store, record, base, sync } = await recoveryComputer(indexed, 'onedrive', { local, now: () => 1_000 });
+  const first = recoveryNote(base, raceBundle([['AO-001', 'First tab']]), 'first-save', 'first-tab');
+  const second = recoveryNote(base, raceBundle([['AO-001', 'Second tab']]), 'second-save', 'second-tab');
+  local.quota = true;
+  await store.pending(record.id, first);
+  local.quota = false;
+  await store.pending(record.id, first);
+  await store.pending(record.id, second);
+  await sync.save(record.id, recoverySave(first));
+  assert.equal(local.getItem(`pending:${record.id}:first-tab`), null);
+  assert.equal(await store.pending(record.id, undefined, undefined, 'first-tab'), null);
+  assert.equal(JSON.parse(local.getItem(`pending:${record.id}:second-tab`)).boardSource, second.boardSource);
+  await store.erase(record.id);
+  assert.equal(local.getItem(`pending:${record.id}:second-tab`), null);
+});
+
+test('diagram recovery writes a matching base, drops an already stored stroke and preserves a conflict beside it', async () => {
+  const { store, record } = await setup();
+  const path = 'diagrams/Sketch.ledgerdraw';
+  await store.write(record.id, path, 'base');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.equal(await store.read(record.id, path), 'new');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.deepEqual((await store.entries(record.id)).map((item) => item.path), [path]);
+  await store.write(record.id, path, 'external');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.equal(await store.read(record.id, path), 'external');
+  assert.equal(await store.read(record.id, 'diagrams/Sketch 2.ledgerdraw'), 'new');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.equal((await store.entries(record.id)).length, 2);
+});
+
+test('diagram recovery treats the in-flight save as a base and gives a real conflict a distinct document id', async () => {
+  const cloned = [];
+  const store = project.createStore(null, { cloneDiagram(source, id, current) {
+    cloned.push({ source, id, current });
+    const document = JSON.parse(source);
+    const claimed = new Set(current ? JSON.parse(current).tickets : []);
+    return JSON.stringify({ ...document, id, title: `${document.title} (other)`, tickets: (document.tickets || []).filter((ticket) => !claimed.has(ticket)) });
+  } });
+  const record = await store.create({ name: 'Drawing recovery' });
+  const path = 'diagrams/Sketch.ledgerdraw';
+  const source = (title, tickets = []) => JSON.stringify({ id: 'same-document', title, tickets });
+  await store.write(record.id, path, source('base'));
+  const saving = source('first stroke');
+  await store.write(record.id, path, saving);
+  const latest = source('second stroke', ['AO-001', 'AO-002']);
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  assert.equal(await store.read(record.id, path), latest);
+  assert.deepEqual(cloned, []);
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  assert.equal((await store.entries(record.id)).length, 1);
+  await store.write(record.id, path, source('other tab', ['AO-001']));
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  const copy = await store.read(record.id, 'diagrams/Sketch 2.ledgerdraw');
+  assert.notEqual(JSON.parse(copy).id, 'same-document');
+  assert.deepEqual(JSON.parse(copy).tickets, ['AO-002']);
+  assert.equal(cloned.length, 1);
+  assert.equal(cloned[0].id, JSON.parse(copy).id);
+  assert.equal(cloned[0].current, source('other tab', ['AO-001']));
+  assert.equal(await store.read(record.id, path), source('other tab', ['AO-001']));
+  await store.write(record.id, path, source('other tab again', ['AO-002']));
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  assert.deepEqual((await store.entries(record.id)).map((item) => item.path), [path, 'diagrams/Sketch 2.ledgerdraw']);
+});
+
+test('pending notes omit base history and empty or unreadable notes cannot block recovery', async () => {
+  const local = fakeLocal();
+  const { store, record, base } = await recoveryComputer(null, 'onedrive', { local, now: () => 1_000 });
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Useful']]), null, 'valid');
+  await store.pending(record.id, note);
+  const saved = await store.pending(record.id, undefined, undefined, 'valid');
+  assert.equal(saved.historySource, undefined);
+  assert.equal(saved.base.historySource, undefined);
+  assert.equal(saved.base.boardSource, base.boardSource);
+  assert.equal(saved.base.configSource, base.configSource);
+  local.setItem(`pending:${record.id}:empty`, '{}');
+  local.setItem(`pending:${record.id}:invalid`, '{');
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.deepEqual((await store.pendingNotes(record.id)).map((item) => item.owner), ['valid']);
+  } finally { console.warn = warn; }
+  assert.equal(warnings.length, 1);
+  assert.equal(local.getItem(`pending:${record.id}:empty`), null);
+  assert.equal(local.getItem(`pending:${record.id}:invalid`), null);
+  const damaged = { owner: 'damaged', boardSource: 'not a board', base: 'not a base' };
+  await store.pending(record.id, damaged);
+  assert.equal((await store.pending(record.id, undefined, undefined, 'damaged')).boardSource, 'not a board');
+});
+
+test('an identified save and its pending note are exactly once in every transaction order', async () => {
+  const orders = [
+    ['note', 'save', 'clear'], ['note', 'clear', 'save'], ['save', 'note', 'clear'],
+    ['save', 'clear', 'note'], ['clear', 'note', 'save'], ['clear', 'save', 'note'],
+  ];
+  for (const indexed of [null, fakeIndexedDB()]) {
+    for (const order of orders) {
+      const { store, record, base, sync } = await recoveryComputer(indexed);
+      const next = raceBundle([['AO-001', 'Only once']]);
+      const note = recoveryNote(base, next);
+      for (const operation of order) {
+        if (operation === 'note') await store.pending(record.id, note);
+        if (operation === 'save') await sync.save(record.id, recoverySave(note));
+        if (operation === 'clear') await store.pending(record.id, null, { boardSource: note.boardSource, configSource: note.configSource });
+      }
+      assert.equal(await store.pending(record.id), null, order.join(' > '));
+      assert.deepEqual(raceTitles((await raceStored(store, record.id)).boardSource), ['Only once'], order.join(' > '));
+      assert.deepEqual(recoveryHistory(await raceStored(store, record.id)).map((event) => [event.card, event.title]),
+        [['AO-001', 'Only once']], order.join(' > '));
+      assert.equal((await store.saves(record.id)).some((step) => step.saveId === note.saveId), true, order.join(' > '));
+      if (order.includes('note')) {
+        const replay = await sync.save(record.id, recoverySave(note));
+        assert.deepEqual(raceTitles(replay.bundle.boardSource), ['Only once'], order.join(' > '));
+        assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001'], order.join(' > '));
+      }
+    }
+  }
+});
+
+test('a matched note keeps later edits and a second ticket without duplicating or renumbering the first', async () => {
+  for (const phase of ['before save', 'after save', 'after clear']) {
+    for (const place of ['onedrive', 'github', null]) {
+      const { store, record, base, sync } = await recoveryComputer(null, place);
+      const first = raceBundle([['AO-001', 'Only once']]);
+      const firstNote = recoveryNote(base, first);
+      if (phase === 'before save') await store.pending(record.id, firstNote);
+      const saved = await sync.save(record.id, recoverySave(firstNote));
+      assert.equal(saved.version, (await store.saves(record.id)).find((step) => step.saveId === firstNote.saveId).version);
+      if (phase === 'after clear') await store.pending(record.id, null, { boardSource: first.boardSource, configSource: first.configSource });
+      const later = model.parseBoard(first.boardSource);
+      const card = model.findCard(later, 'AO-001').card;
+      card.title = 'Renamed meanwhile';
+      card.detailValues.description = 'Kept description';
+      later.columns[0].cards.shift();
+      later.columns[2].cards.push({ ...card, columnId: 'doing' });
+      later.columns[2].cards.push({ ...model.createCard(later, { title: 'Second ticket', area: 'internal' }), id: 'AO-002', columnId: 'doing' });
+      const laterNote = recoveryNote(base, { ...first, boardSource: model.serializeBoard(later) });
+      await store.pending(record.id, laterNote);
+      const pending = await store.pending(record.id);
+      assert.ok(pending, phase);
+      const replay = await sync.save(record.id, recoverySave(pending));
+      assert.deepEqual(raceTitles(replay.bundle.boardSource), ['Renamed meanwhile', 'Second ticket'], `${phase} ${place}`);
+      assert.equal(model.findCard(model.parseBoard(replay.bundle.boardSource), 'AO-001').card.detailValues.description, 'Kept description');
+      assert.equal(model.findCard(model.parseBoard(replay.bundle.boardSource), 'AO-001').column.id, 'doing');
+      assert.deepEqual(recoveryHistory(replay.bundle).map((event) => [event.card, event.title]),
+        [['AO-001', 'Only once'], ['AO-002', 'Second ticket']], `${phase} ${place}`);
+      assert.equal(await store.pending(record.id), null);
+      assert.equal(replay.version, (await store.saves(record.id)).find((step) => step.saveId === firstNote.saveId).version);
+    }
+  }
+});
+
+test('a known save alias reserves its target for the same ticket, not a distinct later ticket', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const first = raceBundle([['AO-001', 'Only once']]);
+  const firstNote = recoveryNote(base, first);
+  await store.pending(record.id, firstNote);
+  const external = raceBundle([['AO-001', 'Other tab']]);
+  await store.write(record.id, board, external.boardSource);
+  await store.write(record.id, 'KANBAN-HISTORY.md', model.appendHistory(base.historySource,
+    [{ at: '2026-04-03T12:00:00.000Z', card: 'AO-001', event: 'created', title: 'Other tab' }]));
+  const saved = await sync.save(record.id, recoverySave(firstNote));
+  assert.deepEqual(model.parseBoard(saved.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
+    [['AO-001', 'Other tab'], ['AO-002', 'Only once']]);
+  const later = raceBundle([['AO-001', 'Renamed meanwhile'], ['AO-002', 'Distinct later ticket']]);
+  const note = recoveryNote(base, later);
+  await store.pending(record.id, note);
+  const pending = await store.pending(record.id);
+  const replay = await sync.save(record.id, recoverySave(pending));
+  assert.deepEqual(model.parseBoard(replay.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
+    [['AO-001', 'Other tab'], ['AO-002', 'Renamed meanwhile'], ['AO-003', 'Distinct later ticket']]);
+  assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001', 'AO-002', 'AO-003']);
+  assert.equal(await store.pending(record.id), null);
+});
+
+test('older unnumbered notes still merge conservatively and clear in the save transaction', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Legacy ticket']]), null);
+  await store.pending(record.id, note);
+  const result = await sync.save(record.id, recoverySave(note));
+  assert.deepEqual(raceTitles(result.bundle.boardSource), ['Legacy ticket']);
+  assert.deepEqual(recoveryHistory(result.bundle).map((event) => event.card), ['AO-001']);
+  assert.equal(await store.pending(record.id), null);
+});
+
+test('an identified retry keeps the latest save and clears a stale earlier note without deleting later work', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const first = raceBundle([['AO-001', 'First']]);
+  const firstNote = recoveryNote(base, first);
+  await sync.save(record.id, recoverySave(firstNote));
+  const later = raceBundle([['AO-001', 'First'], ['AO-002', 'Second']]);
+  await sync.save(record.id, recoverySave(recoveryNote(base, later)));
+  await store.pending(record.id, firstNote);
+  assert.equal(await store.pending(record.id), null);
+  const replay = await sync.save(record.id, recoverySave(firstNote));
+  assert.deepEqual(raceTitles(replay.bundle.boardSource), ['First', 'Second']);
+  assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001', 'AO-002']);
+  await store.pending(record.id, recoveryNote(base, later));
+  assert.equal(await store.pending(record.id), null);
+});
+
+test('save identity settings stay bounded across sixty saves of a large board', async () => {
+  for (const indexed of [null, fakeIndexedDB()]) {
+    const { store, record, sync } = await recoveryComputer(indexed);
+    let base = raceBundle(Array.from({ length: 150 }, (_, index) => [`AO-${String(index + 1).padStart(3, '0')}`, `Ticket ${String(index + 1).padStart(3, '0')}`]));
+    for (const [index, path] of project.BOARD.entries()) await store.write(record.id, path, [base.boardSource, base.configSource, base.historySource][index]);
+    const size = async () => Buffer.byteLength(JSON.stringify({ renames: await store.renames(record.id), saves: await store.saves?.(record.id) }));
+    let atTen;
+    for (let index = 1; index <= 60; index++) {
+      const board = model.parseBoard(base.boardSource);
+      board.columns[0].cards[0].title = `Changed ${String(index).padStart(3, '0')}`;
+      const next = { ...base, boardSource: model.serializeBoard(board) };
+      await sync.save(record.id, recoverySave(recoveryNote(base, next, `save-${String(index).padStart(3, '0')}`, 'growth-tab')));
+      base = next;
+      if (index === 10) atTen = await size();
+    }
+    const atSixty = await size();
+    assert.equal((await store.renames(record.id)).steps?.length || 0, 0);
+    assert.equal((await store.saves?.(record.id))?.length, 1);
+    assert.ok(atSixty <= atTen, `Save settings grew from ${atTen} to ${atSixty} bytes.`);
+    const copies = 2 * (Buffer.byteLength(base.boardSource) + Buffer.byteLength(base.configSource));
+    assert.ok(atSixty <= copies, `Save settings use ${atSixty} bytes; two copies use ${copies}.`);
+  }
+});
+
+test('only the latest save for each of four tabs remains in the working copy', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const next = raceBundle([['AO-001', 'Only once']]);
+  for (let index = 0; index < 5; index++) {
+    await sync.save(record.id, recoverySave(recoveryNote(base, next, `save-${index}`, `tab-${index}`)));
+  }
+  assert.deepEqual((await store.saves(record.id)).map((save) => save.owner), ['tab-4', 'tab-3', 'tab-2', 'tab-1']);
+  await sync.save(record.id, recoverySave(recoveryNote(base, next, 'save-new', 'tab-2')));
+  assert.deepEqual((await store.saves(record.id)).map((save) => save.owner), ['tab-2', 'tab-4', 'tab-3', 'tab-1']);
+});
 
 test('a separately received settings deletion restores a person already used in the saved board', async () => {
   const provider = fakeProvider();

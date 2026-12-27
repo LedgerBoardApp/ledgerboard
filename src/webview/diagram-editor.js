@@ -78,6 +78,7 @@
     let busy = false;
     let busyDone = null;
     let saving = null;
+    let savingSource = null;
     let autosaveTimer = null;
     let checking = false;
     let checkAgain = false;
@@ -155,6 +156,7 @@
       noteDeleted,
       upgradeLegacy,
       flush,
+      snapshot,
       saveAs,
       downloadCopy,
       exportSvg,
@@ -368,6 +370,17 @@
     function hasUnsavedWork() {
       if (sampleMode) return false;
       return busy || store.hasOpenGesture() || hasPendingInput() || ((isDirty() || Boolean(external)) && !hasBackup());
+    }
+
+    function snapshot() {
+      if (sampleMode || samplePaused() || !file?.fileId || !file.gallery || typeof file.path !== "string") return null;
+      store.pending.flushAll();
+      if (busy || store.hasOpenGesture() || hasPendingInput() || !isDirty()) return null;
+      const source = canonical(doc());
+      const base = file.source ?? savedSource;
+      if (typeof base !== "string" || source === base) return null;
+      const saving = savingSource?.fileId === file.fileId ? root.LedgerBoardProjectStorage?.sourceHash?.(savingSource.source) : null;
+      return { path: file.path.startsWith("diagrams/") ? file.path : `diagrams/${file.path}`, source, base, ...(saving ? { saving } : {}) };
     }
 
     function captureContext() {
@@ -718,19 +731,25 @@
       const token = loadToken;
       const written = doc();
       const source = canonical(written);
-      const result = await request("diagramSave", { fileId: file.fileId, expectedSource: file.source, source });
-      if (token !== loadToken) return false;
-      if (result.ok) {
-        file = { ...file, source: typeof result.file?.source === "string" ? result.file.source : source };
-        savedSource = source;
-        savedDocument = written;
-        savedAt = Date.now();
-        return true;
+      const active = { fileId: file.fileId, source };
+      savingSource = active;
+      try {
+        const result = await request("diagramSave", { fileId: file.fileId, expectedSource: file.source, source });
+        if (token !== loadToken) return false;
+        if (result.ok) {
+          file = { ...file, source: typeof result.file?.source === "string" ? result.file.source : source };
+          savedSource = source;
+          savedDocument = written;
+          savedAt = Date.now();
+          return true;
+        }
+        const message = result.message || "The diagram was not saved.";
+        pauseForChange(message, result.code);
+        showToast(message, "error");
+        return false;
+      } finally {
+        if (savingSource === active) savingSource = null;
       }
-      const message = result.message || "The diagram was not saved.";
-      pauseForChange(message, result.code);
-      showToast(message, "error");
-      return false;
     }
 
     /**

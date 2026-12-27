@@ -52,6 +52,45 @@ test('the site diagram shortcut saves a project through the shared place dialog'
   expect(await page.evaluate(() => [...window.__projectGithub.files.keys()])).toEqual(['my-diagram/diagrams/My diagram.ledgerdraw']);
 });
 
+test('the shared place follows a late diagram name without replacing typed fields', async ({ page }) => {
+  await mock(page);
+  await start(page);
+  await homeBlank(page);
+  await expect.poll(() => page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active())?.kind)).toBe('diagram');
+  await page.evaluate(() => {
+    const api = window.acquireVsCodeApi();
+    const post = api.postMessage;
+    window.__heldDiagramName = [];
+    api.postMessage = (message) => {
+      if (message.type === 'projectDiagram' && message.title === 'My diagram') window.__heldDiagramName.push(message);
+      else post(message);
+    };
+    window.__releaseDiagramName = () => { for (const message of window.__heldDiagramName.splice(0)) post(message); };
+  });
+  await page.locator('[data-testid="topbar-title-input"]').fill('My diagram');
+  await page.locator('[data-testid="topbar-title-input"]').press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__heldDiagramName.length)).toBe(1);
+  await page.locator('[data-testid="topbar-more"]').click();
+  await menuItem(page, 'Save to GitHub…').click();
+  const dialog = page.getByRole('dialog', { name: 'Where should this project live?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('Untitled project');
+  await expect(dialog.getByRole('textbox', { name: 'Folder' })).toHaveValue('untitled-project');
+  await page.evaluate(() => window.__releaseDiagramName());
+  await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('My diagram');
+  await expect(dialog.getByRole('textbox', { name: 'Folder' })).toHaveValue('my-diagram');
+  await dialog.getByRole('textbox', { name: 'Project name' }).fill('Typed project');
+  await expect(dialog.getByRole('textbox', { name: 'Folder' })).toHaveValue('typed-project');
+  await dialog.getByRole('textbox', { name: 'Folder' }).fill('typed-folder');
+  await page.evaluate(async () => {
+    const project = await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'projectState',
+      project: { id: project.id, kind: 'diagram', diagramTitle: 'Later name' }, state: 'local' } }));
+  });
+  await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('Typed project');
+  await expect(dialog.getByRole('textbox', { name: 'Folder' })).toHaveValue('typed-folder');
+});
+
 test('VS Code has no GitHub diagram buttons or panel', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#welcomePanel')).toBeHidden();

@@ -67,6 +67,10 @@ after release. Mouse and Space clicks also verify that board rename, gallery sea
 the Format tab redraw immediately and can use the new elements before the queued outside redraw
 runs in the next frame. Lost focus or a finger scrolling away releases a held control without
 waiting for a missing key or pointer release, and typing in quick add remains uninterrupted.
+The same spec keeps project-menu, save-action and sample-button text stable through identical
+updates during a press. `first-paint.spec.mjs` holds a project response between a real
+Continue press down and up; `project-together.spec.mjs` holds a save answer or refuses the
+next transaction after commit, then reopens the project and checks its ticket and history once.
 `test/webview/specs/column-editing.spec.mjs` checks that the editor stays inside its column and
 does not move its cards at 1280, 1024, and 390 pixels.
 

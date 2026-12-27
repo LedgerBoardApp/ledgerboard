@@ -5,6 +5,7 @@
 
   const storage = window.LedgerBoardStorage;
   const oneDrive = window.LedgerBoardOneDrive;
+  if (document.body.dataset.boardCloud !== "false") window.LedgerBoardDiagramAssets.loadGoogleDrive();
   const googleDrive = window.LedgerBoardGoogleDrive;
   if (oneDrive && oneDrive.captureOAuthCallback()) {
     window.__ledgerboardOneDriveOAuthCallback = true;
@@ -67,11 +68,9 @@
   let projectResume = false;
   let projectResumeWork = null;
   let projectResumeSelection = null;
-  const pendingRecoveries = new Map();
+  const pendingRecoveries = new Set();
   let tabToken = null;
   let pendingOwner = null;
-  let pendingOwnerRelease = null;
-  let pendingOwnerReady = Promise.resolve();
   let projectPersistent = null;
   let projectPersistenceAsked = false;
   let projectGithubProvider = null;
@@ -113,58 +112,78 @@
 
   function holdPendingOwner() {
     const locks = window.navigator?.locks;
-    if (!locks?.request) return;
     const owner = `ledgerboard-pending-${randomId()}`;
-    pendingOwnerReady = new Promise((resolve) => {
-      void locks.request(owner, () => new Promise((release) => {
-        pendingOwner = owner;
-        pendingOwnerRelease = release;
-        resolve();
-      })).catch((error) => {
-        console.warn("LedgerBoard could not hold a pending-save lock.", error);
-        resolve();
-      });
-    });
+    pendingOwner = owner;
+    if (!locks?.request) return;
+    void locks.request(owner, () => new Promise(() => {}))
+      .catch((error) => console.warn("LedgerBoard could not hold a pending-save lock.", error));
+  }
+
+  function validatePending(note) {
+    const model = window.LedgerBoardModel;
+    const source = (value, field) => {
+      if (value === undefined) return;
+      if (typeof value !== "string") throw new TypeError(`A pending save has invalid ${field}.`);
+      if (field === "boardSource") model.parseBoard(value);
+      if (field === "configSource") model.parseConfig(value);
+    };
+    source(note.boardSource, "boardSource");
+    source(note.configSource, "configSource");
+    if (note.base !== undefined && note.base !== null) {
+      if (typeof note.base !== "object" || Array.isArray(note.base)) throw new TypeError("A pending save has an invalid base.");
+      source(note.base.boardSource, "boardSource");
+      source(note.base.configSource, "configSource");
+    }
+    if (note.version !== undefined && (!Number.isInteger(note.version) || note.version < 0)) throw new TypeError("A pending save has an invalid version.");
+    if (note.diagram && (typeof note.diagram.path !== "string" || typeof note.diagram.source !== "string"
+      || note.diagram.base !== undefined && note.diagram.base !== null && typeof note.diagram.base !== "string")) {
+      throw new TypeError("A pending save has an invalid drawing.");
+    }
   }
 
   async function applyPending(record, pending) {
     const store = getProjectStore();
-    const current = await store.pending(record.id);
+    const current = await store.pending(record.id, undefined, undefined, pending.owner || null);
     if (!current) return;
-    if (pending.owner !== current.owner) { void recoverPending(record, { wait: true }); return; }
-    if (pending.boardSource !== current.boardSource || pending.configSource !== current.configSource) return;
+    validatePending(current);
+    if (current.diagram) {
+      if (await store.recoverDiagram(record.id, current.diagram)) await store.pending(record.id, null, { diagram: current.diagram }, current.owner || null);
+      else console.warn("LedgerBoard could not recover a pending drawing.");
+    }
+    if (typeof current.boardSource !== "string" && typeof current.configSource !== "string") return;
     const bundle = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
     const base = { boardSource: bundle[FILES.board], configSource: bundle[FILES.config], historySource: bundle[FILES.history] };
-    await projectSyncHost().save(record.id, { base: current.base || base, nextBoardSource: current.boardSource,
-      nextConfigSource: current.configSource, saveBoard: true, saveConfig: true, merge: true,
-      version: current.version, renames: current.renames });
-    await store.pending(record.id, null, { boardSource: current.boardSource, configSource: current.configSource });
+    await projectSyncHost().save(record.id, { base: current.base ? { ...current.base, historySource: base.historySource } : base, nextBoardSource: current.boardSource,
+      nextConfigSource: current.configSource, saveBoard: typeof current.boardSource === "string", saveConfig: typeof current.configSource === "string", merge: true,
+      version: current.version, renames: current.renames, saveId: current.saveId, baseSaveId: current.baseSaveId, owner: current.owner });
   }
 
   async function recoverPending(record, { wait = false } = {}) {
     const store = getProjectStore();
-    if (!store || record?.kind !== "board") return;
-    const pending = await store.pending(record.id);
-    if (!pending) return;
+    if (!store || !record) return;
     const locks = window.navigator?.locks;
-    if (!pending.owner || !locks?.request) { await applyPending(record, pending); return; }
-    if (pending.owner === pendingOwner) return;
-    const available = () => locks.request(pending.owner, { ifAvailable: true }, async (lock) => {
-      if (!lock) return false;
-      await applyPending(record, pending);
-      return true;
-    });
-    if (await available()) return;
-    if (wait) {
-      await new Promise((resolve) => window.setTimeout(resolve, 300));
-      if (await available()) return;
-    } else return;
-    if (pendingRecoveries.has(pending.owner)) return;
-    const marker = {};
-    pendingRecoveries.set(pending.owner, marker);
-    const recovery = locks.request(pending.owner, () => applyPending(record, pending));
-    void recovery.catch((error) => console.warn("LedgerBoard could not recover a pending save.", error))
-      .finally(() => { if (pendingRecoveries.get(pending.owner) === marker) pendingRecoveries.delete(pending.owner); });
+    for (const pending of await store.pendingNotes(record.id)) {
+      try {
+        if (!pending.owner || !locks?.request) { await applyPending(record, pending); continue; }
+        if (pending.owner === pendingOwner) continue;
+        const available = () => locks.request(pending.owner, { ifAvailable: true }, async (lock) => {
+          if (!lock) return false;
+          await applyPending(record, pending);
+          return true;
+        });
+        if (await available()) continue;
+        if (wait) {
+          await new Promise((resolve) => window.setTimeout(resolve, 300));
+          if (await available()) continue;
+        } else continue;
+        if (pendingRecoveries.has(pending.owner)) continue;
+        pendingRecoveries.add(pending.owner);
+        void locks.request(pending.owner, () => applyPending(record, pending)).catch((error) => console.warn("LedgerBoard could not recover a pending save.", error))
+          .finally(() => pendingRecoveries.delete(pending.owner));
+      } catch (error) {
+        console.warn("LedgerBoard could not recover a pending save.", error);
+      }
+    }
   }
 
   holdPendingOwner();
@@ -1105,7 +1124,7 @@
 
   function getProjectStore() {
     if (!projectStore && window.LedgerBoardProjectStorage) {
-      projectStore = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+      projectStore = window.LedgerBoardProjectStorage.createStore(window.indexedDB, { cloneDiagram: cloneProjectDiagram });
       projectStore.subscribe((id, path, remote, kind) => {
         if (id === null && kind === "ready") {
           if (!projectRecord && !directoryHandle && !sampleEntry()) void resumeProject().then(() => reportDirectoryState());
@@ -1170,6 +1189,17 @@
       window.addEventListener("online", () => { if (["onedrive", "github"].includes(projectRecord?.place)) void projectSyncHost().flush(projectRecord.id); });
     }
     return projectStore;
+  }
+
+  function cloneProjectDiagram(source, id, local) {
+    window.LedgerBoardDiagramAssets.load();
+    const model = window.LedgerBoardDiagram;
+    const result = model.readDiagram(source);
+    if (result.kind !== "editable") return source;
+    const document = result.document;
+    const mine = local ? model.readDiagram(local) : null;
+    const tickets = new Set(mine?.kind === "editable" ? mine.document.tickets ?? [] : []);
+    return model.writeDiagram({ ...document, id, title: `${document.title} (other)`, tickets: (document.tickets ?? []).filter((ticket) => !tickets.has(ticket)) });
   }
 
   function publicProject(record = projectRecord) {
@@ -1245,16 +1275,7 @@
         authorized: (record) => record.place === "github" ? projectGithubSigned : projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").signed,
         merge: (value) => window.LedgerBoardModel.mergeBoardBundles(value),
         plan: (value) => window.LedgerBoardModel.planBundleMergeSave(value),
-        cloneDiagram(source, id, local) {
-          window.LedgerBoardDiagramAssets.load();
-          const model = window.LedgerBoardDiagram;
-          const result = model.readDiagram(source);
-          if (result.kind !== "editable") return source;
-          const document = result.document;
-          const mine = local ? model.readDiagram(local) : null;
-          const tickets = new Set(mine?.kind === "editable" ? mine.document.tickets ?? [] : []);
-          return model.writeDiagram({ ...document, id, title: `${document.title} (other)`, tickets: (document.tickets ?? []).filter((ticket) => !tickets.has(ticket)) });
-        },
+        cloneDiagram: cloneProjectDiagram,
         onState: (value) => {
           if (projectRecord?.id === value.id) {
             if (value.state === "saved") projectState = { state: "saved" };
@@ -3065,7 +3086,7 @@
           reportProject();
         }
       }
-      if (projectRecord) await getProjectStore().pending(projectRecord.id, null);
+      if (projectRecord) await getProjectStore().pending(projectRecord.id, null, undefined, pendingOwner);
       folderWatch?.monitor.acknowledge(stage.next);
     } catch (error) {
       if (error instanceof storage.BundleStorageError && error.recovery) {
@@ -3989,7 +4010,11 @@
         await diagramTreeIdle();
         const handle = requireDiagramHandle(message.fileId, "This diagram is no longer linked to a file. Use Save as.");
         if (typeof message.expectedSource !== "string") throw new DiagramFileError("No diagram save base was supplied.", "error");
-        return { ok: true, file: await saveDiagramHandle(handle, message.source, message.expectedSource) };
+        const record = projectRecord;
+        const path = diagramTreePaths.get(message.fileId);
+        const file = await saveDiagramHandle(handle, message.source, message.expectedSource);
+        if (record && path) await getProjectStore().pending(record.id, null, { diagram: { path: `diagrams/${path}`, source: message.source } }, pendingOwner);
+        return { ok: true, file };
       }
       case "diagramSaveAs": {
         if (typeof window.showSaveFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
@@ -4029,17 +4054,15 @@
     dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
   }
 
+  function snapshotPendingProject(message) {
+    if (!projectRecord || message.projectId !== projectRecord.id || !message.bundle) return false;
+    return getProjectStore().pendingNow(projectRecord.id, { ...message.bundle, ...(pendingOwner ? { owner: pendingOwner } : {}) });
+  }
+
   async function handleMessage(message) {
     if (projectResumeSelection && ["projectEnsure", "newBoard"].includes(message.type)) await projectResumeSelection;
     if (message.type === "boardQuestions" && !projectRecord && directoryHandle) {
       await rememberFolderQuestions(directoryHandle, Array.isArray(message.questions) ? message.questions : []);
-      return;
-    }
-    if (message.type === "projectSnapshot") {
-      if (projectRecord && message.projectId === projectRecord.id && message.bundle) {
-      await pendingOwnerReady;
-      await getProjectStore().pending(projectRecord.id, { ...message.bundle, ...(pendingOwner ? { owner: pendingOwner } : {}) });
-      }
       return;
     }
     if (message.type === "projectDiagram") {
@@ -4257,7 +4280,7 @@
       case "projectSave": {
         if (!projectRecord || projectRecord.kind !== "board") throw new Error("This project is no longer open.");
         const operation = beginSaveOperation(message.requestId);
-        const planned = await projectSyncHost().save(projectRecord.id, message.request);
+        const planned = await projectSyncHost().save(projectRecord.id, { ...message.request, owner: pendingOwner || message.request.owner });
         if (!isCurrentSaveOperation(operation)) return;
         if (Number.isInteger(planned?.version)) projectRecord.version = planned.version;
         if (planned?.bundle?.configSource) {
@@ -4435,6 +4458,7 @@
       viewState = nextState;
     },
     postMessage: (message) => {
+      if (message.type === "projectSnapshot") return snapshotPendingProject(message);
       const attempt = CONNECTION_MESSAGES.has(message.type) || message.type === "ready"
         ? connectionAttempt + (message.type === "ready" ? 0 : 1)
         : null;

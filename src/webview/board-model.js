@@ -1449,15 +1449,19 @@
     return numbers;
   }
 
-  function savedNumbers({ base, next, current, steps = [] }) {
+  function savedNumbers({ base, next, current, steps = [], known = {} }) {
     const before = new Map(ticketIds(base.boardSource).map((id) => [id, steps.reduce((now, step) => step[now] ?? now, id)]));
     const taken = new Set([...ticketIds(current.boardSource), ...before.values(),
       ...parseHistory(base.historySource).events.map((item) => item.card),
       ...parseHistory(current.historySource).events.map((item) => item.card)]);
     const free = freeNumbers(base, current, { boardSource: next, historySource: base.historySource });
+    const available = () => { let id; do { id = free(); } while (taken.has(id)); return id; };
     const numbers = {};
-    for (const id of ticketIds(next)) {
-      const now = before.get(id) ?? (taken.has(id) ? free() : id);
+    const ids = ticketIds(next);
+    const aliases = new Map(ids.filter((id) => Object.hasOwn(known, id)).map((id) => [id, known[id]]));
+    for (const id of aliases.values()) taken.add(id);
+    for (const id of ids) {
+      const now = aliases.get(id) || before.get(id) || (taken.has(id) ? available() : id);
       taken.add(now);
       if (now !== id) numbers[id] = now;
     }

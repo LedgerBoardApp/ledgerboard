@@ -128,14 +128,17 @@
     wrap.hidden = !recent;
     if (recent) {
       const label = `Continue ${recent}`;
-      link.querySelector("span").textContent = label;
-      link.setAttribute("aria-label", label);
-      link.querySelector("use").setAttribute("href", recentKind === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      const text = link.querySelector("span");
+      if (text.textContent !== label) text.textContent = label;
+      if (link.getAttribute("aria-label") !== label) link.setAttribute("aria-label", label);
+      const icon = link.querySelector("use");
+      const symbol = recentKind === "diagrams" ? "#start-diagram-icon" : "#start-board-icon";
+      if (icon.getAttribute("href") !== symbol) icon.setAttribute("href", symbol);
       const manifest = doc.querySelector('link[rel="manifest"]');
-      if (manifest) {
-        const base = new URL("./", manifest.href);
-        link.href = recentKind === "diagrams" ? new URL("diagram/", base).href : new URL("#board", base).href;
-      } else link.href = recentKind === "diagrams" ? "#diagrams" : "#board";
+      const base = manifest ? new URL("./", manifest.href) : null;
+      const href = base ? (recentKind === "diagrams" ? new URL("diagram/", base) : new URL("#board", base)).href
+        : recentKind === "diagrams" ? "#diagrams" : "#board";
+      if (link.getAttribute("href") !== href) link.href = href;
     }
     body.dataset.startPainted = "true";
     return true;

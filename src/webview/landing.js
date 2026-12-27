@@ -79,18 +79,18 @@
       for (const link of [byId("startBrand"), byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]"), continueLink]) {
         const view = link === byId("startBrand") ? "home" : link === continueLink ? continueView : link.dataset.startView;
         const url = view && gallery.locationFor?.(view);
-        if (url) link.href = url.href;
+        if (url && link.getAttribute("href") !== url.href) link.href = url.href;
       }
       const open = byId("landingOpenApp");
       const board = gallery.locationFor?.("board");
-      if (board) open.href = board.href;
+      if (board && open.getAttribute("href") !== board.href) open.href = board.href;
       for (const link of home.querySelectorAll("[data-landing-anchor]")) {
         const url = gallery.locationFor?.(link.dataset.landingAnchor);
-        if (url) link.href = url.href;
+        if (url && link.getAttribute("href") !== url.href) link.href = url.href;
       }
       for (const link of [byId("landingSample"), ...home.querySelectorAll("[data-landing-sample]")]) {
         const url = gallery.locationFor?.("example");
-        if (url) link.href = url.href;
+        if (url && link.getAttribute("href") !== url.href) link.href = url.href;
       }
     }
 
@@ -169,10 +169,13 @@
       continueView = title ? view : null;
       if (!title) return;
       const use = continueLink.querySelector("use");
-      if (use) use.setAttribute("href", view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      const symbol = view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon";
+      if (use && use.getAttribute("href") !== symbol) use.setAttribute("href", symbol);
       body.dataset.startProjectKind = view === "diagrams" ? "diagrams" : "board";
-      continueLink.querySelector("span").textContent = `Continue ${title}`;
-      continueLink.setAttribute("aria-label", `Continue ${title}`);
+      const label = `Continue ${title}`;
+      const text = continueLink.querySelector("span");
+      if (text.textContent !== label) text.textContent = label;
+      if (continueLink.getAttribute("aria-label") !== label) continueLink.setAttribute("aria-label", label);
       updateLinks();
     }
 
