@@ -194,8 +194,18 @@ test('ships the diagram editor inside the one webview file and contributes Open 
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">/);
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-editor">/);
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-gallery">/);
-  assert.match(html, /root\.LedgerBoardDiagramEditor\s*=\s*Object\.freeze\(\{\s*create\s*\}\)/);
-  assert.match(html, /root\.LedgerBoardDiagramGallery\s*=\s*Object\.freeze\(\{\s*create\s*\}\)/);
+  const context = vm.createContext({ window: {} });
+  for (const name of ['diagram-editor', 'diagram-gallery']) {
+    const script = html.match(new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">([\\s\\S]*?)<\\/script>`))?.[1];
+    assert.ok(script, `The ${name} script must be bundled.`);
+    vm.runInContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
+  }
+  for (const name of ['LedgerBoardDiagramEditor', 'LedgerBoardDiagramGallery']) {
+    const api = context.window[name];
+    assert.ok(Object.isFrozen(api), `${name} must be frozen.`);
+    assert.deepEqual(Object.keys(api), ['create']);
+    assert.equal(typeof api.create, 'function');
+  }
   assert.match(html, /id="diagramsView"/);
   assert.match(html, /script-src 'nonce-[^']+';">/);
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-tree-rules">/);
