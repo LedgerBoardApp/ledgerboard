@@ -348,15 +348,16 @@ step. The status line says how many shapes or lines changed; if nothing changes 
 **Nothing to tidy** and adds no undo step.
 
 **Tidy up** needs two or more selected nodes; with no selection it tidies the current page.
-It clusters matching left, centre or right edges in columns and matching top, middle or bottom edges
-in rows. The tolerance is the smaller of **12 world units** or **15% of the smaller node dimension**;
-for two different sizes it uses the smaller node. Each comparison uses that tolerance; interacting
-alignments, gaps and snapping are settled together before the command finishes.
-Rows and columns of at least three nodes get even gaps, then overlaps are separated with the
-smallest pushes that preserve relative order. An ordinary group moves as a unit. With **Snap to grid**
-on in **View options**, the result snaps to the grid (20 units by default), without introducing new
-overlaps. Locked and hidden shapes stay fixed and are avoided. An untouched drawing made from an
-older template stays as it was; Sequence, Swimlanes and Screen sketch keep their parts together.
+It keeps matching left, centre or right edges in columns and matching top, middle or bottom edges
+in rows. The tolerance is the smaller of **12 world units** or **15% of the smaller node dimension**.
+Rows and columns move together when possible, so shapes of different sizes keep their shared centre.
+Rows and columns of at least three nodes get even gaps unless another shape or boundary stands between
+them. Overlaps are separated without putting shapes on top of each other, and an already straight line
+does not get a kink. The command keeps only an improvement; if nothing gets better it says
+**Nothing to tidy**. An ordinary group moves as a unit. With **Snap to grid** on in **View options**,
+the result snaps to the grid (20 units by default), without introducing new overlaps. Locked and hidden
+shapes stay fixed and are avoided. An untouched drawing made from an older template stays as it was;
+Sequence, Swimlanes and Screen sketch keep their parts together.
 
 **Tidy up lines** handles selected lines, lines attached to selected shapes, or the
 current page when nothing is selected. It removes collinear bends and dead-end spurs, then separates
@@ -387,7 +388,8 @@ Changing an option redraws the preview without saving. Choose **Apply** to commi
 step, or **Cancel** or <kbd>Esc</kbd> to leave the diagram unchanged. The layout keeps the
 original top-left position. Locked and hidden shapes stay fixed and are avoided as obstacles.
 An ordinary group moves as one unit. Boundary contents are laid out before their frame is fitted
-according to **Fit to contents**; nested boundaries are fitted from the inside out. For a tree,
+around them, even when **Fit to contents** is off; the setting itself does not change. Nested
+boundaries are fitted from the inside out. For a tree,
 the first selected shape is the root when it is among the selection; otherwise the first root in
 paint order is used.
 

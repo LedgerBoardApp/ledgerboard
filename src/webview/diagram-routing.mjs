@@ -717,6 +717,30 @@ function orthogonalPath(pins, sides, rounded = false) {
   return compact(result);
 }
 
+function boundaryPin(page, end) {
+  if (typeof end[0] !== 'string' || !Array.isArray(end[1]) || !isNode(page.objects[end[0]])
+    || containerFrame(page, end[0]) !== end[0]) return null;
+  const [x, y] = end[1];
+  const axis = (x === 0 || x === 1) && y > 0 && y < 1 ? 1 : (y === 0 || y === 1) && x > 0 && x < 1 ? 0 : -1;
+  return axis < 0 ? null : { axis, frame: page.objects[end[0]] };
+}
+
+function boundaryPath(page, object, points) {
+  if (points.length !== 4 || object.bends?.length || typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') return points;
+  const from = boundaryPin(page, object.from), to = boundaryPin(page, object.to);
+  if (!from && !to || from && to && from.axis !== to.axis) return points;
+  const { axis } = from ?? to;
+  const along = 1 - axis;
+  const first = points[0], last = points.at(-1);
+  const tolerance = Math.min(0.5, Math.max(from?.frame.box[axis + 2] ?? 0, to?.frame.box[axis + 2] ?? 0) * 0.0005 + 0.01);
+  if (Math.abs(first[axis] - last[axis]) > tolerance || Math.abs(first[along] - last[along]) < 1
+    || points[1][axis] !== first[axis] || points[2][axis] !== last[axis] || points[1][along] !== points[2][along]) return points;
+  // File anchors use 0.001 steps; join a sub-unit rounding difference along the boundary, not at the other shape.
+  const coordinate = from && to ? roundUnits((first[axis] + last[axis]) / 2) : (from ? last : first)[axis];
+  const at = point => point.map((value, index) => index === axis ? coordinate : value);
+  return [at(first), at(last)];
+}
+
 let elbowCache = new WeakMap();
 
 function elbowRoutes(scope) {
@@ -743,7 +767,8 @@ function elbowRoutes(scope) {
       // Legacy obstacle-routed connectors keep their v1 paths and fallback (straight lines through the
       // pins); styled elbows drop collinear joints and use an ordinary orthogonal path if there is no room.
       const fallback = styled ? orthogonalPath(pins, sides, rounded) : pins;
-      routes.set(id, { points: points ? (styled ? compact(points) : points) : fallback,
+      const next = points ? (styled ? compact(points) : points) : fallback;
+      routes.set(id, { points: styled ? boundaryPath(scope, object, next) : next,
         fallback: !points && !styled, ...(!points && styled ? { unavailable: true } : {}) });
     }
     elbowCache.set(scope, routes);

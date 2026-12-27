@@ -528,6 +528,7 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
   const changes = new Map();
   const moved = new Set();
   const laid = new Set();
+  const laidContainers = new Set();
   const connected = new Set();
   const fixedCache = new Map();
   const fixedDescendant = new Map();
@@ -619,7 +620,7 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
     }
   }
   function fit(id) {
-    if (!data(id) || !containerFits(page.objects[id]) || baseFixed(id) || baseFixed(frame(id))) return;
+    if (!data(id) || (!containerFits(page.objects[id]) && !laidContainers.has(id)) || baseFixed(id) || baseFixed(frame(id))) return;
     const box = containerFitBox(working, id);
     const object = working.objects[frame(id)];
     if (equal(box, object.box)) return;
@@ -694,6 +695,9 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
       && Number((target[1] + unit.size[1]).toFixed(2)) <= limits.coordinate;
     const mark = () => {
       for (const unit of moving) for (const leaf of leafIds(page, unit.id)) if (isNode(page.objects[leaf])) laid.add(leaf);
+      if (moving.length < 2) return;
+      if (scope) laidContainers.add(scope);
+      for (const unit of moving) for (const parent of ancestors(unit.id)) laidContainers.add(parent);
     };
     if (options.layout === 'grid') {
       const planned = grid(moving, options, anchor);

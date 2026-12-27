@@ -144,7 +144,7 @@ const swimlanes = () => {
   const lane = (id, y, text, members) => [
     [id, { kind: 'shape', shape: 'basic.frame', box: [0, y, 736, 128], text,
       style: { fill: 'none', strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } }],
-    [`${id}-group`, { kind: 'group', members: [id, ...members], extensions: { 'app.ledgerboard.container': { frame: id, pad: 20 } } }],
+    [`${id}-group`, { kind: 'group', members: [id, ...members], extensions: { 'app.ledgerboard.container': { frame: id, fit: false, pad: 20 } } }],
   ];
   return { name: 'Swimlanes', objects: Object.fromEntries([
     ...lane('customer', 0, 'Customer', ['ask', 'reply', 'money']), ...lane('support', 140, 'Support', ['check', 'intime', 'explain', 'tell']),
@@ -285,7 +285,7 @@ function cloud(name, nodes, frames, edges) {
       style: { strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } };
     objects[`${id}-group`] = { kind: 'group', members: [id, ...members.filter(member => frames[member]).map(member => `${member}-group`),
       ...members.filter(member => !frames[member])],
-      extensions: { 'app.ledgerboard.container': { frame: id, pad: 20 } } };
+      extensions: { 'app.ledgerboard.container': { frame: id, fit: false, pad: 20 } } };
     positions.set(id, [(left + right) / 2, (top + bottom) / 2]);
   }
   for (const [from, to, label = '', options = {}] of edges) {

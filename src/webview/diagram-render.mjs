@@ -2,7 +2,7 @@ import { has, requireDiagram } from './diagram-document.mjs';
 import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
 import { symbolOf } from './diagram-catalog.mjs';
-import { distanceToPolyline, isConnector, isNode, nodeBounds, nodeOutline, pointInPolygon, polygonIntersectsBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
+import { distanceToPolyline, isConnector, isNode, nodeBounds, nodeOutline, pointInPolygon, polygonIntersectsBounds, polylineIntersectsBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
 import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds, roundedConnectorPath } from './diagram-routing.mjs';
 import { containerOf, containerPaintOrder } from './diagram-containers.mjs';
 
@@ -1511,6 +1511,32 @@ function labelLeader(placement, object, ctx, page) {
   } };
 }
 
+const labelFrames = new WeakMap();
+
+function boundaryLabelFill(page, halo, ctx) {
+  if (ctx.forced) return undefined;
+  if (!labelFrames.has(page)) {
+    const visible = visibleDiagramPage(page);
+    const frames = Object.values(page.objects).flatMap(object => {
+      const data = containerOf(object);
+      const frame = page.objects[data?.frame];
+      return data && isNode(frame) && has(visible.objects, data.frame) ? [{ frame, area: frame.box[2] * frame.box[3] }] : [];
+    }).sort((a, b) => a.area - b.area);
+    labelFrames.set(page, frames);
+  }
+  const bounds = [halo.x, halo.y, halo.x + halo.width, halo.y + halo.height];
+  const corners = [[bounds[0], bounds[1]], [bounds[2], bounds[1]], [bounds[2], bounds[3]], [bounds[0], bounds[3]]];
+  for (const { frame } of labelFrames.get(page)) {
+    const outline = nodeOutline(frame);
+    if (!corners.every(corner => pointInPolygon(corner, outline)) || polylineIntersectsBounds(outline, bounds, true)) continue;
+    const definition = frame.kind === 'shape' ? resolveShape(frame.shape) : undefined;
+    const fill = frame.style?.fill ?? definition?.style?.fill
+      ?? (definition?.pack === 'cloud-boundaries' ? ctx.theme.boundaryFill : undefined) ?? ctx.theme.fill;
+    if (fill && fill !== 'none' && fill !== 'transparent') return fill;
+  }
+  return undefined;
+}
+
 function connectorLabel(page, placement, object, ctx) {
   const style = object.style ?? {};
   const { layout, x, y } = placement;
@@ -1520,11 +1546,12 @@ function connectorLabel(page, placement, object, ctx) {
   const shift = (factor(alignFactors, style.textAlign, 0.5) - 0.5) * layout.width;
   const lines = layout.lines.map(line => ({ ...line, x: x + shift }));
   const { background, fill, labelBackground } = ctx.theme;
+  const haloFill = boundaryLabelFill(page, halo, ctx) ?? labelBackground ?? (background && background !== 'none' ? background : fill);
   return [
     ...(leader ? [leader] : []),
     { tag: 'rect', attrs: {
       x: String(halo.x), y: String(halo.y), width: String(halo.width), height: String(halo.height),
-      rx: '3', fill: labelBackground ?? (background && background !== 'none' ? background : fill), stroke: 'none', 'data-label-halo': 'true',
+      rx: '3', fill: haloFill, stroke: 'none', 'data-label-halo': 'true',
     } },
     textElement({ ...layout, lines }, [0, y - layout.height / 2], style, shapeText, style.textColor ?? ctx.theme.text, ctx),
   ];

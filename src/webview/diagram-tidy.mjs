@@ -1,8 +1,8 @@
 import { has, limits, requireDiagram } from './diagram-document.mjs';
 import { containerFrame, containerId, containerOf, containerOperations } from './diagram-containers.mjs';
-import { boxCenter, facingPort, isConnector, isNode, nodeBounds, pointsBounds, roundUnits, snapToGrid, unionBounds } from './diagram-geometry.mjs';
+import { boxCenter, facingPort, isConnector, isNode, nodeBounds, pointsBounds, roundUnits, snapToGrid, unionBounds, worldToLocal } from './diagram-geometry.mjs';
 import { lockedInSelection, lockedObject, objectLayer, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
-import { connectorBundle, connectorBundleGap, connectorEnds, expandGroups, routesAroundObstacles, withConnectorRoute } from './diagram-routing.mjs';
+import { connectorBundle, connectorBundleGap, connectorEnds, connectorGeometry, expandGroups, routesAroundObstacles, withConnectorRoute } from './diagram-routing.mjs';
 import { isDiagramStarterPage } from './diagram-catalog.mjs';
 
 // Local, non-destructive diagram tidying. No layout, clocks, DOM or mutation are involved.
@@ -98,7 +98,7 @@ function unitsOf(page, visible, selected) {
     const bounds = unitBounds(page, id);
     const frame = containerFrame(page, id);
     const leaves = unitNodes(page, id);
-    result.set(id, { id, scope: scope(page, id), bounds, base: bounds.slice(), fixed: Boolean(frame) || fixedUnit(page, visible, id), anchors: new Map(),
+    result.set(id, { id, scope: scope(page, id), bounds, base: bounds.slice(), fixed: Boolean(frame) || fixedUnit(page, visible, id), anchors: new Map(), lines: new Map(),
       nodes: leaves, size: Math.min(...[...leaves].map(member => Math.min(page.objects[member].box[2], page.objects[member].box[3]))) });
   }
   return result;
@@ -134,7 +134,8 @@ function clusters(units, axis) {
     }
   }
   candidates.sort((a, b) => b.members.length - a.members.length || a.distance - b.distance
-    || a.index - b.index || a.target - b.target || lexical(a.members[0].id, b.members[0].id));
+    || Math.abs(a.index - 1) - Math.abs(b.index - 1) || a.index - b.index || a.target - b.target
+    || lexical(a.members[0].id, b.members[0].id));
   const assigned = new Set();
   const chosen = [];
   for (const candidate of candidates) {
@@ -168,6 +169,7 @@ function align(units, axis) {
     for (const item of group.members) {
       if (item.fixed) continue;
       item.anchors.set(axis, key);
+      item.lines.set(axis, group);
       const change = roundUnits(group.target - at(item.bounds, axis, group.index / 2));
       if (axis) delta(item, 0, change);
       else delta(item, change, 0);
@@ -176,10 +178,19 @@ function align(units, axis) {
   return groups;
 }
 
-function equalise(group, axis) {
+function interrupted(items, axis, others) {
+  const members = new Set(items.map(item => item.id));
+  const across = 1 - axis;
+  const low = Math.min(...items.map(item => item.bounds[across]));
+  const high = Math.max(...items.map(item => item.bounds[across + 2]));
+  return others.some(other => !members.has(other.id) && other.bounds[across] < high - epsilon && other.bounds[across + 2] > low + epsilon
+    && other.bounds[axis] < items.at(-1).bounds[axis] && other.bounds[axis + 2] > items[0].bounds[axis + 2]);
+}
+
+function equalise(group, axis, others) {
   const items = [...group.members].sort((a, b) => at(a.bounds, axis, 0.5) - at(b.bounds, axis, 0.5)
     || a.bounds[axis] - b.bounds[axis] || lexical(a.id, b.id));
-  if (items.length < 3) return;
+  if (items.length < 3 || interrupted(items, axis, others)) return;
   const size = item => item.bounds[axis + 2] - item.bounds[axis];
   const gaps = items.slice(1).map((item, index) => item.bounds[axis] - items[index].bounds[axis + 2]);
   const between = (first, last) => (items[last].bounds[axis] - items[first].bounds[axis + 2]
@@ -188,8 +199,11 @@ function equalise(group, axis) {
   if (gaps.every(value => Math.abs(value - gap) < epsilon)) return;
   const move = (item, target) => {
     const change = roundUnits(target - item.bounds[axis]);
-    if (axis) delta(item, 0, change);
-    else delta(item, change, 0);
+    const line = item.lines.get(axis)?.members ?? [item];
+    for (const member of line.some(other => other.fixed) ? [item] : line) {
+      if (axis) delta(member, 0, change);
+      else delta(member, change, 0);
+    }
   };
   const fixed = items.map((item, index) => item.fixed ? index : -1).filter(index => index >= 0);
   if (fixed.length) {
@@ -328,12 +342,32 @@ function resolveOverlaps(page, units, grid = 0) {
   }
 }
 
+function commonFeatures(members, axis) {
+  return [0, 0.5, 1].filter(feature => {
+    if (members.length === 1) return feature === 0;
+    const values = members.map(member => at(member.bounds, axis, feature));
+    return Math.max(...values) - Math.min(...values) < epsilon;
+  });
+}
+
 function snap(units, grid) {
-  for (const unit of units) {
-    if (unit.fixed) continue;
-    const x = snapToGrid(unit.bounds[0], grid) - unit.bounds[0];
-    const y = snapToGrid(unit.bounds[1], grid) - unit.bounds[1];
-    delta(unit, x, y);
+  for (const axis of [0, 1]) {
+    const done = new Set();
+    for (const unit of units) {
+      const line = unit.lines.get(axis);
+      if (unit.fixed || done.has(unit) || line?.members.some(member => member.fixed)) continue;
+      const members = line?.members ?? [unit];
+      const changes = commonFeatures(members, axis).map(feature => {
+        const value = at(members[0].bounds, axis, feature);
+        return snapToGrid(value, grid) - value;
+      }).sort((a, b) => Math.abs(a) - Math.abs(b));
+      const change = changes[0] ?? 0;
+      for (const member of members) {
+        done.add(member);
+        if (axis) delta(member, 0, change);
+        else delta(member, change, 0);
+      }
+    }
   }
 }
 
@@ -358,6 +392,101 @@ function moveLeaves(page, unit, dx, dy, changed) {
       for (const key of ['from', 'to']) if (typeof object[key][0] !== 'string') next[key] = point(object[key], dx, dy);
       if (object.bends) next.bends = object.bends.map(item => point(item, dx, dy));
       if (!same(next, object)) changed.set(id, next);
+    }
+  }
+}
+
+function tidiness(page, units, all, grid) {
+  let overlaps = 0, aligned = 0, even = 0;
+  for (let index = 0; index < units.length; index++) {
+    const unit = units[index];
+    for (let next = index + 1; next < units.length; next++) {
+      const other = units[next];
+      if (unit.scope !== other.scope) continue;
+      for (const axis of [0, 1]) {
+        if ([0, 0.5, 1].some(feature => Math.abs(at(unit.bounds, axis, feature) - at(other.bounds, axis, feature)) < 0.5)) aligned++;
+      }
+    }
+    for (const other of all) {
+      if (other === unit || other.scope !== unit.scope || other.id < unit.id && units.includes(other)) continue;
+      const a = unit.bounds, b = other.bounds;
+      if (Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1) overlaps++;
+    }
+  }
+  const shift = new Map();
+  for (const unit of units) for (const id of unit.nodes) shift.set(id, [unit.bounds[0] - unit.base[0], unit.bounds[1] - unit.base[1]]);
+  let straight = 0;
+  for (const object of Object.values(page.objects)) {
+    if (!isConnector(object) || typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') continue;
+    const ends = connectorEnds(page, object);
+    if (!ends) continue;
+    const [from, to] = [ends.start ?? ends[0], ends.end ?? ends[1]].map(end => Array.isArray(end) ? end : [end.x, end.y]);
+    const [a, b] = [shift.get(object.from[0]) ?? [0, 0], shift.get(object.to[0]) ?? [0, 0]];
+    if (Math.abs(from[0] + a[0] - to[0] - b[0]) < 0.5 || Math.abs(from[1] + a[1] - to[1] - b[1]) < 0.5) straight++;
+  }
+  for (const group of groupedScope(page, units).values()) {
+    for (const axis of [0, 1]) {
+      for (const cluster of clusters(group, axis)) {
+        if (cluster.members.length < 3) continue;
+        const along = 1 - axis;
+        const items = [...cluster.members].sort((a, b) => a.bounds[along] - b.bounds[along]);
+        const gaps = items.slice(1).map((item, index) => item.bounds[along] - items[index].bounds[along + 2]);
+        if (Math.max(...gaps) - Math.min(...gaps) < 1) even++;
+      }
+    }
+  }
+  const moved = units.reduce((sum, unit) => sum + Math.abs(unit.bounds[0] - unit.base[0]) + Math.abs(unit.bounds[1] - unit.base[1]), 0);
+  const snapped = grid ? units.filter(unit => [0, 1].every(axis => {
+    const line = unit.lines.get(axis);
+    return commonFeatures(line?.members ?? [unit], axis).some(feature => {
+      const value = at(unit.bounds, axis, feature);
+      return Math.abs(value - snapToGrid(value, grid)) < epsilon;
+    });
+  })).length : 0;
+  return { overlaps, straight, score: straight * 3 + aligned + even * 2 + snapped / 100, moved };
+}
+
+function followBoundaryEnds(page, changed, fit, visible) {
+  if (!changed.size && !fit.length || !Object.values(page.objects).some(object => isConnector(object) && [object.from, object.to]
+    .some(end => typeof end[0] === 'string' && containerFrame(page, end[0]) === end[0]))) return;
+  const next = { ...page, objects: { ...page.objects, ...Object.fromEntries(changed) } };
+  const frames = new Set(fit.map(operation => operation.id));
+  for (const operation of fit) next.objects[operation.id] = operation.object;
+  for (const id of page.order) {
+    let object = next.objects[id];
+    if (!isConnector(object) || hiddenId(page, visible, id) || lockedObject(page, id)) continue;
+    const old = page.objects[id];
+    if (old.bends?.length || ![old.from, old.to].some(end => typeof end[0] === 'string'
+      && Array.isArray(end[1]) && containerFrame(page, end[0]) === end[0])) continue;
+    const original = connectorEnds(page, old);
+    const geometry = connectorGeometry(page, id);
+    if (!original || !geometry || geometry.routing !== 'elbow') continue;
+    const near = Math.min(Math.abs(original[0].x - original[1].x), Math.abs(original[0].y - original[1].y)) <= diagramTidyTolerance.max;
+    if (geometry.points.length !== 2 && !near) continue;
+    for (const [index, key] of ['from', 'to'].entries()) {
+      const end = object[key], other = object[index ? 'from' : 'to'];
+      if (typeof end[0] !== 'string' || !Array.isArray(end[1]) || typeof other[0] !== 'string'
+        || !changed.has(other[0]) && !frames.has(end[0]) && !changed.has(end[0])
+        || containerFrame(page, end[0]) !== end[0] || hiddenId(page, visible, end[0]) || lockedObject(page, end[0])) continue;
+      const [x, y] = end[1];
+      const axis = (x === 0 || x === 1) && y > 0 && y < 1 ? 1 : (y === 0 || y === 1) && x > 0 && x < 1 ? 0 : -1;
+      if (axis < 0) continue;
+      const frame = next.objects[end[0]], ends = connectorEnds(next, object);
+      if (!isNode(frame) || !ends) continue;
+      const opposite = ends[1 - index], own = ends[index];
+      const coordinate = axis ? 'y' : 'x';
+      if (Math.abs(own[coordinate] - opposite[coordinate]) < epsilon) continue;
+      const local = worldToLocal(frame, [opposite.x, opposite.y]);
+      const fraction = local[axis] / frame.box[axis + 2];
+      if (fraction <= 0 || fraction >= 1) continue;
+      const pin = end[1].slice();
+      pin[axis] = Math.round(fraction * 1000) / 1000;
+      if (pin[axis] === end[1][axis]) continue;
+      const updated = { ...object, [key]: [end[0], pin] };
+      if (same(updated, old)) changed.delete(id);
+      else changed.set(id, updated);
+      next.objects[id] = updated;
+      object = updated;
     }
   }
 }
@@ -389,26 +518,47 @@ export function tidyDiagram(document, pageId, ids = [], options = {}) {
   requireDiagram(!grid || Number.isInteger(grid) && grid >= 4 && grid <= 200, 'Grid size must be an integer from 4 to 200');
   const scopeGroups = groupedScope(page, units.values());
   const list = [...units.values()];
-  if (grid) snap(list, grid);
-  const seen = new Set();
-  for (let pass = 0; pass < Math.max(12, list.length * 4); pass++) {
-    const state = positions(list);
-    if (seen.has(state)) break;
-    seen.add(state);
-    for (const unit of list) unit.anchors.clear();
-    for (const group of scopeGroups.values()) {
-      const y = align(group, 1);
-      const x = align(group, 0);
-      for (const cluster of y) equalise(cluster, 0);
-      for (const cluster of x) equalise(cluster, 1);
+  const settle = (from, even, step) => {
+    for (const [index, unit] of list.entries()) unit.bounds = from.bounds[index].slice();
+    const seen = new Set();
+    for (let pass = 0; pass < Math.max(12, list.length * 4); pass++) {
+      const state = positions(list);
+      if (seen.has(state)) break;
+      seen.add(state);
+      for (const unit of list) {
+        unit.anchors.clear();
+        unit.lines.clear();
+      }
+      const rows = align(list, 1);
+      const columns = align(list, 0);
+      if (even) {
+        for (const scopeId of scopeGroups.keys()) {
+          const others = combined.filter(item => item.scope === scopeId);
+          const inside = cluster => ({ ...cluster, members: cluster.members.filter(item => item.scope === scopeId) });
+          for (const cluster of rows) equalise(inside(cluster), 0, others);
+          for (const cluster of columns) equalise(inside(cluster), 1, others);
+        }
+      }
+      resolveOverlaps(page, combined);
+      if (step) {
+        snap(list, step);
+        resolveOverlaps(page, combined, step);
+      }
+      if (positions(list) === state) break;
     }
-    resolveOverlaps(page, combined);
-    if (grid) {
-      snap(list, grid);
-      resolveOverlaps(page, combined, grid);
-    }
-    if (positions(list) === state) break;
+    return { bounds: list.map(unit => unit.bounds.slice()), ...tidiness(page, list, combined, grid) };
+  };
+  for (const axis of [0, 1]) for (const line of clusters(list, axis)) for (const unit of line.members) unit.lines.set(axis, line);
+  const before = { bounds: list.map(unit => unit.base.slice()), ...tidiness(page, list, combined, grid) };
+  let best = before;
+  for (let round = 0; round < 8; round++) {
+    const attempts = [...(grid ? [settle(best, true, grid), settle(best, false, grid)] : []), settle(best, true, 0), settle(best, false, 0)]
+      .filter(attempt => attempt.overlaps < best.overlaps || attempt.overlaps === best.overlaps && attempt.straight >= best.straight && attempt.score > best.score);
+    attempts.sort((a, b) => a.overlaps - b.overlaps || b.straight - a.straight || b.score - a.score || a.moved - b.moved);
+    if (!attempts.length) break;
+    best = attempts[0];
   }
+  for (const [index, unit] of list.entries()) unit.bounds = best.bounds[index];
   const changed = new Map();
   const moved = [];
   for (const unit of units.values()) {
@@ -419,8 +569,10 @@ export function tidyDiagram(document, pageId, ids = [], options = {}) {
     for (const id of unit.nodes) if (changed.has(id)) moved.push(id);
   }
   const skip = page.order.filter(id => containerOf(page.objects[id]) && (hiddenId(page, visible, id) || hiddenId(page, visible, containerFrame(page, id))));
-  const operations = [...changed].sort(([a], [b]) => lexical(a, b)).map(([id, object]) => ({ op: 'putObject', page: pageId, id, object }));
+  let operations = [...changed].sort(([a], [b]) => lexical(a, b)).map(([id, object]) => ({ op: 'putObject', page: pageId, id, object }));
   const fit = containerOperations(page, operations, { skip });
+  followBoundaryEnds(page, changed, fit, visible);
+  operations = [...changed].sort(([a], [b]) => lexical(a, b)).map(([id, object]) => ({ op: 'putObject', page: pageId, id, object }));
   for (const operation of fit) if (!changed.has(operation.id)) operations.push({ ...operation, page: pageId });
   operations.sort((a, b) => lexical(a.id, b.id));
   const movedIds = [...new Set(moved)].sort(lexical);

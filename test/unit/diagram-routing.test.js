@@ -156,6 +156,24 @@ test('styled elbows route around shapes, drop collinear joints and label the mid
   }), 'the detour is orthogonal');
 });
 
+test('styled elbows join sub-unit boundary anchor rounding without hiding a real offset', async () => {
+  const api = await load();
+  const page = {
+    objects: {
+      frame: { kind: 'rect', box: [0, 0, 100, 391.5] },
+      zone: { kind: 'group', members: ['frame'], extensions: { 'app.ledgerboard.container': { frame: 'frame', fit: false } } },
+      target: { kind: 'rect', box: [200, 90, 80, 40] },
+      edge: { kind: 'arrow', from: ['frame', [1, 0.281]], to: ['target', 'west'], style: { routing: 'elbow', cornerRadius: 8 } },
+    },
+    order: ['frame', 'zone', 'target', 'edge'],
+  };
+  assert.deepEqual(xy(api.connectorGeometry(page, 'edge')), [[100, 110], [200, 110]], 'the legal pin rounds to a visually straight line');
+  const moved = { ...page, objects: { ...page.objects, target: { ...page.objects.target, box: [200, 92, 80, 40] } } };
+  assert.equal(api.connectorGeometry(moved, 'edge').points.length, 4, 'an offset of two units still gets a corner');
+  const ordinary = { ...page, objects: { ...page.objects, zone: { kind: 'group', members: ['frame'] } } };
+  assert.equal(api.connectorGeometry(ordinary, 'edge').points.length, 4, 'the same fractional pin on an ordinary shape keeps its exact geometry');
+});
+
 test('an explicit corner radius rounds elbows without changing square or straight geometry', async () => {
   const api = await load();
   const square = api.connectorGeometry(lowered({ style: { routing: 'elbow' } }), 'e');

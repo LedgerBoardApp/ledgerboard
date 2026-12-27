@@ -214,6 +214,27 @@ test('sample ticket and link controls leave Undo clear at 600 and 640 pixels', a
   expect(errors).toEqual([]);
 });
 
+test('the sample studio keeps every second-row control inside a 320-pixel window', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/?standalone#flow');
+  await expect(page.getByTestId('topbar-title')).toHaveText('Launch flow');
+  for (const width of [320, 360, 400, 560]) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    const layout = await page.evaluate(() => ({
+      end: document.querySelector('.studio-topbar__end').getBoundingClientRect().width,
+      controls: [...document.querySelectorAll('.studio-topbar__end button')].filter((button) => button.checkVisibility()).map((button) => {
+        const box = button.getBoundingClientRect();
+        return { name: button.getAttribute('aria-label') || button.textContent, left: box.left, right: box.right, width: box.width };
+      }),
+    }));
+    const outside = layout.controls.filter((control) => control.left < 0 || control.right > width);
+    expect(outside, `all controls stay inside at ${width}px: ${JSON.stringify(layout)}`).toEqual([]);
+    await expect(page.getByTestId('topbar-undo')).toBeInViewport({ ratio: 1 });
+  }
+  expect(errors).toEqual([]);
+});
+
 test('renaming a ticket drawing keeps its name clear of the linked ticket at narrow widths', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/?standalone');

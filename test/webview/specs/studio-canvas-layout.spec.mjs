@@ -59,6 +59,31 @@ test('the Arrange, context and command surfaces open a keyboard-accessible previ
   expect(errors).toEqual([]);
 });
 
+test('Auto layout fields show their full words and native arrows at every width', async ({ page }) => {
+  await openCanvas(page, { doc: simpleDiagram(), view: HOME_VIEW, selection: ['a', 'b'] });
+  await focusCanvas(page);
+  await page.keyboard.press('Control+Alt+l');
+  await expect(panel(page)).toBeVisible();
+  for (const width of [1440, 600, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [name, value] of [['Layout', 'layered'], ['Direction', 'down'], ['Spacing', 'normal']]) {
+      const field = page.getByRole('combobox', { name, exact: true });
+      await expect(field).toHaveValue(value);
+      await expect(field).toHaveCSS('appearance', 'auto');
+      const room = await field.evaluate((select) => {
+        const style = getComputedStyle(select);
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const text = select.selectedOptions[0].textContent;
+        return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+          - context.measureText(text).width;
+      });
+      expect(room, `${name} at ${width}px has room for the native arrow`).toBeGreaterThanOrEqual(16);
+    }
+  }
+});
+
 test('changing options redraws the preview; Apply is one undo transaction and Escape leaves bytes untouched', async ({ page }) => {
   const document = simpleDiagram();
   const before = writeDiagram(document);

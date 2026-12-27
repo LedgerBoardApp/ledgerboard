@@ -654,6 +654,38 @@ test('connector labels sit on a halo in the background colour', async () => {
   assert.equal(multi.children[2].attrs.fill, lightTheme.text);
 });
 
+test('connector label halos use the smallest containing boundary fill, then the page', async () => {
+  const { renderObject, sceneSvg, forcedTheme, lightTheme } = await load();
+  const boundary = (id, box, fill, members) => [
+    [id, { kind: 'shape', shape: 'basic.frame', box, style: { fill } }],
+    [`${id}-group`, { kind: 'group', members: [id, ...members], extensions: { 'app.ledgerboard.container': { frame: id } } }],
+  ];
+  const drawing = page(Object.fromEntries([
+    ...boundary('outer', [0, 0, 600, 300], '#aabbcc', ['inner-group']),
+    ...boundary('inner', [120, 20, 360, 260], '#ddeeff', ['a', 'b']),
+    ['a', { kind: 'rect', box: [160, 90, 60, 40] }], ['b', { kind: 'rect', box: [350, 90, 60, 40] }],
+    ['e', { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: 'copies' }],
+  ]));
+  const theme = { ...lightTheme, labelBackground: 'var(--studio-canvas-paper)' };
+  const halo = (scene, options) => haloOf(renderObject(scene, 'e', options)).attrs.fill;
+  assert.equal(halo(drawing, { theme }), '#ddeeff');
+  assert.equal(halo(drawing, { theme: forcedTheme }), 'Canvas');
+  const svg = sceneSvg(documentOf(drawing), 'p1');
+  assert.match(svg, /fill="#ddeeff" stroke="none" data-label-halo="true"/);
+  const transparent = structuredClone(drawing);
+  transparent.objects.inner.style.fill = 'none';
+  assert.equal(halo(transparent, { theme }), '#aabbcc', 'a transparent boundary leaves the enclosing fill visible');
+  transparent.objects.outer.style.fill = 'none';
+  assert.equal(halo(transparent, { theme }), 'var(--studio-canvas-paper)');
+  assert.equal(halo(transparent, {}), lightTheme.background);
+  const { exampleDiagram } = await import('../../src/webview/diagram-examples.mjs');
+  for (const id of ['hosting-on-azure', 'hosting-on-aws', 'hosting-on-gcp']) {
+    const cloud = exampleDiagram(id).pages.p1;
+    const cloudTheme = { ...theme, boundaryFill: 'var(--card)' };
+    assert.equal(haloOf(renderObject(cloud, 'accounts-replica', { theme: cloudTheme })).attrs.fill, 'var(--card)', id);
+  }
+});
+
 const longLabel = 'Validates the payment token and forwards the approved order';
 
 function haloOf(record) {

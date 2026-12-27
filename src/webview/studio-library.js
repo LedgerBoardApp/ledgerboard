@@ -365,7 +365,7 @@
       } catch {
         packs = [];
       }
-      signature = m.librarySignature(packs);
+      signature = m.librarySignature(packs, manager?.hiddenIds?.() ?? []);
       const sections = provider === "shapes" ? readSections() : m.cloudLibrarySections(provider, manager?.palette?.() ?? packs);
       const nodes = provider === "shapes" ? [...quickShapes(), ...sections
         .filter(section => !["azure-groups", "aws-groups", "cloud-boundaries"].includes(section.id)).map(packSection)] : sections.map(cloudSection);
@@ -383,7 +383,7 @@
     function refreshIfChanged() {
       let current = "";
       try {
-        current = m.librarySignature();
+        current = m.librarySignature(m.listPacks(), manager?.hiddenIds?.() ?? []);
       } catch {
         current = "";
       }
@@ -845,7 +845,7 @@
       paletteOpen = next;
     }
 
-    if (store?.on) cleanups.push(store.on("packs", buildPacks));
+    if (store?.on) cleanups.push(store.on("packs", refreshIfChanged));
     if (layout?.subscribe) cleanups.push(layout.subscribe(refreshPalette));
 
     paletteOpen = !container.hidden && layout?.sidebarOpen?.() !== false;

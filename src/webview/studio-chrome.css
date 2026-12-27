@@ -3210,6 +3210,11 @@
   }
 }
 
+@media (max-width: 360px) {
+  .studio-topbar__end { gap: 3px; }
+  .studio-topbar__share, .studio-topbar__more { padding-inline: 4px; }
+}
+
 @media (max-width: 560px) {
   .studio[data-phone="true"][data-home="false"] .studio-body {
     grid-template-columns: minmax(0, 1fr);

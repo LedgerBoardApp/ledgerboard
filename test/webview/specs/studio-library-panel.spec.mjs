@@ -293,6 +293,25 @@ test.describe('Studio shape library', () => {
     expect(errors).toEqual([]);
   });
 
+  test('unchanged pack refreshes keep the previews, focus and scroll after a save', async ({ page }) => {
+    await openStudio(page, { doc: simpleDiagram() });
+    const body = library(page).locator('.studio-lib-body');
+    const cylinder = item(page, 'Cylinder');
+    await cylinder.scrollIntoViewIfNeeded();
+    await cylinder.focus();
+    await expect(cylinder.locator('.studio-lib-preview svg')).toBeAttached();
+    const before = await body.evaluate((element) => {
+      element.scrollTop = 120;
+      window.__libraryItem = document.activeElement;
+      return element.scrollTop;
+    });
+    await page.evaluate(() => { window.__studio.emit('packs'); window.__studio.emit('packs'); });
+    await expect.poll(() => page.evaluate(() => document.activeElement === window.__libraryItem)).toBe(true);
+    await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBe(before);
+    expect(await cylinder.evaluate((element) => element === window.__libraryItem)).toBe(true);
+    await expect(cylinder.locator('.studio-lib-preview svg')).toBeAttached();
+  });
+
   test('click places a shape in free space on a crowded page, clear of shapes, connectors and labels, and in view', async ({ page }) => {
     const doc = gridDiagram(20);
     const objects = doc.pages.p1.objects;

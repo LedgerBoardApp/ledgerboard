@@ -13,6 +13,8 @@ const modules = Promise.all([
   import('../../src/webview/diagram-catalog.mjs'),
   import('../../src/webview/diagram-render.mjs'),
   import('../../src/webview/diagram-geometry.mjs'),
+  import('../../src/webview/diagram-containers.mjs'),
+  import('../../src/webview/diagram-edits.mjs'),
 ]).then(entries => Object.assign({}, ...entries));
 
 function moved(document, changes) {
@@ -118,5 +120,24 @@ test('short labels find clear room beside close shapes instead of covering them'
       assert.equal(D.polygonIntersectsBounds(D.nodeOutline(page.objects[shape]), bounds), false,
         `${id}: ${edge} does not cover ${shape}`);
     }
+  }
+});
+
+test('starter boundaries stay put when a member moves inside and grow only across an edge', async () => {
+  const D = await modules;
+  for (const [id, member, frame] of [['swimlanes', 'pay', 'finance'], ['three-tier', 'elb', 'pub'],
+    ['hosting-on-azure', 'api', 'app'], ['hosting-on-aws', 'api', 'app'], ['hosting-on-gcp', 'api', 'app']]) {
+    const document = D.exampleDiagram(id);
+    const page = document.pages.p1;
+    const group = Object.entries(page.objects).find(([, object]) => D.containerOf(object)?.frame === frame);
+    assert.equal(D.containerOf(group[1]).fit, false, `${id}: ${frame} has a fixed size`);
+    const old = page.objects[frame].box;
+    const object = page.objects[member];
+    const change = (dx, dy) => D.applyTransaction(document, D.moveEdit(document, 'p1', [member], dx, dy).operations).document;
+    assert.equal(change(8, 4).pages.p1.objects[frame].box.join(','), old.join(','),
+      `${id}: ${frame} does not shrink or move for an internal change`);
+    const dx = old[0] + old[2] - object.box[0] - object.box[2] + 8;
+    const grown = change(dx, 0).pages.p1.objects[frame].box;
+    assert.ok(grown[0] + grown[2] > old[0] + old[2], `${id}: ${frame} grows when its member crosses the edge`);
   }
 });
