@@ -139,7 +139,7 @@ Browser folder access requires the File System Access API. The VS Code extension
 compatible option for browsers that do not provide it. Browsers without that API can instead
 start with **New board**, or import all three Markdown files, edit the bundle in memory, and
 export a validated ZIP with the canonical filenames. New boards start immediately as **Untitled
-project** with the five default workflow columns and no people or tickets. A draft stays only in
+project** with the five default columns and no people or tickets. A draft stays only in
 the current tab; edits autosave there and the save status says **Saved in this tab**. This does not
 claim that VS Code or a source folder received those edits. Reloading or closing the tab discards
 an unexported draft; **Save to folder** or **Export board bundle** keeps it.
@@ -151,7 +151,7 @@ the board, open **Board settings**, or find reload, new board, export, and folde
 configuration. **Close** returns to the current view without undoing autosaved edits. **Analytics**
 opens a separate view of the same board; **Back to tickets** returns to the board.
 Search by ticket ID, title, or details with <kbd>/</kbd>. The faces filter by person; **Filters**
-combines label, assignee, and priority with removable chips. On narrow screens, use the column
+combines label, person, and priority with removable chips. On narrow screens, use the column
 tabs or swipe the board to reach another lane. **About LedgerBoard** is in the project menu.
 
 **Save to folder** explains the folder-wide permission first, then opens the browser picker only
@@ -167,15 +167,14 @@ subdirectories, not only the three expected filenames. Supported browsers may re
 directory handle. After a refresh or browser restart in the same profile, LedgerBoard automatically
 reopens and validates the current files when read/write access is still granted; Home stays visible
 and **Continue** returns to that board. Direct landing and sample entry, including reload,
-leave those files untouched; **Home > Open folder > Open previous board** opens them explicitly.
-If permission needs review, choose **Reauthorize previous board** without selecting the folder again.
+leave those files untouched; **Home > open your own** opens them explicitly.
+If permission needs review, the page asks you to open the project again without selecting the folder.
 Permission requests only start from a click. A different folder is remembered only after it opens successfully.
-**Forget board folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
+**Forget this folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
 
-If a chosen folder is empty or incomplete, LedgerBoard lists all three required filenames
-with found/missing indicators. They must be at the folder root. Choose another folder, or
-use **How to create a board** for the VS Code initialization command and Markdown Board
-Standard. Missing files are never repaired or created automatically. An open board and its
+If a chosen folder is empty or incomplete, LedgerBoard names the missing files.
+All three must be at the folder root. Choose another folder; missing files are never repaired
+or created automatically. An open board and its
 edits stay active until a replacement validates; **Keep current board** dismisses the recovery panel.
 
 GitHub Pages receives the normal request metadata needed to deliver the application shell. In
@@ -225,15 +224,15 @@ remain available independently, including before a hosted deployment.
 
 ### Board
 
-- Inbox, Next, Doing, Review / Blocked, and Done workflow
+- Inbox, Next, Doing, Review / Blocked, and Done columns
 - Unlimited tickets in every column
 - P1-P4 priorities
-- Search and label, assignee, and priority filters
+- Search and label, person, and priority filters
 - Responsive desktop and narrow-editor layouts
 - **New ticket**, a column's plus button, or <kbd>N</kbd> opens quick add in that column.
   <kbd>Enter</kbd> adds a ticket and keeps the composer open; <kbd>Shift</kbd>+<kbd>Enter</kbd>
   starts a new line, and <kbd>Escape</kbd> or **Cancel** closes it. New tickets use the first
-  label, P2, and no assignee. A new empty board opens with the composer ready. Each new ticket
+  label, P2, and no one yet. A new empty board opens with the composer ready. Each new ticket
   appears in its column and is announced to screen readers without covering the board.
 - Clear destination and insertion indicators while dragging tickets; cancelling leaves cards
   unchanged, with readable hover and keyboard focus in light and dark themes
@@ -312,7 +311,7 @@ A card is deliberately small:
     - **Assignee:** alex-smith
 ```
 
-Status is the section containing the card. Description and Assignee are optional details. The full,
+The column is the section containing the card. Description and Assignee are optional details. The full,
 versioned contract is in [BOARD-STANDARDS.md](BOARD-STANDARDS.md), including a ready-to-paste prompt
 for coding agents that generate compatible boards. The current bundle format is v1. Legacy v1
 bundles without a declaration remain readable, same-version extension fields are preserved, and

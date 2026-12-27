@@ -44,7 +44,7 @@
     postMessage,
     standalone = false,
     showToast = () => undefined,
-    confirm = (text) => root.confirm(text),
+    confirm = (text) => root.LedgerBoardConfirm?.({ title: "Discard diagram changes?", copy: text, confirmLabel: "Discard changes", cancelLabel: "Keep editing" }) ?? false,
     onStateChange = () => undefined,
   }) {
     const model = root.LedgerBoardDiagram;
@@ -933,7 +933,7 @@
             cancelLabel: "Keep my changes",
             danger: true,
           })
-          : confirm("Reload from disk and discard changes to this diagram?");
+          : await confirm("Reload from disk and discard changes to this diagram?");
         if (!agreed) return false;
       }
       const target = file;
@@ -1384,8 +1384,8 @@
       return canonical(open);
     }
 
-    function openVersion(hostFile, sequence) {
-      if (sequence !== changeSequence || !confirmDiscard()) return false;
+    async function openVersion(hostFile, sequence) {
+      if (sequence !== changeSequence || !await confirmDiscard()) return false;
       let read;
       try {
         read = readEditable(hostFile);

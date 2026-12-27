@@ -6,7 +6,7 @@ import { openInspector, simpleDiagram } from './studio-panels-fixture.mjs';
 
 const card = (page, id) => page.locator(`[data-card-id="${id}"]`);
 const add = (page) => page.locator('.kanban-column[data-column="inbox"] .column-add-button');
-const picture = (page) => page.locator('#studioHome').getByRole('button', { name: 'Open Alpha', exact: true });
+const picture = (page) => page.locator('#studioHome').getByRole('button', { name: /^Alpha(?: |$)/ });
 const link = (page) => page.locator('#studioHome').getByRole('button', { name: 'Link Alpha to tickets', exact: true });
 const fill = (page) => page.locator('#studioInspector').getByRole('group', { name: 'Fill', exact: true })
   .getByRole('button', { name: 'Light red', exact: true });
@@ -117,7 +117,7 @@ for (const method of ['mouse', 'Space']) {
         if (!event.target.closest('[data-testid="home-clear-search"]')) return;
         window.__galleryClick = {
           focus: document.activeElement?.id === 'studioHomeSearch',
-          alpha: Boolean(document.querySelector('[aria-label="Open Alpha"]')),
+          alpha: [...document.querySelectorAll('.studio-home__card-name')].some((node) => node.textContent === 'Alpha'),
         };
       }, { once: true });
     });
@@ -125,7 +125,7 @@ for (const method of ['mouse', 'Space']) {
     await expect.poll(() => page.evaluate(() => window.__galleryClick)).toEqual({ focus: true, alpha: true });
     await expect(search).toBeFocused();
     await expect(picture(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open Beta', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Beta(?: |$)/ })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -199,7 +199,7 @@ for (const method of ['mouse', 'touch', 'Space']) {
     await release();
     await expect(page.getByTestId('topbar-title')).toHaveText('Alpha');
     await page.getByTestId('topbar-home').click();
-    await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Beta', exact: true })).toBeVisible();
+    await expect(page.locator('#studioHome').getByRole('button', { name: /^Beta(?: |$)/ })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -213,7 +213,7 @@ for (const method of ['mouse', 'touch', 'Space']) {
     expect(await same(target)).toBe(true);
     await release();
     await expect(page.getByRole('dialog', { name: 'Which tickets should show it?' })).toBeVisible();
-    await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Beta', exact: true })).toBeVisible();
+    await expect(page.locator('#studioHome').getByRole('button', { name: /^Beta(?: |$)/ })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -264,7 +264,7 @@ test('losing window focus releases board and gallery presses without waiting for
   await frames(page);
   expect(await same(picture(page))).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Beta', exact: true })).toBeVisible();
+  await expect(page.locator('#studioHome').getByRole('button', { name: /^Beta(?: |$)/ })).toBeVisible();
   await page.mouse.move(1, 1);
   await release();
   await expect(page.getByRole('dialog')).toHaveCount(0);

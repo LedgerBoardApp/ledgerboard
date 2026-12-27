@@ -53,6 +53,8 @@ test.describe('Studio top bar', () => {
     await openFromTree(page, 'Checkout flow');
     const title = page.locator('#studioTitle');
     const input = page.locator('#studioTitleInput');
+    const back = page.getByRole('button', { name: 'Diagrams, back to all', exact: true });
+    await expect(back).toHaveText('Diagrams');
     await title.click();
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('Checkout flow');
@@ -489,7 +491,7 @@ test.describe('Studio top bar', () => {
   test('collapses its labels at narrow widths without losing a control', async ({ page }) => {
     await openDiagrams(page, { seed: libraryEntries(), viewport: { width: 720, height: 800 } });
     await expect(page.locator('#diagramsView')).toHaveAttribute('data-narrow', 'true');
-    await page.getByRole('button', { name: 'Open Checkout flow', exact: true }).click();
+    await page.getByRole('button', { name: /^Checkout flow(?: |$)/ }).click();
     await expect(page.locator('#studioTitle')).toHaveText('Checkout flow');
     const bar = topbar(page);
     const box = await bar.boundingBox();
@@ -505,7 +507,7 @@ test.describe('Studio top bar', () => {
 
   test('keeps every top bar control on screen at phone width', async ({ page }) => {
     await openDiagrams(page, { seed: libraryEntries(), viewport: { width: 480, height: 800 } });
-    await page.getByRole('button', { name: 'Open Checkout flow', exact: true }).click();
+    await page.getByRole('button', { name: /^Checkout flow(?: |$)/ }).click();
     await expect(page.locator('#studioTitle')).toHaveText('Checkout flow');
     const offscreen = () => page.evaluate(() => [...document.querySelectorAll('#studioTopbar button')]
       .filter((button) => button.getClientRects().length && button.getBoundingClientRect().right > window.innerWidth)
@@ -517,7 +519,7 @@ test.describe('Studio top bar', () => {
 
   test('fits the window under an app header that wraps at narrow widths', async ({ page }) => {
     await openDiagrams(page, { seed: libraryEntries(), viewport: { width: 700, height: 860 } });
-    await page.getByRole('button', { name: 'Open Checkout flow', exact: true }).click();
+    await page.getByRole('button', { name: /^Checkout flow(?: |$)/ }).click();
     await expect(page.locator('#studioTitle')).toHaveText('Checkout flow');
     const layout = () => page.evaluate(() => ({
       pageScrolls: document.documentElement.scrollHeight > window.innerHeight,

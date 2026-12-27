@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -9,7 +10,7 @@ const vm = require('node:vm');
 const { transformSync } = require('esbuild');
 
 const { repositoryPath } = require('../helpers/repository.js');
-const { buildWebviewHtml } = require('../../scripts/build-webview.js');
+const { buildWebviewHtml, scriptWrapper } = require('../../scripts/build-webview.js');
 
 test('the hosted harness closes an incomplete request without waiting for the browser', { timeout: 5000 }, async () => {
   const { startHarness } = await import('../webview/harness/server.mjs');
@@ -104,7 +105,7 @@ test('the standalone build includes the landing shell before the host app', () =
   assert.ok(entry > 0 && entry < shell && end > shell && icon > 0 && icon < html.indexOf('</head>') && general > 0 && board > end && ticket > end && studio > end);
   assert.match(html, /id="startNewBoardButton" type="button"/);
   assert.match(html, /id="startNewDiagramButton" type="button"/);
-  assert.match(html, /id="startOpenFileButton" type="button"/);
+  assert.match(html, /id="landingOpenMenuButton" type="button"/);
   assert.match(html, /id="landingSample" href="#example" data-landing-sample/);
   assert.match(html, /id="startTogetherLink"/);
   assert.match(html, /id="landingHero"/);
@@ -151,26 +152,23 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = ['app', 'board-model', 'standalone'].includes(name);
+    const syntax = ['app', 'board-model', 'diagram-links', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: name === 'app' ? 'inline' : 'none', minifyWhitespace: true,
-      minifyIdentifiers: ['app', 'board-model', 'standalone'].includes(name),
-      minifySyntax: syntax, keepNames: name === 'standalone',
+      charset: 'utf8', legalComments: ['app', 'standalone'].includes(name) ? 'inline' : 'none', minifyWhitespace: true,
+      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'standalone'].includes(name),
+      minifySyntax: syntax,
     }).code.trimEnd() : source;
-    if (syntax) {
+    const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name];
+    if (wrapper) {
       expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
-        `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+        `(function ${wrapper}(`);
     }
-    if (name === 'app') {
-      const binding = expected.match(/\/\*! @ledgerboard-name:hasUnsavedLocalWork \*\/\s*function\s+([A-Za-z_$][\w$]*)/)?.[1];
+    if (name === 'app' || name === 'standalone') {
+      const debug = name === 'app' ? 'hasUnsavedLocalWork' : 'resumeProject';
+      const binding = expected.match(new RegExp(`/\\*! @ledgerboard-name:${debug} \\*/\\s*(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)`))?.[1];
       assert.ok(binding);
-      expected = expected.replace('/*! @ledgerboard-name:hasUnsavedLocalWork */', '')
-        .replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'hasUnsavedLocalWork');
-    }
-    if (name === 'standalone') {
-      const binding = expected.match(/\b[A-Za-z_$][\w$]*\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*"resumeProject"\s*\)/)?.[1];
-      assert.ok(binding);
-      expected = expected.replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'resumeProject');
+      expected = expected.replace(`/*! @ledgerboard-name:${debug} */`, '')
+        .replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), debug);
     }
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
@@ -184,6 +182,17 @@ test('the generated webview does not inject HTML indentation into classic script
       assert.ok(script.source.includes('function resumeProject'), name);
     }
   }
+});
+
+test('the compact diagram links retain their public API', () => {
+  const html = buildWebviewHtml();
+  const script = [...html.matchAll(/<script nonce="[^"]+" data-ledgerboard-module="diagram-links">([\s\S]*?)<\/script>/g)][0]?.[1];
+  assert.ok(script);
+  const window = {};
+  vm.runInNewContext(script, { window });
+  assert.equal(window.LedgerBoardDiagramLinks.metadata('["ledgerdraw",2,{"id":"p1","title":"Plan","tickets":["AO-001"]}]').title, 'Plan');
+  assert.equal(window.LedgerBoardDiagramLinks.nameOf({ name: 'Plan.ledgerdraw' }), 'Plan');
+  assert.equal(typeof window.LedgerBoardDiagramLinks.create, 'function');
 });
 
 test('the compact board model retains its public API and can merge a board', () => {
@@ -237,6 +246,19 @@ test('the cold board compacts its app script without changing names or user-faci
     assert.ok(script.includes(value), value);
   }
   assert.doesNotThrow(() => new vm.Script(script));
+});
+
+test('critical wrapper names skip comments without backtracking on repeated endings', () => {
+  assert.equal(scriptWrapper('/** header */\n// another comment\n(function defineExample(root) {'), 'defineExample');
+  assert.equal(scriptWrapper('/* (function ignored(root) {} */\n(function defineReal(root) {'), 'defineReal');
+  assert.equal(scriptWrapper('/* unfinished'), undefined);
+  const source = `/*${'*//*'.repeat(32)}x`;
+  const child = spawnSync(process.execPath, ['-e',
+    'const { scriptWrapper } = require("./scripts/build-webview.js"); process.stdout.write(String(scriptWrapper(process.argv[1])));',
+    source], { cwd: repositoryPath(), encoding: 'utf8', timeout: 2000 });
+  assert.equal(child.error, undefined);
+  assert.equal(child.status, 0);
+  assert.equal(child.stdout, 'undefined');
 });
 
 test('standalone storage never serializes board content for permission recovery', () => {

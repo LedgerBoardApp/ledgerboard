@@ -184,7 +184,7 @@ test('chosen label colours keep their chips readable in both themes', async ({ p
     }, theme);
     for (const color of ['#ff6600', '#00aaff', '#888888', '#ffffff', '#000000']) {
       await openSettings(page, 'people');
-      await page.getByLabel('Northstar launch color').evaluate((input, color) => {
+      await page.getByLabel('Northstar launch colour').evaluate((input, color) => {
         input.value = color;
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }, color);
@@ -206,7 +206,7 @@ test('standalone label chips keep chosen colours readable in both themes', async
     if (theme === 'dark') await page.locator('#startThemeButton').click();
     for (const color of ['#ff8800', '#00aaff', '#888888', '#ffffff', '#000000']) {
       await openSettings(page, 'people');
-      await page.getByLabel('General color').evaluate((input, color) => {
+      await page.getByLabel('General colour').evaluate((input, color) => {
         input.value = color;
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }, color);
@@ -361,7 +361,9 @@ test('the landing and real sample ticket pictures use themed wires and labels', 
   expect(await contrast(page, start.wire, start.ticket)).toBeGreaterThanOrEqual(3);
   for (const ink of start.ink) expect(await contrast(page, ink, start.ticket)).toBeGreaterThanOrEqual(4.5);
   await page.locator('#startTogetherLink').click();
-  await expect(page.locator('#boardView [data-card-id="AO-007"]').locator('..').locator('.card-linked-preview .diagram-picture-art > svg')).toHaveAccessibleName('Launch flow: first page');
+  const linkedPicture = page.locator('#boardView [data-card-id="AO-007"]').locator('..').locator('.card-linked-preview .diagram-picture-art');
+  await expect(linkedPicture).toHaveAttribute('aria-hidden', 'true');
+  await expect(linkedPicture.locator(':scope > svg')).toHaveAttribute('aria-label', 'Launch flow: first page');
   await expect.poll(() => paints(true)).not.toBeNull();
   const ticket = await paints(true);
   expect(ticket.wire).toBe(ticket.diagramInk);
@@ -498,7 +500,7 @@ for (const theme of ['light', 'dark']) {
     await row.getByRole('textbox', { name: 'Person name' }).fill('Alex Rivera');
     await expect(settingsFace).toHaveAttribute('data-initials', 'AR');
     await expect(settingsFace).toHaveText('');
-    const livePaints = await row.getByLabel('Alex Rivera color').evaluate((element) => {
+    const livePaints = await row.getByLabel('Alex Rivera colour').evaluate((element) => {
       element.value = '#123456';
       element.dispatchEvent(new Event('input', { bubbles: true }));
       const settings = element.closest('.person-row').querySelector('.person-avatar');

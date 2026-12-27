@@ -1044,6 +1044,33 @@ test('moving to another OneDrive folder copies before switching and keeps the ol
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Move/BOARD.md'])).toContain('Move me');
 });
 
+for (const failure of ['UnknownError', 'NotSupportedError', 'missing method']) {
+  test(`a computer folder does not inspect browser-private storage (${failure})`, async ({ page }) => {
+    await fake(page);
+    await folderPicker(page);
+    await page.addInitScript((failure) => {
+      window.__privateStorageCalls = 0;
+      Object.defineProperty(navigator.storage, 'getDirectory', {
+        configurable: true,
+        value: async () => {
+          window.__privateStorageCalls += 1;
+          if (failure === 'missing method') return {};
+          throw new window.DOMException('Browser storage unavailable', failure);
+        },
+      });
+    }, failure);
+    await page.goto('/?standalone=1');
+    await seedFolder(page);
+    await page.locator('#landingOpenMenuButton').click();
+    await page.locator('#projectPlaceComputer').click();
+    await expect(page.locator('#projectName')).toHaveText('Other board');
+    await expect(page.locator('#welcomePanel')).toBeHidden();
+    await quickAdd(page, 'Folder remains usable');
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Folder remains usable');
+    expect(await page.evaluate(() => window.__privateStorageCalls)).toBe(0);
+  });
+}
+
 for (const custom of [false, true]) {
   test(`a computer folder can move to ${custom ? 'a chosen' : 'the app'} OneDrive folder with its real counts`, async ({ page }) => {
     await fake(page);

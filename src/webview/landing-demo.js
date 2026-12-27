@@ -84,8 +84,7 @@
     const shell = record("article", { class: "kanban-card-shell" }, [button]);
     const action = record("a", { class: "card-linked-action card-linked-preview",
       href: interactive ? `#sample/diagram/${linked.id}` : "#tour",
-      "data-diagram-signature": `${linked.fileId}:${linked.title}:${links.length}:true:${Boolean(item.checked || item.columnId === "done")}`,
-      "aria-label": interactive ? `Open linked diagram: ${linked.title}` : `See diagram examples: ${linked.title}` });
+      "data-diagram-signature": `${linked.fileId}:${linked.title}:${links.length}:true:${Boolean(item.checked || item.columnId === "done")}` });
     const caption = record("span", { class: "diagram-picture-caption" }, [icon("board-diagram"), text(linked.title)]);
     if (links.length > 1) caption.children.push(record("span", {}, [text(`+${links.length - 1}`)]));
     caption.children.push(icon("board-arrow"));
@@ -113,7 +112,7 @@
   function trayRecords(sample, { interactive = true, art } = {}) {
     return tray.map((id) => {
       const value = file(sample, id);
-      const button = record(interactive ? "button" : "div", { class: "landing-tile", ...(interactive ? { type: "button", draggable: "true", "aria-label": `Link ${value.title}`, "aria-pressed": "false", "aria-describedby": "landingKeyboardHint" } : {}), "data-landing-diagram": id }, [
+      const button = record(interactive ? "button" : "div", { class: "landing-tile", ...(interactive ? { type: "button", draggable: "true", "aria-pressed": "false", "aria-describedby": "landingKeyboardHint" } : {}), "data-landing-diagram": id }, [
         record("span", { class: "landing-picture-space" }), record("strong", {}, [text(value.title)]), record("span", { class: "landing-tray-link", "data-landing-tray-link": id, hidden: "" }),
       ]);
       return record("div", { class: "landing-picture-control" }, [picture(value, { decorative: true, art: art?.(id) }), button]);
@@ -122,7 +121,7 @@
   function templateRecords(sample, { interactive = true, art } = {}) {
     return starters.map(([id, title]) => {
       const value = file(sample, id);
-      const button = record(interactive ? "button" : "div", { class: "landing-template", "data-landing-template": id, ...(interactive ? { type: "button", "aria-label": `New ${title} diagram` } : {}) }, [
+      const button = record(interactive ? "button" : "div", { class: "landing-template", "data-landing-template": id, ...(interactive ? { type: "button" } : {}) }, [
         record("span", { class: "landing-picture-space" }), record("strong", {}, [text(title)]),
       ]);
       return record("div", { class: "landing-picture-control" }, [picture(value, { decorative: true, art: art?.(id) }), button]);

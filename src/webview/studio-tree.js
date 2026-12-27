@@ -1439,7 +1439,8 @@
         confirmLabel: standalone ? "Delete permanently" : "Move to trash",
         cancelLabel: "Cancel",
         danger: true,
-      }) : root.confirm?.(message);
+      }) : await root.LedgerBoardConfirm?.({ title: row.type === "folder" ? `Delete folder ${label}?` : `Delete ${label}?`,
+        copy: message, confirmLabel: standalone ? "Delete permanently" : "Move to trash", cancelLabel: "Keep it" }) ?? false;
       if (!ok) {
         if (!document.activeElement || document.activeElement === document.body) focusRow(row.path);
         return;

@@ -84,10 +84,10 @@ in both places and that field's original value; it is removed when the question 
 A subsequent visit queries read/write permission without prompting and automatically loads and
 validates the current on-disk bundle when access is still granted. Direct landing-page and sample
 entry, including reload, defer the file reads; the previous board can still be opened explicitly
-from Home. If access needs review, **Reauthorize previous board** requires a new user gesture to
-request permission for the saved handle; startup never requests it. A canceled picker or invalid
+from Home. If access needs review, the page asks you to open the project again; pressing its
+button requests permission for the saved handle, and startup never requests it. A canceled picker or invalid
 bundle leaves the remembered selection intact. Only a successfully opened folder replaces it.
-**Remove from this device** forgets that folder handle and clears the in-memory reference; it
+**Forget this folder** forgets that folder handle and clears the in-memory reference; it
 does not delete or modify files in the selected folder. Browser site-data removal and permission
 revocation are additional supported removal paths.
 

@@ -43,7 +43,7 @@ test('a slow gallery file does not hold the picture transition or block the gall
       return { finished };
     } });
   });
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Slow', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^Slow(?: |$)/ }).click();
   await expect.poll(() => page.evaluate(() => window.__ledgerboardTransitionCommitted), { timeout: 500 }).toBe(true);
   expect(await page.evaluate(() => window.__ledgerboardTransitionElapsed)).toBeLessThan(250);
   await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
@@ -115,7 +115,7 @@ test('Format opens explicitly, stays open through selection changes and preserve
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('ledgerboard.studio.layout', JSON.stringify({ sidebar: true, inspector: true, tab: 'shapes' })));
   const errors = await openDiagrams(page, { sidebar: false, seed: [{ path: 'Selected.ledgerdraw', source: diagramSource('selected', 'Selected') }] });
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Selected', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^Selected(?: |$)/ }).click();
   await expect(page.locator('#studioHome')).toBeHidden();
   await expect(page.locator('#studioInspector')).toBeHidden();
   await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardStudio.store.canvas))).toBe(true);
@@ -162,7 +162,7 @@ test('Format pans only a covered selection and its toolbar into view at a narrow
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const flow = writeDiagram(exampleDiagram('launch-flow'));
   await openDiagrams(page, { sidebar: false, viewport: { width: 1180, height: 860 }, seed: [{ path: 'Launch flow.ledgerdraw', source: flow }] });
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Launch flow', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^Launch flow(?: |$)/ }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect.poll(() => page.locator('#studioCanvasHost').getAttribute('data-view-animating')).toBeNull();
   await page.evaluate(() => window.LedgerBoardStudio.store.setSelection(['launch']));
@@ -196,7 +196,7 @@ test('Format pans only a covered selection and its toolbar into view at a narrow
 test('the phone has a bottom shape palette, a compact dock and Format over the palette', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const errors = await openDiagrams(page, { sidebar: false, seed: [{ path: 'Selected.ledgerdraw', source: diagramSource('selected', 'Selected') }] });
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Selected', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^Selected(?: |$)/ }).click();
   await expect(page.locator('#studioHome')).toBeHidden();
   const palette = await page.locator('#studioSidebar').boundingBox();
   const stage = await page.locator('#studioStage').boundingBox();
@@ -418,7 +418,7 @@ async function pictureTransitions(page) {
 test('gallery pictures grow into the editor and shrink back, without delaying a reduced-motion switch', async ({ page }) => {
   const errors = await openDiagrams(page, { sidebar: false, seed: [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }] });
   await pictureTransitions(page);
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Launch', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^Launch(?: |$)/ }).click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Launch');
   await page.getByTestId('topbar-home').click();
   await expect(page.locator('#studioHome')).toBeVisible();
@@ -427,7 +427,7 @@ test('gallery pictures grow into the editor and shrink back, without delaying a 
     { source: 'studioCanvasHost', target: 'studio-home__thumb' },
   ]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Launch', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^Launch(?: |$)/ }).click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Launch');
   await page.getByTestId('topbar-home').click();
   await expect(page.locator('#studioHome')).toBeVisible();
@@ -442,7 +442,7 @@ test('the ticket picture grows into the sample editor and shrinks back to the sa
   await pictureTransitions(page);
   await link.click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Launch flow');
-  await page.getByRole('button', { name: 'Back to ticket AO-007' }).click();
+  await page.getByRole('button', { name: 'AO-007, back to ticket' }).click();
   await expect(link).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__pictureTransitions.map(({ source, target }) => [source, target]))).toEqual([
     ['diagram-picture-art', 'studioCanvasHost'], ['studioCanvasHost', 'diagram-picture-art'],
@@ -451,12 +451,12 @@ test('the ticket picture grows into the sample editor and shrinks back to the sa
 
 test('the sample gallery picture grows and returns to its own gallery card', async ({ page }) => {
   await page.goto('/?standalone#example/diagrams');
-  const launch = page.locator('#studioHome').getByRole('button', { name: 'Open Launch flow', exact: true });
+  const launch = page.locator('#studioHome').getByRole('button', { name: /^Launch flow(?: |$)/ });
   await expect(launch).toBeVisible();
   await pictureTransitions(page);
   await launch.click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Launch flow');
-  await page.getByRole('button', { name: 'Back to diagrams', exact: true }).click();
+  await page.getByRole('button', { name: 'Diagrams, back to all', exact: true }).click();
   await expect(launch).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__pictureTransitions)).toEqual([
     { source: 'studio-home__thumb', target: 'studioCanvasHost', picture: { inert: true, pointer: 'none', objects: 8 } },
@@ -521,7 +521,7 @@ test('the reference screens stay quiet in the site and VS Code in both themes an
         document.body.classList.toggle('vscode-dark', scheme === 'dark');
         document.body.classList.toggle('vscode-light', scheme === 'light');
       }, theme);
-      await page.locator('#studioHome').getByRole('button', { name: 'Open Launch flow', exact: true }).click();
+      await page.locator('#studioHome').getByRole('button', { name: /^Launch flow(?: |$)/ }).click();
     }
     await expect(page.locator('body')).toHaveClass(new RegExp(`vscode-${theme}`));
     await expect(page.getByTestId('topbar-title')).toHaveText('Launch flow');

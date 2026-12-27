@@ -59,7 +59,7 @@ body:not([data-start-view="home"]) .landing-open { display: none; }
 .start-dialog:has(#startGuidePane:not([hidden])) { width: min(760px, calc(100% - 30px)); padding: 28px 32px 22px; overflow: hidden; }
 #startGuidePane:not([hidden]) { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(90svh - 50px); }
 #startGuidePane h2 { align-self: start; padding-right: 40px; }
-.start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 23px; right: 24px; }
+.start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 20px; }
 .start-guide-content { min-height: 0; padding-bottom: 4px; overflow: auto; scrollbar-width: thin; }
 .start-guide-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; margin-top: 20px; }
 .start-guide-parts h3, .start-guide-keys h3 { margin: 0 0 5px; color: var(--ink); font-size: 17px; font-weight: 700; }
@@ -97,7 +97,7 @@ dialog.project-place-dialog .dialog-header h2 { margin: 0; font-size: 30px; font
   #projectFolderQuestion { grid-template-columns: 1fr; gap: 12px; }
   #projectFolderQuestion button { width: 100%; }
   .start-dialog:has(#startGuidePane:not([hidden])) { padding: 25px 21px 18px; }
-  .start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 15px; }
+  .start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 20px; }
   .start-guide-parts { grid-template-columns: 1fr; gap: 16px; margin-top: 17px; }
   .start-guide-keys dl { grid-template-columns: 1fr; }
   .guide-plan-desktop { display: none; }
@@ -194,10 +194,6 @@ body[data-start-recent="true"] .hero-actions #landingSample:hover { background: 
 .landing-entry > span { display: inline; }
 .landing-entry > span > button { display: inline; min-height: 28px; padding: 0; border-radius: 4px; color: var(--ink); font: inherit; font-weight: 680; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
 .landing-entry > span > button:hover { color: var(--violet-ink); text-decoration-color: var(--violet); }
-.landing-open-menu { position: absolute; z-index: 4; top: 100%; left: 0; display: grid; min-width: 218px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--mid); }
-.landing-open-menu button { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 10px; border-radius: 7px; color: var(--ink); font: inherit; text-align: left; white-space: nowrap; }
-.landing-open-menu button:hover, .landing-open-menu button:focus-visible { background: var(--soft); }
-.landing-open-menu .start-icon { width: 17px; height: 17px; }
 .landing-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 23%); border-radius: 24px; overflow: hidden; }
 .landing-stage-board { background: var(--peach); padding: 14px; min-width: 0; }
 .landing-columns { --landing-card-title-size: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; min-height: 604px; min-width: 0; }

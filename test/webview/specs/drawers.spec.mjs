@@ -130,7 +130,7 @@ for (const route of [
     await expect(page.locator('#diagramsView')).toBeVisible();
     await expect(page.locator('#studioCanvas')).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.LedgerBoardStudio.store.getState().document.tickets)).toEqual(['AO-001']);
-    await page.locator('#studioTopbar').getByRole('button', { name: 'Back to ticket AO-001', exact: true }).click();
+    await page.locator('#studioTopbar').getByRole('button', { name: 'AO-001, back to ticket', exact: true }).click();
     await expect(page).toHaveURL(route.board);
     await expect(drawer).toBeVisible();
     await expect(drawer.locator('#cardTitle')).toHaveValue('Unsaved revision');
@@ -138,7 +138,7 @@ for (const route of [
     await drawer.getByRole('button', { name: 'Close' }).click();
     await page.locator('[data-card-id="AO-001"] h3').click();
     await expect(drawer).toBeVisible();
-    await drawer.locator('#cardDiagramLinks').getByRole('button', { name: 'Open linked diagram: Unsaved revision' }).click();
+    await drawer.locator('#cardDiagramLinks').getByRole('button', { name: 'Unsaved revision, open linked diagram' }).click();
     await expect(page).toHaveURL(route.diagrams);
     await expect(page.locator('#studioCanvas')).toBeVisible();
     await page.goBack();
@@ -171,9 +171,9 @@ test('opens General, People & labels and Columns without replacing the board', a
   await expect(page.locator('#boardView')).toBeVisible();
   await expect(page.locator('#settingsGeneralTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#configBoardTitle')).toHaveValue('Harness board');
-  await expect(page.locator('#configWorkspaceName')).toHaveValue('Harness workspace');
+  await expect(page.locator('#configWorkspaceName')).toHaveCount(0);
   await expect(page.locator('#configTimezone')).toHaveValue('Etc/UTC');
-  await expect(page.locator('#configAccent')).toHaveValue('#e24a35');
+  await expect(page.locator('#configAccent')).toHaveValue('#f56843');
   await expect(page.locator('#peopleList')).toBeHidden();
   await expect(page.locator('#columnList')).toBeHidden();
 

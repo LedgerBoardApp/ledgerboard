@@ -67,7 +67,7 @@ test('a diagram keeps its project when the first board and ticket join it', asyn
   await page.getByRole('checkbox', { name: 'AO-001: First ticket' }).check();
   await board(page);
   await page.locator('.kanban-card').filter({ hasText: 'First ticket' }).locator('h3').click();
-  await expect(page.getByRole('button', { name: 'Open linked diagram: Bridge' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bridge, open linked diagram' })).toBeVisible();
   if (project) expect(await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active())?.id)).toBe(project);
 });
 
@@ -300,7 +300,7 @@ test('an empty studio offers a ticket field and links the first ticket without l
   await page.keyboard.press('Escape');
   await board(page);
   await page.locator('.kanban-card').filter({ hasText: 'From the drawing' }).locator('h3').click();
-  await expect(page.getByRole('button', { name: 'Open linked diagram: Bridge' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bridge, open linked diagram' })).toBeVisible();
 });
 
 test('an external file is copied before linking and its original stays untouched', async ({ page }) => {
@@ -336,7 +336,7 @@ test('an external file is copied before linking and its original stays untouched
   })).toBe(source);
   await board(page);
   await page.locator('.kanban-card').filter({ hasText: 'First ticket' }).locator('h3').click();
-  await expect(page.getByRole('button', { name: 'Open linked diagram: Outside' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Outside, open linked diagram' })).toBeVisible();
 });
 
 test('each tab resumes its own project and a diagram address opens its owner', async ({ page, context }) => {

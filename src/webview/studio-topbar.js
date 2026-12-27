@@ -435,7 +435,7 @@
           "data-found": info.found ? "true" : "false",
           "data-ticket": id,
           title: info.found ? `Open ticket ${info.label}` : info.label,
-          "aria-label": info.found ? `Open ticket ${info.label}` : info.label,
+          "aria-label": info.found ? `${info.label}, open ticket` : info.label,
           disabled: !info.found || !tickets.open,
           onClick: () => tickets.open?.(id),
         }, glyph, el("span", { class: "studio-topbar__ticket-label" },
@@ -489,13 +489,13 @@
       sampleReturn.hidden = !current.file?.sample;
       const backLabel = ctx.sample?.backLabel?.() || `Back to ticket ${ctx.sample?.ticket?.() || "AO-007"}`;
       sampleReturn.querySelector("span").textContent = backLabel.startsWith("Back to diagrams") ? "Diagrams" : backLabel.replace(/^Back to ticket\s+/i, "") || "Ticket";
-      sampleReturn.setAttribute("aria-label", backLabel);
+      sampleReturn.setAttribute("aria-label", backLabel.startsWith("Back to diagrams") ? "Diagrams, back to all" : `${backLabel.replace(/^Back to ticket\s+/i, "") || "Ticket"}, back to ticket`);
       ticketLink.hidden = !open;
       homeButton.hidden = !open || Boolean(current.file?.sample);
       const ticketBack = !current.file?.sample && ctx.backLabel?.();
       homeButton.querySelector("span").textContent = ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") || "Ticket" : "Diagrams";
       homeButton.title = ticketBack || "All diagrams";
-      homeButton.setAttribute("aria-label", ticketBack || "All diagrams");
+      homeButton.setAttribute("aria-label", ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") + ", back to ticket" : "Diagrams, back to all");
       homeTitle.hidden = open;
       titleWrap.hidden = !open;
       saveButton.hidden = !open;
@@ -515,7 +515,7 @@
         const stem = currentStem(current);
         titleButton.textContent = stem;
         titleButton.title = canRename(current) ? `${stem} — click or press F2 to rename` : stem;
-        titleButton.setAttribute("aria-label", canRename(current) ? `Diagram name: ${stem}. Rename` : `Diagram name: ${stem}`);
+        titleButton.setAttribute("aria-label", canRename(current) ? `${stem}, diagram name, rename` : `${stem}, diagram name`);
         titleButton.dataset.editable = canRename(current) ? "true" : "false";
       }
       renderCrumbs(current);
@@ -535,7 +535,7 @@
       redoButton.disabled = !open || !current.history?.canRedo;
       const zoom = Number(current.view?.zoom) || 1;
       zoomButton.querySelector(".studio-topbar__zoom-value").textContent = `${Math.round(zoom * 100)}%`;
-      zoomButton.setAttribute("aria-label", `Zoom ${Math.round(zoom * 100)}%`);
+      zoomButton.setAttribute("aria-label", `${Math.round(zoom * 100)}%, zoom`);
       renderTickets(current);
       const sidebarOpen = layout?.sidebarOpen?.() ?? true;
       const inspectorOpen = layout?.inspectorOpen?.() ?? true;

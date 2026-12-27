@@ -96,7 +96,7 @@ test('the theme precedes every stylesheet and embeds both licensed fonts without
     assert.match(fontStyle, /font-display: block;/);
   }
   assert.ok(html.indexOf(mono) > html.indexOf('id="startWelcome"'));
-  assert.ok(html.indexOf(mono) > html.indexOf('id="landingOpenMenu"'));
+  assert.ok(html.indexOf(mono) > html.indexOf('id="landingOpenMenuButton"'));
   assert.ok(html.indexOf(mono) < html.indexOf('id="landingStage"'));
   assert.ok(html.indexOf('window.LedgerBoardEntry?.fonts();') > html.indexOf(mono));
   assert.ok(html.indexOf('window.LedgerBoardEntry?.fonts();') < html.indexOf('id="landingStage"'));

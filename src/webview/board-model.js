@@ -73,6 +73,7 @@
     DETAIL_FIELDS.map((field) => [field.label.toLowerCase(), field.key]),
   );
   const HISTORY_EVENTS = new Set(["baseline", "created", "moved", "updated", "deleted"]);
+  const BOARD_FILES = ["BOARD.md", "KANBAN-CONFIG.md", "KANBAN-HISTORY.md"];
   const SAFE_NORMALIZATION_CODES = new Set([
     "card-separator",
     "mixed-line-endings",
@@ -274,6 +275,11 @@
 
     const diagnostics = [];
     const lineEndings = inspectLineEndings(markdown);
+    const conflict = gitConflict(markdown, BOARD_FILES[0]);
+    if (conflict) {
+      diagnostics.push(createDiagnostic("git-conflict", "error", conflict.message, conflict.line));
+      return buildAnalysis(markdown, null, null, diagnostics, lineEndings.preferred);
+    }
     if (lineEndings.mixed) {
       diagnostics.push(createDiagnostic(
         "mixed-line-endings",
@@ -312,27 +318,40 @@
   }
 
   function validateBundleSources(boardSource, configSource, historySource) {
-    const configAnalysis = analyzeConfigSource(configSource);
+    const boardConflict = gitConflict(boardSource, BOARD_FILES[0]);
+    if (boardConflict) throw boardConflict;
+    let configAnalysis;
+    try { configAnalysis = analyzeConfigSource(configSource); }
+    catch (error) { throw troubleFile(error, BOARD_FILES[1]); }
     const analysis = analyzeBoardSource(boardSource);
     if (analysis.errors.length > 0) {
       throw diagnosticError(analysis);
     }
 
     const config = configAnalysis.config;
-    validateBoardColumnsAgainstConfig(analysis.board, config.columns);
-    const history = parseHistory(historySource);
+    try { validateBoardColumnsAgainstConfig(analysis.board, config.columns); }
+    catch (error) { throw troubleFile(error, BOARD_FILES[0]); }
+    let history;
+    try { history = parseHistory(historySource); }
+    catch (error) { throw troubleFile(error, BOARD_FILES[2]); }
     const cards = analysis.board.columns.flatMap((column) => column.cards);
     const entityIds = new Set(config.entities.map((entity) => entity.id));
     const missing = [...new Set(cards.map((card) => card.area).filter((area) => !entityIds.has(area)))];
     if (missing.length > 0) {
-      throw new Error(`Missing label configuration: ${missing.join(", ")}.`);
+      const error = new Error(`Missing label configuration: ${missing.join(", ")}.`);
+      error.ticketId = cards.find((card) => card.area === missing[0]).id;
+      error.reference = missing[0];
+      throw troubleFile(error, BOARD_FILES[0]);
     }
     const personIds = new Set(config.people.map((person) => person.id));
     const missingPeople = [...new Set(cards
       .map((card) => card.detailValues.assignee)
       .filter((assignee) => assignee && !personIds.has(assignee)))];
     if (missingPeople.length > 0) {
-      throw new Error(`Missing person configuration: ${missingPeople.join(", ")}.`);
+      const error = new Error(`Missing person configuration: ${missingPeople.join(", ")}.`);
+      error.ticketId = cards.find((card) => card.detailValues.assignee === missingPeople[0]).id;
+      error.reference = missingPeople[0];
+      throw troubleFile(error, BOARD_FILES[0]);
     }
 
     return {
@@ -351,6 +370,189 @@
         ...history.warnings,
       ],
     };
+  }
+
+  function troubleFile(error, fileName) {
+    if (!error || typeof error !== "object") return error;
+    if (!error.fileName) error.fileName = fileName;
+    if (error.line === undefined && error.fileName === fileName) {
+      const match = error.message?.match(/\bline (\d+)\b/i);
+      if (match) error.line = Number(match[1]);
+    }
+    return error;
+  }
+
+  function gitConflict(source, fileName) {
+    if (typeof source !== "string") return null;
+    const line = source.split(/\r?\n/).findIndex((value) => value.startsWith("<<<<<<<"));
+    if (line < 0) return null;
+    return Object.assign(new Error(`${fileName} has an open Git conflict in line ${line + 1}.`),
+      { code: "git-conflict", fileName, line: line + 1, canNormalize: false });
+  }
+
+  function boardTrouble(failure, sources = {}) {
+    const message = typeof failure === "string" ? failure : failure?.message || "The board could not be opened.";
+    const data = typeof failure === "object" && failure ? failure : {};
+    const lower = message.toLowerCase();
+    const lineMatch = message.match(/\bline (\d+)\b/i);
+    let line = Number.isInteger(data.line) ? data.line : lineMatch ? Number(lineMatch[1]) : null;
+    let file = data.fileName || (lower.includes("kanban-config.md") ? BOARD_FILES[1]
+      : lower.includes("kanban-history.md") || /history (?:event|json)/i.test(message) ? BOARD_FILES[2] : BOARD_FILES[0]);
+    let title = `${file} has a mistake`;
+    let copy = "Correct the file in a text editor and try again. Nothing was changed.";
+    let text = null;
+    let help = false;
+    const ticket = data.ticketId || message.match(/\bAO-\d{3,}\b/)?.[0];
+    const source = file === BOARD_FILES[1] ? sources.configSource : file === BOARD_FILES[2] ? sources.historySource : sources.boardSource;
+    const lines = typeof source === "string" ? source.split(/\r?\n/) : [];
+    const locate = (pattern) => {
+      const index = lines.findIndex((item) => pattern.test(item));
+      if (index >= 0) line = index + 1;
+    };
+    if (data.code === "git-conflict" || /open Git conflict/i.test(message)) {
+      title = `${file} has an open Git conflict${line ? ` in line ${line}` : ""}`;
+      copy = "Two versions of the same place stand in the file. Keep the lines you want, delete the ones that start with <<<<<<<, ======= and >>>>>>>, and try again. Nothing was changed.";
+    } else if (data.code === "duplicate-import-file" || /appears more than once in the selected import/i.test(message)) {
+      file = data.fileName || message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0] || file;
+      title = `${file} was selected twice`;
+      copy = `${file} was selected more than once. Choose it only once, then try again. Nothing was changed.`;
+    } else if (data.code === "empty-import" || /no Markdown files were selected for import/i.test(message)) {
+      title = "No board files were selected";
+      copy = "Choose BOARD.md, KANBAN-CONFIG.md and KANBAN-HISTORY.md, then try again. Nothing was changed.";
+    } else if (data.code === "missing-bundle-file" || /(?:missing|not found|could not find|does not exist)/i.test(message) && /(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i.test(message)) {
+      file = data.fileName || message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0] || BOARD_FILES[0];
+      title = `${file} is missing${data.folderName ? ` from ${data.folderName}` : ""}`;
+      const others = Array.isArray(data.folderFiles) ? data.folderFiles.filter((item) => item.name !== file) : [];
+      const listed = Array.isArray(data.folderFiles) ? [] : [...new Set(message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/gi) || [])];
+      const missing = others.filter((item) => !item.found).map((item) => item.name);
+      if (listed.length > 1) missing.push(...listed.filter((name) => name !== file));
+      const found = others.filter((item) => item.found).length;
+      const remaining = found === 2 ? " The other files in the folder are still there."
+        : found === 1 ? " The other file in the folder is still there."
+        : !Array.isArray(data.folderFiles) && !missing.length ? " The other files in the folder are still there." : "";
+      const alsoMissing = missing.length ? ` ${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} also missing.` : "";
+      copy = file === BOARD_FILES[0] ? `The tickets are in that file. It may have been renamed, moved or deleted.${remaining}${alsoMissing} Nothing was changed.`
+        : file === BOARD_FILES[1] ? "The columns, people and labels are in that file. It may have been renamed, moved or deleted. Nothing was changed."
+        : "The record of changes is in that file. It may have been renamed, moved or deleted. Nothing was changed.";
+      if (file !== BOARD_FILES[0] && alsoMissing) copy = `${copy.replace(" Nothing was changed.", "")}${alsoMissing} Nothing was changed.`;
+      line = null;
+    } else if (/at least (?:one board column|1 column)|found none|no columns/i.test(message)) {
+      title = `${file} has no columns`;
+      copy = file === BOARD_FILES[1] ? "A board needs at least one column. Add one in KANBAN-CONFIG.md and try again. Nothing was changed."
+        : "A board needs at least one, a heading such as ## Next. Correct the file in a text editor and try again. Nothing was changed.";
+      help = true;
+    } else if (/maximum of 10 columns|between 1 and 10 columns/i.test(message)) {
+      title = "This board has too many columns";
+      copy = "A board can have up to 10 columns. Remove any extra columns and try again. Nothing was changed.";
+    } else if (/columns do not match|column .* does not match|must be named/i.test(message)) {
+      title = "The columns in the two files do not match";
+      copy = "BOARD.md and KANBAN-CONFIG.md must list the same columns in the same order, with the same names. Correct them and try again. Nothing was changed.";
+    } else if (/expected five board columns/i.test(message)) {
+      copy = "The columns in BOARD.md do not match the board format. Keep all five headings, or add a column marker to each heading. Correct the file and try again. Nothing was changed.";
+      help = true;
+    } else if (/custom board columns must include/i.test(message)) {
+      copy = "Every column heading in BOARD.md needs its own column marker. Add the missing markers and try again. Nothing was changed.";
+      help = true;
+    } else if (/duplicate board column id|duplicate column id/i.test(message)) {
+      copy = "Two columns use the same ID. Give one a different ID in BOARD.md and KANBAN-CONFIG.md and try again. Nothing was changed.";
+    } else if (/invalid column id/i.test(message)) {
+      copy = "A column ID must start with a letter or number and use only lower-case letters, numbers and hyphens. Correct it and try again. Nothing was changed.";
+    } else if (/column names/i.test(message)) {
+      copy = "Column names must be different, not empty, and no longer than 40 characters. Use ordinary text. Nothing was changed.";
+    } else if (/duplicate card id/i.test(message)) {
+      copy = `Two tickets use ${ticket || "the same number"}. Give one a new ticket number and try again. Nothing was changed.`;
+      if (ticket) locate(new RegExp(`\\b${ticket}\\b`));
+    } else if (data.code === "duplicate-detail" || /duplicate .* detail/i.test(message)) {
+      const field = data.field || message.match(/duplicate ([^ ]+) detail/i)?.[1] || "field";
+      copy = `${ticket || "This ticket"} has two ${field === "description" ? "descriptions" : field === "assignee" ? "people listed" : "diagram picture settings"}. Keep one of them and try again. Nothing was changed.`;
+    } else if (/must use \[x\]|must use \[ \]/i.test(message)) {
+      copy = `${ticket || "This ticket"} has the wrong box for its column. Use [x] only in Done and [ ] in every other column. Nothing was changed.`;
+      if (ticket) locate(new RegExp(`\\b${ticket}\\b`));
+    } else if (/missing label configuration/i.test(message)) {
+      const reference = data.reference || message.match(/configuration:\s*([^.,]+)/i)?.[1];
+      copy = `${ticket || "A ticket"} uses ${reference ? `the label ${reference}, which` : "a label that"} is not in KANBAN-CONFIG.md. Add it there or choose one that already exists. Nothing was changed.`;
+      if (ticket) locate(new RegExp(`\\b${ticket}\\b`));
+    } else if (/missing person configuration/i.test(message)) {
+      const reference = data.reference || message.match(/configuration:\s*([^.,]+)/i)?.[1];
+      copy = `${ticket || "A ticket"} names ${reference ? `the person ${reference}, who` : "a person who"} is not in KANBAN-CONFIG.md. Add them there or choose someone who is already listed. Nothing was changed.`;
+      if (ticket) {
+        locate(new RegExp(`\\b${ticket}\\b`));
+        const start = line ? line - 1 : 0;
+        const field = lines.findIndex((item, index) => index > start && /^\s{4}- \*\*Assignee:\*\*/i.test(item)
+          && (!reference || item.includes(reference)));
+        if (field >= 0) line = field + 1;
+      }
+    } else if (/four spaces|detail indentation/i.test(message)) {
+      copy = `This line${ticket ? ` belongs to ${ticket} and` : ""} needs four spaces in front of it. Correct it in a text editor and try again. Nothing was changed.`;
+      help = true;
+    } else if (/six spaces|description-continuation/i.test(message)) {
+      copy = `This line${ticket ? ` belongs to ${ticket} and` : ""} needs six spaces in front of it to continue the description. Correct it and try again. Nothing was changed.`;
+      help = true;
+    } else if (/must stay on one physical line|multiline/i.test(message)) {
+      copy = `This line${ticket ? ` belongs to ${ticket} and` : ""} must stay on one line. Put all of it after the field name and try again. Nothing was changed.`;
+      help = true;
+    } else if (/invalid card format|unable to parse card|unsupported content/i.test(message)) {
+      copy = "This ticket line is not written in the board format. Check its number, title, priority and label, then try again. Nothing was changed.";
+      help = true;
+    } else if (/mixed line endings/i.test(message)) {
+      copy = "BOARD.md mixes two kinds of line endings. Use Normalize formatting to make them match. Nothing was changed.";
+    } else if (/separated by exactly one blank/i.test(message)) {
+      copy = "Leave exactly one empty line between tickets. Use Normalize formatting, then try again. Nothing was changed.";
+    } else if (/canonical formatting/i.test(message)) {
+      copy = "Some spacing in BOARD.md does not match the board format. Use Normalize formatting to put it right. Nothing was changed.";
+    } else if (/unsupported-bundle-version|bundle format .*not supported/i.test(message)) {
+      title = `${file} uses a newer version`;
+      copy = "This version of LedgerBoard cannot open that file. Open it with a newer version of LedgerBoard. Nothing was changed.";
+    } else if (/bundle version must/i.test(message)) {
+      copy = "The version in KANBAN-CONFIG.md must be a positive whole number. Correct it and try again. Nothing was changed.";
+    } else if (/fenced json|syntaxerror|json|double-quoted|expected property|unexpected token/i.test(message) && file === BOARD_FILES[1]) {
+      copy = data.code === "missing-config-comma" ? "A comma is missing at the end of this line. Add it and try again. Nothing was changed."
+        : "The columns, people and labels of the board are in that file. Correct it in a text editor and try again. Nothing was changed.";
+      const json = message.match(/\(line (\d+) column (\d+)\)/i);
+      if (json && typeof source === "string" && !Number.isInteger(data.line)) {
+        const fence = source.match(/^```json[^\S\n]*\r?$/im);
+        if (fence) line = source.slice(0, fence.index + fence[0].length).split(/\r?\n/).length + Number(json[1]);
+      }
+      if (json && data.code !== "missing-config-comma" && /expected .*[,]|expected .*after property value/i.test(message)) {
+        const rawLine = Number(json[1]);
+        const column = Number(json[2]);
+        if (rawLine > 1 && line && line > 1 && lines[line - 1]?.slice(0, column - 1).trim() === "") {
+          line -= 1;
+          copy = "A comma is missing at the end of this line. Add it and try again. Nothing was changed.";
+        }
+      }
+    } else if (/cannot contain both|legacy "customers"/i.test(message)) {
+      copy = "The file lists labels twice, under both entities and customers. Keep one list and its IDs, then try again. Nothing was changed.";
+    } else if (/configuration requires|kanban configuration must/i.test(message)) {
+      copy = /people array/i.test(message) ? "KANBAN-CONFIG.md needs a list of people. Add it there, even if it is empty, and try again. Nothing was changed."
+        : "KANBAN-CONFIG.md is missing a setting the board needs. Check workspace.name, entities for labels, people and columns, then try again. Nothing was changed.";
+    } else if (/duplicate label name/i.test(message)) {
+      copy = "Two labels have the same name. Give one a different name and keep their IDs unchanged so tickets still point to the right label. Nothing was changed.";
+    } else if (/label id .*used by more than one|duplicate .* id/i.test(message)) {
+      copy = "Two entries in KANBAN-CONFIG.md use the same ID. Give one a different ID and update any tickets that use it. Nothing was changed.";
+    } else if (/label names cannot be blank|invalid name/i.test(message)) {
+      copy = "A name in KANBAN-CONFIG.md is missing. Give that label or person a name and try again. Nothing was changed.";
+    } else if (/invalid .* entry|invalid .* id/i.test(message)) {
+      copy = "An entry in KANBAN-CONFIG.md has an invalid ID or is not written correctly. Use lower-case letters, numbers and hyphens for IDs. Nothing was changed.";
+    } else if (/invalid color/i.test(message)) {
+      copy = "A colour in KANBAN-CONFIG.md is not valid. Use a six-digit colour such as #7257b5 and try again. Nothing was changed.";
+    } else if (/history (?:event|json)|invalid history/i.test(message)) {
+      file = BOARD_FILES[2];
+      title = `${file} has a mistake`;
+      copy = "A row in the history cannot be read. Correct that row in a text editor and try again. Nothing was changed.";
+    } else if (data.code === "folder-not-found" || /notfound|not found|cannot be found/i.test(message) && /folder|directory/i.test(message)) {
+      title = data.folderName ? `${data.folderName} cannot be found` : "This folder cannot be found";
+      copy = "The folder may have been renamed, moved or deleted, or its drive is not connected. Nothing was changed.";
+    } else if (/cannot read|could not read|notreadable|not readable/i.test(message)) {
+      title = `${file} could not be read`;
+      copy = "Check that the file is still there and that you can read it, then try again. Nothing was changed.";
+    } else if (data.code === "permission" || /permission|notallowed|reauthori/i.test(message)) {
+      title = `Open ${data.folderName || "this project"} again`;
+      copy = `After a restart, your browser asks before a site may use a folder.${data.denied ? " Your browser did not allow it. Nothing was changed." : ""}`;
+    }
+    if (line && !text && lines[line - 1] !== undefined) text = lines[line - 1];
+    if (line && title === `${file} has a mistake`) title = `${file} has a mistake in line ${line}`;
+    return { title, copy, file, line, text, help, technical: message, canNormalize: Boolean(data.canNormalize) };
   }
 
   function planBundleSave(request) {
@@ -521,14 +723,18 @@
   }
 
   function questionPath(field) {
-    return field.split(".");
+    const path = field.split(".");
+    if (path.some((part) => ["__proto__", "constructor", "prototype"].includes(part))) {
+      throw new Error("This settings field cannot be changed.");
+    }
+    return path;
   }
 
   function configQuestionValue(config, path) {
     let value = config;
     for (const part of path) {
       if (Array.isArray(value)) value = value.find((item) => item.id === part);
-      else value = value?.[part];
+      else value = value && Object.hasOwn(value, part) ? value[part] : undefined;
     }
     return value ?? null;
   }
@@ -643,9 +849,11 @@
   function setConfigQuestion(config, field, value) {
     const parts = questionPath(field);
     const key = parts.pop();
+    if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("This settings field cannot be changed.");
     let parent = config;
     for (const part of parts) {
-      parent = Array.isArray(parent) ? parent.find((item) => item.id === part) : parent?.[part];
+      parent = Array.isArray(parent) ? parent.find((item) => item.id === part)
+        : parent && Object.hasOwn(parent, part) ? parent[part] : undefined;
       if (!parent) return;
     }
     if (Array.isArray(parent)) {
@@ -1723,6 +1931,7 @@
   function inspectCardDetails(lines, cardStart, nextCardStart, cardId, diagnostics) {
     let previousDetailLabel = "";
     let previousDetailKey = "";
+    const fields = new Set();
     for (let lineIndex = cardStart + 1; lineIndex < nextCardStart; lineIndex += 1) {
       const line = lines[lineIndex];
       if (previousDetailKey === "description" && DESCRIPTION_CONTINUATION_PATTERN.test(line)) {
@@ -1733,11 +1942,25 @@
         previousDetailKey = "";
         continue;
       }
+      if (/^\s{0,3}- \*\*[^*]+:\*\*/.test(line)) {
+        const field = line.match(/- \*\*([^*]+):\*\*/)?.[1] || "Detail";
+        diagnostics.push(createDiagnostic("detail-indentation", "error",
+          `${field} for ${cardId} needs exactly four spaces before it on line ${lineIndex + 1}.`,
+          lineIndex + 1, { card: cardId, field }));
+        previousDetailLabel = "";
+        previousDetailKey = "";
+        continue;
+      }
       const detailMatch = line.match(DETAIL_PATTERN);
       if (detailMatch) {
         const label = detailMatch[1].trim();
         previousDetailLabel = label;
         previousDetailKey = DETAIL_KEY_BY_LABEL.get(label.toLowerCase()) || "";
+        if (previousDetailKey && fields.has(previousDetailKey)) {
+          diagnostics.push(createDiagnostic("duplicate-detail", "error",
+            `${cardId} has duplicate ${previousDetailKey} detail on line ${lineIndex + 1}.`,
+            lineIndex + 1, { card: cardId, field: previousDetailKey }));
+        } else if (previousDetailKey) fields.add(previousDetailKey);
         if (!DETAIL_KEY_BY_LABEL.has(label.toLowerCase())) {
           diagnostics.push(createDiagnostic(
             "unsupported-detail",
@@ -1809,6 +2032,8 @@
     const error = new Error(first?.message || "BOARD.md is invalid.");
     error.code = first?.code || "board-invalid";
     error.line = first?.line || null;
+    error.fileName = "BOARD.md";
+    if (first?.card) error.ticketId = first.card;
     error.diagnostics = analysis.diagnostics;
     error.canNormalize = analysis.canNormalize;
     if (first?.card) error.ticketId = first.card;
@@ -2065,7 +2290,7 @@
     document.columns.forEach((column) => {
       if (!configuredIds.has(column.id) && column.cards.length > 0) {
         throw new Error(
-          `${column.label} still contains ${column.cards.length} ticket(s). Move them before removing this column.`,
+          `${column.label} still contains ${column.cards.length} ticket${column.cards.length === 1 ? "" : "s"}. Move ${column.cards.length === 1 ? "it" : "them"} before removing this column.`,
         );
       }
     });
@@ -2347,9 +2572,10 @@
       try {
         event = JSON.parse(match[1]);
       } catch (error) {
-        throw new Error(`Invalid history JSON on line ${index + 1}: ${error.message}`);
+        throw troubleFile(new Error(`Invalid history JSON on line ${index + 1}: ${error.message}`), "KANBAN-HISTORY.md");
       }
-      validateHistoryEvent(event, index + 1);
+      try { validateHistoryEvent(event, index + 1); }
+      catch (error) { throw troubleFile(error, "KANBAN-HISTORY.md"); }
       Object.keys(event).forEach((field) => {
         if (!HISTORY_EVENT_FIELDS.has(field) && !reportedFields.has(field)) {
           warnings.push(createDiagnostic(
@@ -3396,7 +3622,35 @@
     if (!match) {
       throw new Error("KANBAN-CONFIG.md must contain one fenced JSON block.");
     }
-    return JSON.parse(match[1]);
+    try { return JSON.parse(match[1]); }
+    catch (error) {
+      const location = error.message.match(/\(line (\d+) column (\d+)\)/i);
+      if (location) {
+        const start = markdown.slice(0, match.index + match[0].indexOf(match[1])).split(/\r?\n/).length - 1;
+        error.line = start + Number(location[1]);
+        const jsonLines = match[1].split(/\r?\n/);
+        const line = Number(location[1]);
+        if (line > 1 && /expected .*[,]|expected .*after property value/i.test(error.message)
+            && jsonLines[line - 1]?.slice(0, Number(location[2]) - 1).trim() === "") {
+          error.line -= 1;
+          error.code = "missing-config-comma";
+        }
+      } else {
+        const unexpected = error.message.match(/Unexpected token '([^']+)',\s*([\s\S]*) is not valid JSON/i);
+        if (unexpected) {
+          const jsonLines = match[1].split(/\r?\n/);
+          const excerpt = unexpected[2].replace(/^["']|["']$/g, "").replace(/^\.\.\.|\.\.\.$/g, "");
+          const parts = excerpt.split(/\r?\n/).map((part) => part.replace(/^["']|["']$/g, "").trim())
+            .filter((part) => part.length > 2 && part.includes(unexpected[1]));
+          const index = jsonLines.findIndex((line) => parts.some((part) => line.includes(part)));
+          if (index >= 0) {
+            const start = markdown.slice(0, match.index + match[0].indexOf(match[1])).split(/\r?\n/).length - 1;
+            error.line = start + index + 1;
+          }
+        }
+      }
+      throw troubleFile(error, "KANBAN-CONFIG.md");
+    }
   }
 
   function replaceConfigJson(markdown, json) {
@@ -3407,6 +3661,8 @@
   }
 
   function analyzeConfigSource(markdown) {
+    const conflict = gitConflict(markdown, BOARD_FILES[1]);
+    if (conflict) throw conflict;
     const source = parseConfigJson(markdown);
     const declaredVersion = validateBundleVersion(source?.version, true);
     if (source && typeof source === "object"
@@ -3442,6 +3698,9 @@
         "KANBAN-CONFIG.md omits canonical people or column defaults; materialize them without changing their stable IDs.",
         declaredVersion,
       ));
+    }
+    if (!hasLegacyLabelField && Array.isArray(source?.columns) && !Array.isArray(source?.people)) {
+      throw new Error("Configuration requires a people array.");
     }
 
     const config = normalizeConfig(source);
@@ -3803,6 +4062,7 @@
     MIN_COLUMNS,
     analyzeBoardSource,
     appendHistory,
+    boardTrouble,
     buildAnalytics,
     buildAnalyticsOverview,
     createCard,
@@ -3818,6 +4078,7 @@
     completeBundle,
     fieldQuestion,
     boardQuestions,
+    configQuestionPath: questionPath,
     questionValue,
     applyBoardQuestions,
     reconcileBoardQuestions,

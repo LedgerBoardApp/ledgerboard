@@ -38,6 +38,13 @@ async function closeVersions(page) {
   await expect(page.locator('[data-testid="topbar-versions"]')).toBeHidden();
 }
 
+async function answerDiscard(page, keep) {
+  const dialog = page.locator('#appConfirmDialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: keep ? 'Keep editing' : 'Discard changes', exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
 for (const host of ['web app', 'VS Code']) {
   test(`${host}: explicitly saves, reconciles, compares and reopens Drive copies`, async ({ page }) => {
     const standalone = host === 'web app';
@@ -80,18 +87,18 @@ for (const host of ['web app', 'VS Code']) {
     await expect(diff).toBeFocused();
 
     // A draft without a folder is unsaved work, so replacing it asks first; a saved file does not.
-    if (standalone) page.once('dialog', (dialog) => dialog.accept());
     await panel.getByRole('button', { name: 'Open as local copy' }).click();
+    if (standalone) await answerDiscard(page, false);
     await expect(status).toContainText('as a local copy');
     await expect(title).toHaveText('second-draft-file-2');
     // A local copy of a version always counts as unsaved work.
     await panel.getByLabel('Drive version', { exact: true }).selectOption('file-1');
-    page.once('dialog', (dialog) => dialog.dismiss());
     await panel.getByRole('button', { name: 'Open as local copy' }).click();
+    await answerDiscard(page, true);
     await expect(status).toContainText('Did not open');
     await expect(title).toHaveText('second-draft-file-2');
-    page.once('dialog', (dialog) => dialog.accept());
     await panel.getByRole('button', { name: 'Open as local copy' }).click();
+    await answerDiscard(page, false);
     await expect(status).toContainText('as a local copy');
     await expect(title).toHaveText('first-draft-file-1');
 

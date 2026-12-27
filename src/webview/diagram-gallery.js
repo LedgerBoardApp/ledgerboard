@@ -1021,7 +1021,7 @@
       if (reset) {
         directory?.reset?.();
         documentRoute = null;
-        followedUrl = null;
+        followedUrl = root.location.href;
         navigation += 1;
         layout.closeOverlays();
         mounted.home?.reset?.();
@@ -1087,11 +1087,9 @@
       if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
       if (url.href === root.location.href) return;
       const index = (accepted?.index ?? 0) + Number(!replace);
-      if (replace) root.history.replaceState({ diagramIndex: index }, "", url);
-      else root.history.pushState({ diagramIndex: index }, "", url);
+      routes.writeHistory({ diagramIndex: index }, url, { replace });
       accepted = { index, url: url.href };
       followedUrl = url.href;
-      routes.syncCanonical();
     }
 
     function restoreLocation(index) {
@@ -1218,6 +1216,7 @@
       if (!base) return;
       routes.start();
       accepted = { index: root.history.state?.diagramIndex ?? 0, url: root.location.href };
+      followedUrl = root.location.href;
       const onPop = () => {
         if (followedUrl !== root.location.href) void followLocation();
       };

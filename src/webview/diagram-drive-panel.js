@@ -85,7 +85,7 @@
         }
       }
       render();
-      status.textContent = result.ok ? onSuccess(result) : result.message;
+      status.textContent = result.ok ? await onSuccess(result) : result.message;
       if (focused && panel.contains(focused) && (document.activeElement === document.body || document.activeElement === focused)
         && (focused.hidden || focused.disabled || document.activeElement === document.body)) {
         const fallback = revokePending ? disconnect : pending && connected ? reconcile : connected ? refresh : connect;
@@ -111,7 +111,7 @@
     });
     openPicked.addEventListener("click", () => {
       const { sequence } = editor.current();
-      void run("OpenPicked", {}, ({ file }) => editor.openVersion(file, sequence)
+      void run("OpenPicked", {}, async ({ file }) => await editor.openVersion(file, sequence)
         ? `Opened ${file.name} as a local copy.`
         : "Did not open the version. Your current diagram is unchanged.");
     });
@@ -140,7 +140,7 @@
     });
     open.addEventListener("click", () => {
       const { sequence } = editor.current();
-      void run("Open", { id: primary.value }, ({ file }) => editor.openVersion(file, sequence)
+      void run("Open", { id: primary.value }, async ({ file }) => await editor.openVersion(file, sequence)
         ? `Opened ${file.name} as a local copy.`
         : "Did not open the version. Your current diagram is unchanged.");
     });

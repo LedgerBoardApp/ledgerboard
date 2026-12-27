@@ -28,11 +28,12 @@
   const folderQuestionIds = new WeakMap();
   let folderQuestionSequence = 0;
   const CONNECTION_MESSAGES = new Set([
-    "selectBoard", "openSavedBoard", "newBoard", "saveDraftToFolder", "importBoardFiles",
+    "selectBoard", "openSavedBoard", "newBoard", "resume", "saveDraftToFolder", "importBoardFiles",
     "disconnectBoard", "connectGoogleDrive", "boardCloudOpen",
   ]);
   let directoryHandle = null;
   let normalizationDirectory = null;
+  let lastBoardDirectory = null;
   let importedBundle = null;
   let draftBundle = null;
   let providerAdapter = null;
@@ -345,6 +346,15 @@
     if (key === DIRECTORY_KEY) { rememberedHandle = handle; rememberedKind = kind; }
   }
 
+  async function assertFolderExists(directory) {
+    if (!directory) return;
+    try { await directory.entries().next(); }
+    catch (error) {
+      if (error?.name !== "NotFoundError") throw error;
+      throw Object.assign(new Error(`The folder ${directory.name} cannot be found.`), { code: "folder-not-found", folderName: directory.name });
+    }
+  }
+
   function folderQuestionsKey(directory) {
     return directory?.name ? `${FOLDER_QUESTIONS_PREFIX}${directory.name}` : null;
   }
@@ -460,6 +470,11 @@
         const saved = tab?.computer ? await readRememberedDirectory(tab.computer) : tab ? null : await readRememberedDirectory();
         rememberedHandle = saved?.handle ?? null;
         rememberedKind = saved?.kind || "board";
+        // Older diagram-only folders were remembered under both keys without a kind.
+        if (rememberedHandle && !saved?.kind && canRememberDirectories()) {
+          const diagrams = await readRememberedDirectory(DIAGRAM_DIRECTORY_KEY);
+          if (await sameDirectory(rememberedHandle, diagrams?.handle)) rememberedKind = "diagram";
+        }
         if (projectRecord) {
           window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(projectRecord), projectRecord.kind, false);
         } else if (rememberedHandle) {
@@ -565,6 +580,7 @@
       }
     }));
     if (handles.some((handle) => !handle)) {
+      await assertFolderExists(directory);
       const error = new storage.MissingBundleFileError(
         names.find((name, index) => !handles[index]),
       );
@@ -735,7 +751,15 @@
   }
 
   async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle, deferOnSample = false, rememberRecent = true } = {}) {
-    const loaded = await readBundle(directory);
+    let loaded;
+    try { loaded = await readBundle(directory); }
+    catch (error) {
+      if (directory) {
+        if (!error.folderName) error.folderName = directory.name;
+        if (error.name === "NotFoundError" && !error.fileName) error.code = "folder-not-found";
+      }
+      throw error;
+    }
     if (!loaded) return false;
     if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
     if (deferOnSample && sampleEntry()) return false;
@@ -751,6 +775,10 @@
       if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) {
         normalizationDirectory = directory;
       }
+      if (directory) error.folderName = directory.name;
+      error.boardSource = loaded.bundle.boardSource;
+      error.configSource = loaded.bundle.configSource;
+      error.historySource = loaded.bundle.historySource;
       throw error;
     }
     if (replacing && providerAdapter) {
@@ -847,6 +875,7 @@
     if (attempt !== connectionAttempt) return;
     const board = await projectFolderFile(selected, FILES.board);
     if (board) {
+      lastBoardDirectory = selected;
       const changed = !await sameDirectory(selected, directoryHandle || diagramDirectory) || Boolean(projectRecord);
       const previous = projectRecord;
       if (changed) {
@@ -855,6 +884,10 @@
           window.LedgerBoardModel.validateBundleSources(loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource);
         } catch (error) {
           if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) normalizationDirectory = selected;
+          error.folderName = selected.name;
+          error.boardSource = loaded.bundle.boardSource;
+          error.configSource = loaded.bundle.configSource;
+          error.historySource = loaded.bundle.historySource;
           throw error;
         }
         await clearActiveProject({ keepRecent: true, clear: true, notify: false });
@@ -879,6 +912,11 @@
         }
         throw error;
       }
+    }
+    if (await projectFolderFile(selected, FILES.config) || await projectFolderFile(selected, FILES.history)) {
+      lastBoardDirectory = selected;
+      await readBundle(selected);
+      return;
     }
     const diagrams = await projectComputerDiagrams(selected);
     if (diagrams.entries.some(([path]) => /\.(?:ledgerdraw|ledger\.json)$/i.test(path))) {
@@ -916,7 +954,7 @@
     await reportDirectoryState();
     dispatch({ type: "projectState", project: null, state: "saved", place: "computer", folderName: directory.name });
     if (!resume) dispatch({ type: "diagramTreeChanged" });
-    if (show) dispatch({ type: "showDiagrams" });
+    if (show && window.LedgerBoardEntry?.route()?.view !== "diagrams") dispatch({ type: "showDiagrams" });
   }
 
   async function startComputerFolder() {
@@ -1016,8 +1054,9 @@
       permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
     }
     if (permission !== "granted") {
-      throw Object.assign(new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again."), { code: "permission" });
+      throw Object.assign(new Error("Folder access was not granted. Open the previous board or choose another folder to try again."), { code: "permission" });
     }
+    await assertFolderExists(rememberedHandle);
     if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) {
       await openComputerDiagrams(rememberedHandle, attempt);
       return;
@@ -1040,6 +1079,7 @@
     if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || sampleEntry()) return;
     dispatch({ type: "entryReady", opening: true });
     try {
+      await assertFolderExists(rememberedHandle);
       if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) {
         await openComputerDiagrams(rememberedHandle, attempt, { show: window.LedgerBoardEntry?.route()?.view !== "home", resume: true });
       }
@@ -1472,6 +1512,7 @@
     return null;
   }
 
+  /*! @ledgerboard-name:resumeProject */
   async function resumeProject() {
     const store = getProjectStore();
     if (!store) return false;
@@ -2617,7 +2658,7 @@
     const attempt = connectionAttempt;
     const candidates = Array.from(files || []);
     if (candidates.length === 0) {
-      throw new Error("No Markdown files were selected for import.");
+      throw Object.assign(new Error("No Markdown files were selected for import."), { code: "empty-import" });
     }
     const canonicalNames = new Set(Object.values(FILES));
     const selectedFiles = new Map();
@@ -2625,7 +2666,7 @@
       const fileName = file?.name?.split(/[\\/]/).at(-1);
       if (!canonicalNames.has(fileName)) continue;
       if (selectedFiles.has(fileName)) {
-        throw new Error(`${fileName} appears more than once in the selected import.`);
+        throw Object.assign(new Error(`${fileName} appears more than once in the selected import.`), { code: "duplicate-import-file", fileName });
       }
       selectedFiles.set(fileName, file);
     }
@@ -3222,7 +3263,7 @@
 
   async function diagramFolderAt(root, create) {
     if (!root || await directoryPermission(root) !== "granted") {
-      throw new DiagramFileError("Choose or reauthorize a local folder to browse its diagrams.", "permission");
+      throw new DiagramFileError("Choose a local folder to browse its diagrams.", "permission");
     }
     await adoptDiagramTreeRoot(root);
     try {
@@ -4152,6 +4193,19 @@
         }
         return;
       }
+      case "resume":
+        setSampleMode(false);
+        if (!projectResumeWork) projectResumeWork = (async () => {
+          try {
+            projectResumeSelection = resumeProject();
+            if (!await projectResumeSelection) await resumeRememberedBoard();
+          } finally {
+            projectResumeSelection = null;
+            projectResumeWork = null;
+          }
+        })();
+        await projectResumeWork;
+        return;
       case "sampleMode":
         setSampleMode(message.active);
         return;
@@ -4194,7 +4248,8 @@
           return;
         }
         if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
-        await load();
+        if (lastBoardDirectory && !directoryHandle) await load(lastBoardDirectory, null, true);
+        else await load();
         return;
       case "normalize":
         await normalize();
@@ -4391,7 +4446,7 @@
             && activeSaveOperation?.requestId !== message.requestId) {
           return;
         }
-        const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+        const openingDirectory = ["selectBoard", "openSavedBoard", "ready", "resume"].includes(message.type);
         if (message.type === "saveDraftToFolder") {
           dispatch({ type: "draftFolderError", message: draftPickerError(error) });
           return;
@@ -4416,7 +4471,7 @@
         if (["selectBoard", "openSavedBoard"].includes(message.type)
             && (["NotAllowedError", "SecurityError"].includes(error?.name) || error?.code === "permission")
             && !directoryHandle && projectRecord?.kind !== "board") {
-          await reportDirectoryState({ message: "Folder access was not granted. Reauthorize previous board or choose another folder to try again.", failed: true });
+          await reportDirectoryState({ message: "Folder access was not granted. Open the previous board or choose another folder to try again.", failed: true });
           return;
         }
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -4429,7 +4484,7 @@
           return;
         }
         if (openingDirectory && error instanceof DOMException && error.name === "NotAllowedError") {
-          error = new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
+          error = Object.assign(new Error("Folder access was not granted. Open the previous board or choose another folder to try again."), { code: "permission" });
         }
         if (saveFailure) finishSaveOperation(message.requestId);
         if (saveFailure && error?.recovery) {
@@ -4451,6 +4506,17 @@
           : {
             message: errorMessage(error),
             ...structuredFailure,
+            code: error?.code || (error?.name === "NotFoundError" ? "folder-not-found" : null),
+            operation: message.type === "newBoard" ? "new-board" : null,
+            fileName: error?.fileName || null,
+            folderName: error?.folderName || null,
+            line: errorLine(error),
+            ticketId: error?.ticketId || null,
+            reference: error?.reference || null,
+            field: error?.field || null,
+            boardSource: error?.boardSource || null,
+            configSource: error?.configSource || null,
+            historySource: error?.historySource || null,
             canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
           };
         dispatch({

@@ -108,6 +108,13 @@ async function folder(page) {
       }
       return getFileHandle.call(this, name, options);
     };
+    const entries = window.FileSystemDirectoryHandle.prototype.entries;
+    window.FileSystemDirectoryHandle.prototype.entries = function () {
+      if (this.name === 'Folder name' && window.sessionStorage.getItem('ledgerboard-test-folder-away')) {
+        return { next: () => Promise.reject(new window.DOMException('Folder unavailable', 'NotFoundError')) };
+      }
+      return entries.call(this);
+    };
     window.showDirectoryPicker = async () => {
       window.sessionStorage.setItem('ledgerboard-test-folder-choosers', String(Number(window.sessionStorage.getItem('ledgerboard-test-folder-choosers') || 0) + 1));
       const root = await navigator.storage.getDirectory();
@@ -1153,34 +1160,9 @@ test('an early folder action leaves a fresh press when the browser refuses a del
     await expect(page.locator('#projectPlaceComputer')).toHaveAttribute('aria-busy', 'true');
     fixture.release();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(1);
-    await expect(page.locator('#startGuideDialog')).toBeVisible();
-    await expect(page.locator('#startChooseFolderButton')).toBeEnabled();
-    await page.locator('#startChooseFolderButton').click();
-    await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(2);
-  } finally { await fixture.close(); }
-});
-
-test('an early file action leaves a fresh press when the browser refuses a delayed chooser', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix covers chooser recovery.');
-  await page.addInitScript(() => {
-    window.__chooserCalls = 0;
-    window.showOpenFilePicker = async () => {
-      window.__chooserCalls += 1;
-      if (window.__chooserCalls === 1) throw new window.DOMException('A fresh press is required.', 'SecurityError');
-      return [];
-    };
-  });
-  const fixture = await split();
-  try {
-    await held(page, fixture);
-    await page.locator('#landingOpenMenuButton').click();
-    await page.locator('#startOpenFileButton').evaluate((button) => button.click());
-    await expect(page.locator('#startOpenFileButton')).toHaveAttribute('aria-busy', 'true');
-    fixture.release();
-    await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(1);
-    await expect(page.locator('#startGuideDialog')).toBeVisible();
-    await expect(page.locator('#startChooseFileButton')).toBeEnabled();
-    await page.locator('#startChooseFileButton').click();
+    await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+    await expect(page.locator('#projectPlaceComputer')).toBeFocused();
+    await page.locator('#projectPlaceComputer').click();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(2);
   } finally { await fixture.close(); }
 });
@@ -1236,6 +1218,8 @@ test('a real project name is cached from the first paint, follows rename and cle
     await page.locator('#projectRenameName').fill('Garden plan');
     await page.locator('#projectRenameForm').getByRole('button', { name: 'Rename' }).click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe('Garden plan');
+    await expect(page.locator('#projectRenameDialog')).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.history.state?.ledgerboardOverlay)).toBeUndefined();
     fixture.hold();
     await held(page, fixture, '?return=1');
     await expect(page.locator('#startContinue')).toHaveText('Continue Garden plan');
@@ -1446,9 +1430,11 @@ for (const [target, route] of ['BOARD.md', 'Folder name'].flatMap((target) =>
         await expect(page.locator('#toastRegion')).toHaveText('');
         await page.locator('#startContinue').click();
       }
-      await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-      await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Missing');
-      await expect(page.locator('#openSavedBoardButton')).toHaveText('Open previous board');
+      await expect(page.locator('#welcomePanel')).toBeVisible();
+      await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+      await expect(page.locator('#welcomeTitle')).toHaveText(target === 'BOARD.md' ? 'BOARD.md is missing from Folder name' : 'Folder name cannot be found');
+      await expect(page.locator(target === 'BOARD.md' ? '#welcomeRetryButton' : '#welcomeConnectButton'))
+        .toHaveText(target === 'BOARD.md' ? 'Try again' : 'Choose the folder');
       await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe('Garden plan');
       await page.evaluate(async ({ target, source }) => {
         if (target === 'Folder name') window.sessionStorage.removeItem('ledgerboard-test-folder-away');

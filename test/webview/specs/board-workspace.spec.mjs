@@ -110,7 +110,7 @@ test('launches the sample from a new board and keeps storage actions in context'
   await expect(page.locator('.kanban-column[data-column="next"] .empty-column')).toHaveText('Ready to start');
   await expect(page.locator('.kanban-column[data-column="doing"] .empty-column')).toHaveText('Work in progress');
   await expect(page.locator('.kanban-column[data-column="blocked"] .empty-column')).toHaveText('Waiting for review');
-  await expect(page.locator('.kanban-column[data-column="done"] .empty-column')).toHaveText('Completed work');
+  await expect(page.locator('.kanban-column[data-column="done"] .empty-column')).toHaveText('Finished work');
   await boardAction(page, '#projectGuideButton');
   await expect(page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Try the sample board' })).toBeHidden();
   await page.keyboard.press('Escape');
@@ -204,7 +204,26 @@ test('renders dynamic columns and honors the configured accent in the active lan
   await expect(page.locator('#mobileColumnTabs .mobile-column-tab')).toHaveCount(6);
   await expect(page.locator('#kanbanBoard')).toHaveCSS('--column-count', '6');
   await expect(page.locator('.kanban-column').last().locator('.column-status use')).toHaveAttribute('href', '#board-custom');
-  await expect(page.locator('.kanban-column[data-column="doing"] .column-status')).toHaveCSS('color', 'rgb(18, 52, 86)');
+  const icon = page.locator('.kanban-column[data-column="doing"] .column-status');
+  await expect(icon).toHaveCSS('color', 'rgb(18, 52, 86)');
+  await page.locator('html').evaluate((node) => { node.dataset.theme = 'dark'; });
+  await expect(icon).not.toHaveCSS('color', 'rgb(18, 52, 86)');
+  expect(await icon.evaluate((element) => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgb = (color) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const luminance = (color) => rgb(color).map((channel) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const foreground = luminance(getComputedStyle(element).color);
+    const background = luminance(getComputedStyle(element.closest('.kanban-column')).backgroundColor);
+    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+  })).toBeGreaterThanOrEqual(3);
 });
 
 test('uses the approved standalone light and dark board surfaces', async ({ page }) => {
@@ -218,11 +237,16 @@ test('uses the approved standalone light and dark board surfaces', async ({ page
   await expect(workspace).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 });
 
-for (const width of [600, 768, 960, 1100]) {
+for (const width of [600, 760, 761, 768, 960, 1100]) {
   test(`preserves explicit draft lane choices after scroll settles at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 768 ? 1024 : 900 });
     await openDraft(page);
     const canvas = page.locator('#boardCanvas');
+    if (width > 760) {
+      await expect(page.locator('#mobileColumnTabs')).toBeHidden();
+      await expect(canvas).toBeVisible();
+      return;
+    }
     for (const column of ['done', 'blocked', 'doing', 'next', 'inbox']) {
       const tab = page.locator(`#mobileColumnTabs [data-column="${column}"]`);
       await tab.click();
@@ -264,7 +288,7 @@ test('keeps touch swipes in charge of the active lane after an explicit jump', a
 });
 
 test('keeps a clamped draft lane through a board render and viewport resize', async ({ page }) => {
-  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.setViewportSize({ width: 600, height: 900 });
   await openDraft(page);
   const done = page.locator('#mobileColumnTabs [data-column="done"]');
   await done.click();
@@ -273,9 +297,24 @@ test('keeps a clamped draft lane through a board render and viewport resize', as
   await quickAdd(page, 'A ticket while Done is selected', { column: 'done' });
   await settleBoardScroll(page);
   await expect(done).toHaveAttribute('aria-pressed', 'true');
-  await page.setViewportSize({ width: 600, height: 900 });
+  await page.setViewportSize({ width: 768, height: 1024 });
   await settleBoardScroll(page);
-  await expect(done).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#mobileColumnTabs')).toBeHidden();
+  await expect(page.locator('.kanban-column[data-column="done"]')).toHaveClass(/is-mobile-active/);
+});
+
+test('keyboard moves still bring a column into view above the phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await openDraft(page);
+  await quickAdd(page, 'A moving ticket');
+  const card = page.locator('[data-card-id="AO-001"]');
+  await card.focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(page.locator('.kanban-column[data-column="blocked"] [data-card-id="AO-001"]')).toBeFocused();
+  await expect.poll(() => page.locator('#boardCanvas').evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  await expect(page.locator('#mobileColumnTabs')).toBeHidden();
 });
 
 test('places lane counts next to their names and leaves long names and hover rename usable', async ({ page }) => {

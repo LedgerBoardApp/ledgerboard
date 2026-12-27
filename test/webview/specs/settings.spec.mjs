@@ -6,12 +6,13 @@ const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.con
 const boardSource = (page) => page.evaluate(() => window.ledgerboardHarness.boardSource());
 
 test.describe('settings view', () => {
-  test('shows the saved workspace, labels, and people', async ({ page }) => {
+  test('shows the board name, labels, and people without a workspace-name field', async ({ page }) => {
     await openBoard(page);
     await openSettings(page);
 
     await expect(page.locator('#settingsView')).toBeVisible();
-    await expect(page.locator('#configWorkspaceName')).toHaveValue('Harness workspace');
+    await expect(page.locator('#configWorkspaceName')).toHaveCount(0);
+    await expect(page.locator('#workspaceName')).toHaveCount(0);
     await expect(page.locator('#configBoardTitle')).toHaveValue('Harness board');
     await expect(page.locator('#configTimezone')).toHaveValue('Etc/UTC');
     await openSettings(page, 'people');
@@ -19,18 +20,18 @@ test.describe('settings view', () => {
     await expect(page.locator('#peopleList > *')).toHaveCount(4);
   });
 
-  test('persists a workspace rename to KANBAN-CONFIG.md', async ({ page }) => {
+  test('persists a board rename without changing the workspace name in KANBAN-CONFIG.md', async ({ page }) => {
     await openBoard(page);
     await openSettings(page);
 
-    await page.locator('#configWorkspaceName').fill('Renamed workspace');
-    await page.locator('#configWorkspaceName').blur();
+    await page.locator('#configBoardTitle').fill('Renamed board');
+    await page.locator('#configBoardTitle').blur();
 
     await expect(page.locator('#unsavedIndicator')).toBeVisible();
     await saveNow(page);
 
-    expect(await configSource(page)).toContain('"name": "Renamed workspace"');
-    await expect(page.locator('#workspaceName')).toHaveText('Renamed workspace');
+    expect(await configSource(page)).toContain('"boardTitle": "Renamed board"');
+    expect(await configSource(page)).toContain('"name": "Harness workspace"');
   });
 
   test('adds a label and offers it to new cards', async ({ page }) => {
@@ -140,7 +141,7 @@ test.describe('settings view', () => {
     await page.getByRole('button', { name: 'Remove Internal' }).click();
     await expect(page.locator('#labelRemovalDialog')).toBeVisible();
     await expect(page.locator('#labelRemovalMessage')).toHaveText(
-      'Remove Internal from the label palette? This does not change any tickets.',
+      'The Internal label will be removed. No tickets will be changed.',
     );
     await page.locator('#confirmLabelRemovalButton').click();
 
@@ -180,12 +181,47 @@ test.describe('settings view', () => {
 
     await expect(page.locator('#labelRemovalDialog')).toBeHidden();
     await expect(page.locator('.toast[data-tone="error"]')).toHaveText(
-      'Northstar launch is assigned to 3 ticket(s). Reassign them before removing it.',
+      'Northstar launch has 3 tickets. Give them another label first.',
     );
+    await page.getByRole('button', { name: 'Remove Northstar launch' }).click();
+    await expect(page.locator('.toast[data-tone="error"]')).toHaveCount(1);
     await expect(page.locator('#entityList > *')).toHaveCount(3);
     await expect(page.locator('.kanban-card')).toHaveCount(6);
     await expect(page.locator('#unsavedIndicator')).toBeHidden();
     expect(await configSource(page)).toContain('"id": "northstar"');
+  });
+
+  test('shows singular person and label errors and distinguishes IDs from names', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    const person = page.locator('#peopleList .person-row').first();
+    const label = page.locator('#entityList .entity-row').first();
+    for (const row of [person, label]) {
+      const paint = await row.evaluate((element) => {
+        const fields = element.querySelectorAll('.directory-fields input');
+        const name = getComputedStyle(fields[0]);
+        const id = getComputedStyle(fields[1]);
+        return { name: name.color, id: id.color, family: id.fontFamily };
+      });
+      expect(paint.id).not.toBe(paint.name);
+      expect(paint.family).toMatch(/mono/i);
+    }
+    await person.getByRole('button').click();
+    await expect(page.locator('.toast[data-tone="error"]')).toContainText('Alex Smith has 1 ticket. Give it to someone else first.');
+    await person.getByRole('button').click();
+    await expect(page.locator('.toast[data-tone="error"]')).toHaveCount(1);
+    await page.evaluate(() => {
+      const model = window.LedgerBoardModel;
+      const harness = window.ledgerboardHarness;
+      const board = model.parseBoard(harness.boardSource());
+      model.findCard(board, 'AO-001').card.area = 'internal';
+      harness.externalWrite({ boardSource: model.serializeBoard(board) });
+    });
+    await page.getByRole('button', { name: 'Remove Internal' }).click();
+    await expect(page.locator('#labelRemovalDialog')).toBeHidden();
+    await expect(page.locator('.toast[data-tone="error"]').last()).toHaveText('Internal has 1 ticket. Give it another label first.');
+    await page.getByRole('button', { name: 'Remove Internal' }).click();
+    await expect(page.locator('.toast[data-tone="error"]').filter({ hasText: 'Internal has 1 ticket' })).toHaveCount(1);
   });
 
   test('adds a person and offers them as an assignee', async ({ page }) => {
@@ -200,6 +236,84 @@ test.describe('settings view', () => {
     await page.locator('.view-tab[data-view="board"]').click();
     await openCardDialog(page, 'AO-001');
     await expect(page.locator('#cardAssignee option')).toHaveCount(6);
+  });
+
+  test('removes the person by ID when an external edit reorders people during confirmation', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    await page.locator('#addPersonButton').click();
+    const person = page.locator('#peopleList .person-row').last();
+    await person.getByLabel('Person name').fill('Unassigned person');
+    await person.getByLabel('Person name').blur();
+    await saveNow(page);
+    await person.getByRole('button', { name: 'Remove Unassigned person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const config = model.parseConfig(harness.configSource());
+      config.people.unshift(config.people.pop());
+      harness.externalWrite({ configSource: model.serializeConfig(harness.configSource(), config) });
+    });
+    await expect(page.locator('#peopleList .person-row').first().getByLabel('Person name')).toHaveValue('Unassigned person');
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Remove person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#peopleList .person-row')).toHaveCount(4);
+    await expect(page.locator('#peopleList input[aria-label="Person name"]').first()).toHaveValue('Alex Smith');
+    await expect(page.locator('#peopleList input[aria-label="Person name"]').last()).toHaveValue('Priya Shah');
+    await expect(page.getByRole('button', { name: 'Remove Unassigned person' })).toHaveCount(0);
+    await saveNow(page);
+    expect(await configSource(page)).not.toContain('"id": "person-5"');
+  });
+
+  test('checks ticket assignments again before removing a person after confirmation', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    await page.locator('#addPersonButton').click();
+    const person = page.locator('#peopleList .person-row').last();
+    await person.getByLabel('Person name').fill('New assignee');
+    await person.getByLabel('Person name').blur();
+    await saveNow(page);
+    await person.getByRole('button', { name: 'Remove New assignee' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      model.findCard(board, 'AO-002').card.detailValues.assignee = 'person-5';
+      harness.externalWrite({ boardSource: model.serializeBoard(board) });
+    });
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('New assignee');
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Remove person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#peopleList .person-row')).toHaveCount(5);
+    await expect(page.locator('.toast[data-tone="error"]')).toHaveText('New assignee has 1 ticket. Give it to someone else first.');
+    expect(await configSource(page)).toContain('"id": "person-5"');
+  });
+
+  test('leaves the people list alone when the person disappears during confirmation', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page, 'people');
+    await page.locator('#addPersonButton').click();
+    const person = page.locator('#peopleList .person-row').last();
+    await person.getByLabel('Person name').fill('Removed elsewhere');
+    await person.getByLabel('Person name').blur();
+    await saveNow(page);
+    await person.getByRole('button', { name: 'Remove Removed elsewhere' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const config = model.parseConfig(harness.configSource());
+      config.people = config.people.filter((item) => item.id !== 'person-5');
+      harness.externalWrite({ configSource: model.serializeConfig(harness.configSource(), config) });
+    });
+    await expect(page.locator('#peopleList .person-row')).toHaveCount(4);
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Remove person' }).click();
+    await expect(page.locator('#appConfirmDialog')).toBeHidden();
+    await expect(page.locator('#peopleList input[aria-label="Person name"]').first()).toHaveValue('Alex Smith');
+    await expect(page.locator('.toast[data-tone="warning"]')).toContainText('This person is no longer in the people list.');
+    expect(await configSource(page)).not.toContain('"id": "person-5"');
   });
 
   for (const directory of [
@@ -255,7 +369,7 @@ test.describe('settings view', () => {
       await openBoard(page);
       await openSettings(page);
       await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
-      await page.locator('#configWorkspaceName').fill('Renamed workspace');
+      await page.locator('#configBoardTitle').fill('Renamed board');
       await page.clock.fastForward(1600);
       await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('confirmSave')?.type))
         .toBe('confirmSave');
@@ -269,7 +383,7 @@ test.describe('settings view', () => {
       await name.evaluate((input) => input.setSelectionRange(2, 5, 'backward'));
 
       await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
-      await expect.poll(() => configSource(page)).toContain('"name": "Renamed workspace"');
+      await expect.poll(() => configSource(page)).toContain('"boardTitle": "Renamed board"');
       await expect(name).toBeFocused();
       await expect(name).toHaveValue(`Updated ${directory.kind}`);
       expect(await name.evaluate((input) => [input.selectionStart, input.selectionEnd, input.selectionDirection]))
@@ -315,10 +429,97 @@ test.describe('settings view', () => {
 
     await page.locator('#configAccent').fill('#123456');
     await page.locator('#configAccent').dispatchEvent('input');
+    await expect(page.locator('#configAccentReset')).toBeVisible();
 
     const accent = await page.evaluate(() =>
-      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+      getComputedStyle(document.documentElement).getPropertyValue('--board-accent').trim());
     expect(accent).toBe('#123456');
+    await closeSettings(page);
+    await expect(page.locator('#addCardButton')).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+    await expect(page.locator('#boardTab')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#boardTab')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.locator('#diagramsTab').click();
+    const lilac = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--lilac)';
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    await expect(page.locator('#diagramsTab')).toHaveCSS('background-color', lilac);
+    await openSettings(page);
+    await page.locator('#configAccentReset').click();
+    await expect(page.locator('#configAccentReset')).toBeHidden();
+    await expect(page.locator('#configAccent')).toBeFocused();
+    await expect(page.locator('#configAccent')).toHaveValue('#f56843');
+    await expect.poll(() => configSource(page)).toContain('"accent": "#f56843"');
+  });
+
+  test('extreme board colours stand out from the page and keep button text readable', async ({ page }) => {
+    await openBoard(page);
+    await openSettings(page);
+    for (const [theme, accent] of [['light', '#f4f4f4'], ['dark', '#101418']]) {
+      await page.evaluate((value) => {
+        document.body.classList.remove('vscode-light', 'vscode-dark', 'vscode-high-contrast', 'vscode-high-contrast-light');
+        document.documentElement.dataset.theme = value;
+        document.body.classList.add(`vscode-${value}`);
+      }, theme);
+      await page.locator('#configAccent').fill(accent);
+      await page.locator('#configAccent').dispatchEvent('input');
+      await closeSettings(page);
+      const button = page.locator('#addCardButton');
+      const contrast = await button.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const page = getComputedStyle(document.body);
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        const luminance = (value) => {
+          context.fillStyle = value;
+          context.fillRect(0, 0, 1, 1);
+          const data = context.getImageData(0, 0, 1, 1).data;
+          const values = Array.from(data).slice(0, 3).map((channel) => {
+            channel /= 255;
+            return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+        };
+        const background = luminance(style.backgroundColor);
+        const surface = luminance(page.backgroundColor);
+        const text = luminance(style.color);
+        return {
+          page: (Math.max(background, surface) + 0.05) / (Math.min(background, surface) + 0.05),
+          text: (Math.max(background, text) + 0.05) / (Math.min(background, text) + 0.05),
+        };
+      });
+      expect(contrast.page).toBeGreaterThanOrEqual(3);
+      expect(contrast.text).toBeGreaterThanOrEqual(4.5);
+      await openSettings(page);
+    }
+  });
+
+  test('columns keep their remove and move controls at one size beside the field on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBoard(page);
+    await openSettings(page, 'people');
+    const person = await page.locator('#peopleList .remove-person-button').first().evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.width, rect.height, getComputedStyle(element).fontSize];
+    });
+    await openSettings(page, 'columns');
+    const row = page.locator('#columnList .column-row').nth(1);
+    const field = await row.locator('.column-name-input').boundingBox();
+    for (const button of await row.getByRole('button').all()) {
+      const values = await button.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return [rect.width, rect.height, getComputedStyle(element).fontSize];
+      });
+      expect(values).toEqual(person);
+    }
+    const remove = await row.locator('.remove-column-button').boundingBox();
+    expect(remove.x).toBeGreaterThan(field.x + field.width);
+    expect(remove.y).toBeGreaterThanOrEqual(field.y);
+    expect(remove.y + remove.height).toBeLessThanOrEqual(field.y + field.height);
   });
 
   test('configures, persists, and reorders board columns without losing tickets', async ({ page }) => {

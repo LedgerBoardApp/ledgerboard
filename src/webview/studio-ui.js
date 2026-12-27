@@ -135,7 +135,7 @@
       layer.child = child;
       row.setAttribute("aria-expanded", "true");
       layers.push(child);
-      document.body.append(child.node);
+      (layer.node.parentElement || document.body).append(child.node);
       const box = row.getBoundingClientRect();
       place(child.node, { point: { x: box.right - 4, y: box.top - 6 } });
       const first = enabledRows(child)[0];
@@ -197,7 +197,7 @@
 
     const top = build(items, options.label);
     layers.push(top);
-    document.body.append(top.node);
+    (options.anchor?.closest?.("#diagramsView") || document.body).append(top.node);
     place(top.node, { point: options.point, anchor: options.anchor, align: options.align });
     options.anchor?.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", onOutside, true);

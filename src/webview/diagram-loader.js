@@ -117,7 +117,7 @@
 
     function start() {
       if (base && !Number.isInteger(root.history.state?.diagramIndex)) {
-        root.history.replaceState({ diagramIndex: 0 }, "", root.location.href);
+        root.history.replaceState({ ...root.history.state, diagramIndex: 0 }, "", root.location.href);
       }
       if (aboutUrl && isAboutPath()) {
         const target = new URL(root.location.href);
@@ -133,15 +133,29 @@
       }
     }
 
-    function write(view) {
-      const url = locationFor(view);
-      if (!url || url.href === root.location.href) return;
-      const index = (root.history.state?.diagramIndex ?? 0) + 1;
-      root.history.pushState({ diagramIndex: index }, "", url);
-      syncCanonical();
+    function writeHistory(state, url, { replace = false } = {}) {
+      if (!url || url.href === root.location.href) return false;
+      const write = () => {
+        if (url.href === root.location.href) return;
+        const takeover = root.LedgerBoardOverlayHistory?.takeover();
+        const next = { ...(takeover || {}), ...state };
+        if (takeover) delete next.ledgerboardOverlay;
+        if (replace || takeover) root.history.replaceState(next, "", url);
+        else root.history.pushState(next, "", url);
+        syncCanonical();
+      };
+      if (root.LedgerBoardOverlayHistory?.route) root.LedgerBoardOverlayHistory.route(write);
+      else write();
+      return true;
     }
 
-    const api = Object.freeze({ base, diagramUrl, aboutUrl, entryHashes, isDiagramPath, isAboutPath, aboutAnchor, locationFor, initialView, sampleRoute, sampleDiagramId, start, write, syncCanonical });
+    function write(view) {
+      const url = locationFor(view);
+      const index = (root.history.state?.diagramIndex ?? 0) + 1;
+      writeHistory({ diagramIndex: index }, url);
+    }
+
+    const api = Object.freeze({ base, diagramUrl, aboutUrl, entryHashes, isDiagramPath, isAboutPath, aboutAnchor, locationFor, initialView, sampleRoute, sampleDiagramId, start, write, writeHistory, syncCanonical });
     navigations.set(standalone, api);
     return api;
   }

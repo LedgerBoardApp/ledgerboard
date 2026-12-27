@@ -43,7 +43,7 @@ test.describe('Studio Home gallery', () => {
     await expect(legacy).not.toHaveAttribute('data-thumb', /drawing|loading/);
     await expect(legacy).toContainText('Preview unavailable');
 
-    await home(page).getByRole('button', { name: 'Open Checkout flow', exact: true }).click();
+    await home(page).getByRole('button', { name: /^Checkout flow Not on a ticket$/ }).click();
     await expect(home(page)).toBeHidden();
     await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Checkout flow');
     expect(await openPath(page)).toBe('Checkout flow.ledgerdraw');
@@ -57,7 +57,7 @@ test.describe('Studio Home gallery', () => {
     const before = await preview.innerHTML();
 
     const original = await hostSource(page, 'Checkout flow.ledgerdraw');
-    await home(page).getByRole('button', { name: 'Open Checkout flow', exact: true }).click();
+    await home(page).getByRole('button', { name: /^Checkout flow Not on a ticket$/ }).click();
     await expect(home(page)).toBeHidden();
     await page.evaluate(() => window.LedgerBoardStudio.store.move(0, 240, ['a']));
     await expect.poll(() => hostSource(page, 'Checkout flow.ledgerdraw')).not.toBe(original);
@@ -69,7 +69,7 @@ test.describe('Studio Home gallery', () => {
 
   test('renames, duplicates, moves and deletes from a card', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
-    const services = home(page).getByRole('button', { name: 'Open Services', exact: true });
+    const services = home(page).getByRole('button', { name: /^Services Not on a ticket$/ });
     await services.focus();
     await services.press('F2');
     await expect(dialog(page)).toContainText('Rename diagram');
@@ -82,14 +82,14 @@ test.describe('Studio Home gallery', () => {
     await name.press('Enter');
     await expect.poll(() => hostPaths(page)).toContain('Architecture/Platform services.ledgerdraw');
     await expect(card(page, 'Architecture/Platform services.ledgerdraw')).toBeVisible();
-    await expect(home(page).getByRole('button', { name: 'Open Platform services', exact: true })).toBeFocused();
+    await expect(home(page).getByRole('button', { name: /^Platform services Not on a ticket$/ })).toBeFocused();
 
     await home(page).getByRole('button', { name: 'Actions for Checkout flow', exact: true }).click();
     await menuItem(page, 'Duplicate').click();
     await expect.poll(() => hostPaths(page)).toContain('Checkout flow copy.ledgerdraw');
     await expect(card(page, 'Checkout flow copy.ledgerdraw')).toHaveAttribute('data-thumb', 'drawing');
 
-    const copy = home(page).getByRole('button', { name: 'Open Checkout flow copy', exact: true });
+    const copy = home(page).getByRole('button', { name: /^Checkout flow copy Not on a ticket$/ });
     await copy.focus();
     await copy.press('Shift+F10');
     await menuItem(page, 'Move to').click();
@@ -97,7 +97,7 @@ test.describe('Studio Home gallery', () => {
     await expect.poll(() => hostPaths(page)).toContain('Onboarding/Checkout flow copy.ledgerdraw');
     await expect(card(page, 'Onboarding/Checkout flow copy.ledgerdraw')).toBeVisible();
 
-    const moved = home(page).getByRole('button', { name: 'Open Checkout flow copy', exact: true });
+    const moved = home(page).getByRole('button', { name: /^Checkout flow copy Not on a ticket$/ });
     await moved.focus();
     await moved.press('Delete');
     await expect(dialog(page)).toContainText('This moves “Checkout flow copy” to the trash.');
@@ -121,7 +121,7 @@ test.describe('Studio Home gallery', () => {
     await expect(menuItem(page, 'Move to trash…').locator('.studio-menu-shortcut')).toHaveText('Del');
     await page.keyboard.press('Escape');
 
-    const checkout = home(page).getByRole('button', { name: 'Open Checkout flow', exact: true });
+    const checkout = card(page, 'Checkout flow.ledgerdraw').getByTestId('home-card-open');
     await checkout.focus();
     await checkout.press('Control+Backspace');
     await expect(dialog(page)).toContainText('This moves “Checkout flow” to the trash.');
@@ -130,7 +130,8 @@ test.describe('Studio Home gallery', () => {
     await home(page).getByRole('button', { name: 'Actions for Old sketch', exact: true }).click();
     await expect(menuItem(page, 'Rename…')).toBeEnabled();
     await page.keyboard.press('Escape');
-    const legacy = home(page).getByRole('button', { name: 'Open Old sketch, older format', exact: true });
+    const legacy = card(page, 'Old sketch.ledger.json').getByTestId('home-card-open');
+    await expect(legacy).toHaveAccessibleName(/^Old sketch/);
     await legacy.focus();
     await legacy.press('F2');
     const name = dialog(page).getByRole('textbox', { name: 'Name' });
@@ -148,7 +149,7 @@ test.describe('Studio Home gallery', () => {
     await search.fill('serv');
     await expect.poll(() => cardNames(page)).toEqual(['Services']);
     await expect(home(page).locator('.studio-home__section-title')).toHaveText('Results for “serv”');
-    await expect(home(page).getByRole('button', { name: 'Open Services in Architecture', exact: true })).toBeVisible();
+    await expect(home(page).getByRole('button', { name: /^Services Architecture Not on a ticket$/ })).toBeVisible();
     await expect(page.locator('#studioAnnouncer')).toHaveText('1 diagram matches.');
 
     await search.fill('zzz');
@@ -160,7 +161,7 @@ test.describe('Studio Home gallery', () => {
 
     await search.fill('sign');
     await search.press('ArrowDown');
-    await expect(home(page).getByRole('button', { name: 'Open Signup in Onboarding', exact: true })).toBeFocused();
+    await expect(home(page).getByRole('button', { name: /^Signup Onboarding Not on a ticket$/ })).toBeFocused();
     await search.press('Escape');
     await expect(search).toHaveValue('');
     expect(errors).toEqual([]);
@@ -246,7 +247,7 @@ test.describe('Studio Home gallery', () => {
     await expect(tree(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tree(page)).toBeHidden();
-    await home(page).getByRole('button', { name: 'Open Checkout flow', exact: true }).click();
+    await home(page).getByRole('button', { name: /^Checkout flow Not on a ticket$/ }).click();
     await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Checkout flow');
     expect(errors).toEqual([]);
   });
@@ -323,7 +324,7 @@ test.describe('Studio Home grouped diagrams', () => {
     await expect(home(page).locator('[data-section="recent"]')).toHaveCount(0);
     await expect(home(page).locator('.studio-home__section-title')).toHaveText(['Top level', 'Plans', 'Plans/Later']);
     await expect(home(page).locator('[data-section="top"] .studio-home__card-name')).toHaveText(['Alpha', 'Beta', 'Zeta']);
-    await home(page).getByRole('button', { name: 'Open Gamma', exact: true }).click();
+    await home(page).getByRole('button', { name: /^Gamma Not on a ticket$/ }).click();
     await expect(home(page)).toBeHidden();
     expect(await openPath(page)).toBe('Plans/Gamma.ledgerdraw');
     expect(errors).toEqual([]);

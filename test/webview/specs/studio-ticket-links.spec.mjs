@@ -195,8 +195,11 @@ test('opens the direct Pages diagram address in an authorized folder and keeps i
   await menuItem(page, 'Import Mermaid…').click();
   await expect(page.locator('#diagramTransfer')).toBeVisible();
   await page.goBack();
-  await expect(page.getByText('The open diagram draft was kept.', { exact: false })).toBeVisible();
+  await expect(page.locator('#diagramTransfer')).toBeHidden();
   await expect(page).toHaveURL(/\/diagram\/#d=another$/);
   await expect(title).toHaveText('Second');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/diagram\/#d=checkout$/);
+  await expect(title).toHaveText('Different from id');
   expect(errors).toEqual([]);
 });

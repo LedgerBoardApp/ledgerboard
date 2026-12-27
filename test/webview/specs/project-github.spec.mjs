@@ -365,8 +365,8 @@ test('GitHub opens 60 diagrams at one commit and keeps links in the working copy
   expect(calls.some((call) => call[2] === 'a'.repeat(40) && call[4].length === 63)).toBe(true);
   await page.locator('#startNav').getByRole('link', { name: 'Diagrams' }).click();
   const diagrams = page.getByRole('region', { name: 'All diagrams' });
-  await expect(diagrams.getByRole('button', { name: /^Open Diagram / })).toHaveCount(60);
-  await expect(diagrams.getByRole('button', { name: 'Open Diagram 59', exact: true })).toBeVisible();
+  await expect(diagrams.getByRole('button', { name: /^Diagram \d+(?: |$)/ })).toHaveCount(60);
+  await expect(diagrams.getByRole('button', { name: /^Diagram 59(?: |$)/ })).toBeVisible();
   expect(await page.evaluate(() => window.__projectGithub.files.get('work/diagrams/Diagram 0.ledgerdraw'))).toContain('AO-001');
 });
 

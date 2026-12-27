@@ -17,7 +17,7 @@ remember only the directory handle; a later visit offers an explicit reconnect o
 never copies board content into browser storage.
 
 **New board** starts an editable tab-local draft immediately without opening a folder picker.
-It uses the default five workflow columns, no people or tickets, and the same three-file Markdown
+It uses the default five columns, no people or tickets, and the same three-file Markdown
 contract. **Save to folder** explains folder-wide access, opens the picker only after a separate
 gesture, and creates the canonical files in a dedicated folder only when none already exist.
 It validates and reads back the complete bundle before switching to direct folder editing.
@@ -29,7 +29,7 @@ replace any original files deliberately. That fallback is not live filesystem sy
 The board opens quick add in the first column when empty. **New ticket**, a column's plus button,
 or <kbd>N</kbd> opens the same composer; <kbd>Enter</kbd> adds a ticket and keeps it open,
 <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line, and <kbd>Escape</kbd> closes it. New tickets
-use the first configured label, P2, and no assignee. Open a ticket to edit it in the panel beside
+use the first configured label, P2, and no one yet. Open a ticket to edit it in the panel beside
 the board; selects apply immediately, and text applies when leaving the field or after a short pause.
 Focus a ticket and use <kbd>Alt</kbd>+<kbd>Left</kbd> or <kbd>Alt</kbd>+<kbd>Right</kbd> to
 move it between columns. These actions use the same card IDs, order, and history events as dragging
@@ -214,19 +214,19 @@ Correct adjacent cards:
 
 ```markdown
 - [ ] AO-001 — First ticket · P1 · area:client-a
-  - **Description:** First description.
+    - **Description:** First description.
 
 - [ ] AO-002 — Second ticket · P2 · area:client-a
-  - **Description:** Second description.
+    - **Description:** Second description.
 ```
 
 Incorrect: no blank physical line between cards:
 
 ```markdown
 - [ ] AO-001 — First ticket · P1 · area:client-a
-  - **Description:** First description.
+    - **Description:** First description.
 - [ ] AO-002 — Second ticket · P2 · area:client-a
-  - **Description:** Second description.
+    - **Description:** Second description.
 ```
 
 LedgerBoard reports both card IDs and the second card's line. Run **LedgerBoard: Normalize BOARD.md

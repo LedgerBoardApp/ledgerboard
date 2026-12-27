@@ -61,12 +61,6 @@
     </div>
     <div class="landing-entry" aria-label="Start or open your work">
       <span>Or start a <button id="startNewBoardButton" type="button" aria-label="New board">new board</button>, a <button id="startNewDiagramButton" type="button" aria-label="New diagram">new diagram</button>, or <button id="landingOpenMenuButton" type="button" aria-haspopup="dialog" aria-controls="projectPlaceDialog">open your own</button>.</span>
-      <div class="landing-open-menu" id="landingOpenMenu" role="menu" aria-label="Open your own" hidden>
-        <button id="startOpenFolderButton" type="button" role="menuitem" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Folder on this computer</button>
-        <button id="startOpenFileButton" type="button" role="menuitem"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>File</button>
-        <button data-landing-provider="onedrive" type="button" role="menuitem" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#landing-onedrive"/></svg>OneDrive</button>
-        <button data-landing-provider="github" type="button" role="menuitem" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#landing-github"/></svg>GitHub</button>
-      </div>
     </div>
     <!-- LEDGERBOARD_MONO -->
     <script nonce="bGVkZ2VyYm9hcmQ">window.LedgerBoardEntry?.fonts();</script>
@@ -111,7 +105,7 @@
   <section class="landing-band peach" id="landingFiles" tabindex="-1" aria-labelledby="landingFilesTitle">
     <div class="wrap">
       <div class="landing-section-head"><h2 id="landingFilesTitle">And it is all plain text.</h2><p>Your tickets are one text file. Each diagram is another. Keep them in Git, back them up, or read them without LedgerBoard. Move a ticket and watch the file change.</p></div>
-      <div class="landing-twin"><div class="landing-columns" id="landingFilesBoard" aria-label="Try moving a ticket to see its Markdown"><!-- LEDGERBOARD_LANDING_FILES_BOARD --></div><div class="landing-file"><div class="landing-file-tabs" role="group" aria-label="File format"><button type="button" data-landing-file="board" aria-pressed="true"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>BOARD.md</button><button type="button" data-landing-file="draw" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>diagrams/launch-flow.ledgerdraw</button></div><pre id="landingFileText" tabindex="0" aria-label="Current file contents"><!-- LEDGERBOARD_LANDING_FILE --></pre></div></div>
+      <div class="landing-twin"><div class="landing-columns" id="landingFilesBoard" aria-label="Try moving a ticket to see its text file change"><!-- LEDGERBOARD_LANDING_FILES_BOARD --></div><div class="landing-file"><div class="landing-file-tabs" role="group" aria-label="File format"><button type="button" data-landing-file="board" aria-pressed="true"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>BOARD.md</button><button type="button" data-landing-file="draw" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>diagrams/launch-flow.ledgerdraw</button></div><pre id="landingFileText" tabindex="0" aria-label="Current file contents"><!-- LEDGERBOARD_LANDING_FILE --></pre></div></div>
     </div>
   </section>
 
@@ -149,8 +143,6 @@
       <div class="start-guide-links"><a href="https://github.com/LedgerBoardApp/ledgerboard/tree/main/docs" target="_blank" rel="noopener noreferrer">Guides on GitHub</a><button id="startBuildButton" type="button">About</button></div>
     </footer>
   </section>
-  <section id="startFolderPane" hidden><h2 id="startFolderTitle">Open a board folder</h2><p>Choose a dedicated folder containing <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code>, and <code>KANBAN-HISTORY.md</code> at its root.</p><p>Your browser may ask to view and edit the folder and its subfolders, not just those three files. LedgerBoard uses this access to save locally; it does not upload board content.</p><p id="startFolderUnavailable" hidden>This browser cannot open local folders directly. Use a current Chrome or Edge, or import the three Markdown files to edit and export a complete bundle.</p><div id="startFolderGuideSlot"></div><button class="start-btn primary" id="startChooseFolderButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Choose board folder</button><button class="start-btn" id="startSavedBoardButton" type="button" hidden>Open previous board</button><button class="start-btn" id="startImportFilesButton" type="button" hidden>Import board files</button><button class="start-btn" id="startImportFolderButton" type="button" hidden>Import board folder</button></section>
-  <section id="startFilePane" hidden><h2 id="startFileTitle">Open a diagram file</h2><p>The browser needs a fresh press to open a file. Choose a diagram to continue.</p><button class="start-btn primary" id="startChooseFileButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>Choose diagram file</button></section>
 </dialog>
 
 <dialog class="confirmation-dialog project-place-dialog" id="projectPlaceDialog" aria-labelledby="projectPlaceTitle" aria-describedby="projectPlaceCopy">

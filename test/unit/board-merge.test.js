@@ -220,6 +220,19 @@ test('an older received configuration without people does not erase the current 
   assert.equal(model.findCard(model.parseBoard(projected.boardSource), 'AO-001').card.title, 'Received');
 });
 
+test('settings questions refuse prototype paths without changing Object.prototype', () => {
+  const base = bundle();
+  for (const field of ['__proto__.polluted', 'constructor.prototype.polluted', 'prototype.polluted']) {
+    const question = { id: `config:${field}`, scope: 'config', kind: 'field', field, local: null, external: true };
+    try {
+      assert.throws(() => model.applyBoardQuestions(base, { [question.id]: question }, 'external'), /settings field cannot be changed/i);
+      assert.equal({}.polluted, undefined);
+    } finally {
+      delete Object.prototype.polluted;
+    }
+  }
+});
+
 test('fixed-seed concurrent configuration and ticket edits always produce readable working and sent boards', () => {
   const base = bundle();
   const setup = configChange(base.configSource, (config) => {

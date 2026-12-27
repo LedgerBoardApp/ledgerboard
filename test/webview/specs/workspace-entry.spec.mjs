@@ -113,7 +113,6 @@ test('the standalone entry shows the working actions and guide', async ({ page }
   await expect(guide).toBeVisible();
   await expect(guide).toContainText('Put the diagram on the ticket');
   await expect(guide.locator('#startGuidePane')).not.toContainText('folder and its subfolders');
-  await expect(page.locator('#startFolderPane')).toBeHidden();
   await expect(guide.getByRole('button', { name: 'Try the sample board' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#landingGuideButton')).toBeFocused();
@@ -205,6 +204,8 @@ test('the project dialog queued close preserves a later focus and Escape still r
     document.getElementById('startNewBoardButton').focus();
     await closed;
   });
+  await expect.poll(() => page.evaluate(() => window.history.state?.ledgerboardOverlay || null)).toBeNull();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.locator('#startNewBoardButton')).toBeFocused();
   await page.keyboard.press('Space');
   await expectOpenBoard(page);
@@ -272,7 +273,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
       await expect(page.locator('#studioHomeTitle')).toHaveText('Diagrams');
       await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(1);
-      await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Remembered diagram', exact: true })).toBeVisible();
+      await expect(page.locator('#studioHome').getByRole('button', { name: /^Remembered diagram(?: |$)/ })).toBeVisible();
       await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
       expect(await diagramTreeRequests(page), (await page.evaluate(() => window.__startDiagramTreeStacks)).join('\n')).toBe(1);
@@ -296,7 +297,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await page.goForward();
       await expect(page.locator('#studioHome')).toBeVisible();
       await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(1);
-      await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Remembered diagram', exact: true })).toBeVisible();
+      await expect(page.locator('#studioHome').getByRole('button', { name: /^Remembered diagram(?: |$)/ })).toBeVisible();
       expect(await diagramTreeRequests(page)).toBe(afterBoard);
     });
   });
@@ -481,10 +482,11 @@ test('Open folder explains permissions before selecting and shows recovery for m
   expect(await page.evaluate(() => window.__startPickerCalls)).toBe(0);
   await guide.getByRole('button', { name: /This computer/ }).click();
   await expect.poll(() => page.evaluate(() => window.__startPickerCalls)).toBe(1);
-  await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-  await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Found');
-  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-CONFIG.md: Missing');
-  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-CONFIG.md is missing from start-board');
+  await expect(page.locator('#welcomeCopy')).toContainText('Nothing was changed.');
+  await expect(page.locator('#welcomeRetryButton')).toHaveText('Try again');
+  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
   await expect(start(page)).toBeHidden();
 });
 

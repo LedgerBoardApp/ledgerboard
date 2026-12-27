@@ -33,7 +33,7 @@ async function openPagesFolder(page) {
     });
   }, createBundle(model));
   await page.goto('/pwa/');
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 }
@@ -440,7 +440,7 @@ test('columns own their vertical scroll and ten columns never widen the page', a
   expect(sizing.width).toBeGreaterThan(0);
   expect(sizing.vertical).toBeGreaterThan(0);
   expect(sizing.height).toBeLessThan(900);
-  await page.locator('#mobileColumnTabs [data-column="inbox"]').click();
+  await expect(page.locator('#mobileColumnTabs')).toBeHidden();
   await page.locator('.kanban-column').first().locator('.card-list').evaluate((list) => { list.scrollTop = list.scrollHeight; });
   await expect(page.locator('.kanban-column').first().locator('.kanban-card').last()).toBeInViewport();
   await expect(page.locator('#boardTopbar')).toBeInViewport();

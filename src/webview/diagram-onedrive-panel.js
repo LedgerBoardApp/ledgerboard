@@ -96,7 +96,7 @@
           if (browsing !== null && browsing !== folder && !await selectFolder(browsing, false, false)) return;
           const opened = await request(version.ordinary ? "OpenFile" : "Open", version.ordinary ? { name: version.name } : { version: version.name });
           if (!opened.ok) return;
-          if (editor.openVersion({ name: version.ordinary ? version.name : opened.title, source: opened.source }, sequence)) {
+          if (await editor.openVersion({ name: version.ordinary ? version.name : opened.title, source: opened.source }, sequence)) {
             parent = version.ordinary ? null : { id: editor.current().id, version: version.name };
             status.textContent = "Verified and opened as an unsaved local copy.";
           } else {
@@ -233,7 +233,7 @@
     async function confirmSave() {
       const message = "Save a new version of the open diagram to OneDrive?";
       const dialog = root.LedgerBoardStudio?.ui?.dialog;
-      if (!dialog?.confirm) return root.confirm(message);
+      if (!dialog?.confirm) return root.LedgerBoardConfirm?.({ title: "Save a OneDrive version?", copy: message, confirmLabel: "Save version", cancelLabel: "Not now" }) ?? false;
       return dialog.confirm({ title: "Save a OneDrive version?", message, confirmLabel: "Save version" });
     }
 

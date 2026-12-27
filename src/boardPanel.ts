@@ -134,8 +134,9 @@ export class BoardPanel implements vscode.Disposable {
   public async setRepository(repository: BoardRepository): Promise<void> {
     const generation = this.beginLoad();
     this.requestedRepository = repository;
+    let bundle: BoardBundle | undefined;
     try {
-      const bundle = await repository.read();
+      bundle = await repository.read();
       if (!this.isLatestLoad(generation)) {return;}
       const validation = repository.validate(bundle);
       if (!await this.selectRepository(repository, generation)) {return;}
@@ -145,6 +146,7 @@ export class BoardPanel implements vscode.Disposable {
       if (this.repository?.root.toString() !== repository.root.toString()) {
         this.openNewCardWhenReady = false;
       }
+      if (bundle && error && typeof error === 'object') {Object.assign(error, bundle);}
       throw error;
     }
   }
@@ -196,6 +198,7 @@ export class BoardPanel implements vscode.Disposable {
     requestId?: string;
     external?: boolean;
     fileNames?: StorageBundleFile[];
+    fileName?: string;
     fileId?: string;
     expectedSource?: string;
     source?: string;
@@ -330,6 +333,13 @@ export class BoardPanel implements vscode.Disposable {
         case 'selectBoard':
           await vscode.commands.executeCommand('ledgerBoard.openBoard');
           break;
+        case 'openBoardFile': {
+          const repository = this.repository || this.requestedRepository;
+          if (!repository) {await vscode.commands.executeCommand('ledgerBoard.openBoard'); break;}
+          const name = ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'].includes(String(message.fileName)) ? String(message.fileName) : 'BOARD.md';
+          await vscode.window.showTextDocument(vscode.Uri.joinPath(repository.root, name));
+          break;
+        }
         case 'normalize':
           await vscode.commands.executeCommand('ledgerBoard.normalizeBoard');
           break;
@@ -340,7 +350,6 @@ export class BoardPanel implements vscode.Disposable {
     } catch (error) {
       if (saveOperation && !this.isCurrentSaveOperation(saveOperation)) {return;}
       this.finishSaveOperation(saveOperation);
-      const messageText = errorMessage(error);
       const isSaveMessage = ['save', 'stageSave', 'confirmSave', 'retrySave'].includes(message.type ?? '');
       const serialized = isSaveMessage || message.type === 'reload'
         ? storageContract.serializeError(error)
@@ -359,19 +368,14 @@ export class BoardPanel implements vscode.Disposable {
           saveFailure.recovery,
         );
       }
-      await this.panel.webview.postMessage(saveFailure
-        ? {
+      if (messageType === 'loadError') {
+        await this.postLoadError(error);
+      } else {
+        await this.panel.webview.postMessage({
           type: messageType,
           ...saveFailure,
           ...(message.requestId ? { requestId: message.requestId } : {}),
-        }
-        : {
-          type: messageType,
-          message: messageText,
-          canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
         });
-      if (messageType === 'loadError') {
-        void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository?.name ?? 'the board'}: ${messageText}`);
       }
     }
   }
@@ -634,9 +638,10 @@ export class BoardPanel implements vscode.Disposable {
   private async load(): Promise<void> {
     const repository = this.requestedRepository ?? this.requireRepository();
     const generation = this.beginLoad();
+    let bundle: BoardBundle | undefined;
     try {
       startupProfile.mark('data-read-start');
-      const bundle = await repository.read();
+      bundle = await repository.read();
       if (!this.isLatestLoad(generation)) {return;}
       startupProfile.mark('data-read');
       const validation = repository.validate(bundle);
@@ -644,7 +649,10 @@ export class BoardPanel implements vscode.Disposable {
       if (!await this.selectRepository(repository, generation)) {return;}
       await this.postBundle(repository, bundle, validation, generation);
     } catch (error) {
-      if (this.isLatestLoad(generation)) {throw error;}
+      if (this.isLatestLoad(generation)) {
+        if (bundle && error && typeof error === 'object') {Object.assign(error, bundle);}
+        throw error;
+      }
     }
   }
 
@@ -703,12 +711,27 @@ export class BoardPanel implements vscode.Disposable {
     return this.panel.webview.postMessage(message);
   }
 
+  private notifyLoadError(error: unknown): void {
+    void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository?.name ?? 'the board'}: ${errorMessage(error)}`);
+  }
+
   private async postLoadError(error: unknown): Promise<void> {
-    await this.postBoardMessage({
+    const posted = await this.postBoardMessage({
       type: 'loadError',
       message: errorMessage(error),
+      code: error && typeof error === 'object' && 'code' in error ? error.code : null,
+      fileName: error && typeof error === 'object' && 'fileName' in error ? error.fileName : null,
+      folderName: this.requestedRepository?.name || this.repository?.name || null,
+      line: errorLine(error),
+      ticketId: error && typeof error === 'object' && 'ticketId' in error ? error.ticketId : null,
+      reference: error && typeof error === 'object' && 'reference' in error ? error.reference : null,
+      field: error && typeof error === 'object' && 'field' in error ? error.field : null,
+      boardSource: error && typeof error === 'object' && 'boardSource' in error ? error.boardSource : null,
+      configSource: error && typeof error === 'object' && 'configSource' in error ? error.configSource : null,
+      historySource: error && typeof error === 'object' && 'historySource' in error ? error.historySource : null,
       canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
     });
+    if (!posted) {this.notifyLoadError(error);}
   }
 
   /**

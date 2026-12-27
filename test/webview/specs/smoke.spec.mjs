@@ -49,6 +49,7 @@ async function findReplacement(page, id, build) {
 async function showColumn(page, column) {
   const tab = page.locator(`#mobileColumnTabs [data-column="${column}"]`);
   if (await tab.isVisible()) await tab.click();
+  else await page.locator(`.kanban-column[data-column="${column}"]`).scrollIntoViewIfNeeded();
 }
 
 async function searchTickets(page, query) {
@@ -95,7 +96,7 @@ test.describe('board journeys across viewports and themes', () => {
     await expect(ticket(page, 'AO-004')).toContainText('Ship assignment history');
 
     const doing = page.locator('#mobileColumnTabs [data-column="doing"]');
-    if (testInfo.project.use.viewport.width < 1200) {
+    if (testInfo.project.use.viewport.width <= 760) {
       await expect(doing).toBeVisible();
       await expect(page.locator('#mobileColumnTabs [data-column="inbox"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(doing).toHaveAttribute('aria-pressed', 'false');

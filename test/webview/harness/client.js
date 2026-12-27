@@ -58,6 +58,8 @@
       fileNames,
       message: error.message,
       line: typeof error.line === "number" ? error.line : null,
+      reference: error.reference,
+      field: error.field,
       canNormalize: Boolean(error.canNormalize),
       bundle: { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource },
     };
@@ -114,6 +116,15 @@
       dispatch({
         type: "loadError",
         message: error.message,
+        code: error.code,
+        fileName: error.fileName,
+        line: error.line,
+        ticketId: error.ticketId,
+        reference: error.reference,
+        field: error.field,
+        boardSource: sources.boardSource,
+        configSource: sources.configSource,
+        historySource: sources.historySource,
         canNormalize: Boolean(error.canNormalize),
       });
     }
@@ -408,7 +419,7 @@
   function diagramTreeRequest(message) {
     const rules = treeRules();
     if (!diagramTreeState.available) {
-      throw new DiagramTreeFailure("Choose or reauthorize a local folder to browse its diagrams.", "permission");
+      throw new DiagramTreeFailure("Choose a local folder to browse its diagrams.", "permission");
     }
     if (message.type === "diagramCreate") {
       const segments = treeSegments(message.path);
@@ -804,6 +815,7 @@
     boardSource: () => state.boardSource,
     configSource: () => state.configSource,
     historySource: () => state.historySource,
+    load,
     externalChange: (fileName) => dispatch({ type: "externalChange", fileName, status: "valid",
       bundle: { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource } }),
     externalWrite,
