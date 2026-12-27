@@ -598,6 +598,52 @@ async function recoveryComputer(indexed = null, place = 'onedrive', options = {}
   return { store, record, base, sync, provider };
 }
 
+async function numberClash(before) {
+  const state = await recoveryComputer();
+  const { store, record, base, sync } = state;
+  const first = raceBundle([['AO-001', 'T5']]);
+  await sync.save(record.id, { ...raceSave(base, first.boardSource), version: 0, saveId: 'first', owner: 'A' });
+  const stored = await raceStored(store, record.id);
+  const version = (await store.list(record.id))[0].version;
+  await before?.(state);
+  const second = raceBundle([['AO-001', 'T7b']]);
+  const result = await sync.save(record.id, { ...raceSave(base, second.boardSource), version: 0, saveId: 'second', owner: 'B' });
+  return { ...state, stored, version, result };
+}
+
+test('a later edit from another tab does not overwrite a new ticket that took its provisional number', async () => {
+  const { store, record, sync, stored, version, result } = await numberClash();
+  assert.deepEqual(raceTitles(result.bundle.boardSource), ['T5', 'T7b']);
+  assert.deepEqual((await store.renames(record.id)).steps || [], []);
+  const edited = stored.boardSource.replace('T5', 'T5x');
+  await sync.save(record.id, { ...raceSave(stored, edited), version, saveId: 'edit', owner: 'A' });
+  const current = await raceStored(store, record.id);
+  assert.deepEqual(model.parseBoard(current.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
+    [['AO-001', 'T5x'], ['AO-002', 'T7b']]);
+  assert.deepEqual(raceTitles(current.boardSource), ['T5x', 'T7b']);
+});
+
+test('a number clash leaves an open question on the stored ticket', async () => {
+  const question = { id: 'ticket:AO-001:title', scope: 'ticket', kind: 'field', field: 'title', ticketId: 'AO-001',
+    base: 'T5', local: 'T5', external: 'T5 theirs' };
+  const { store, record, result } = await numberClash(async (state) => {
+    await state.store.conflicts(state.record.id, { [question.id]: question });
+  });
+  assert.deepEqual(result.renames, { 'AO-001': 'AO-002' });
+  const questions = await store.conflicts(record.id);
+  assert.deepEqual(Object.keys(questions), [question.id]);
+  assert.equal(questions[question.id].ticketId, 'AO-001');
+  assert.equal(questions[question.id].local, 'T5');
+});
+
+test('a number clash leaves a linked drawing on the stored ticket', async () => {
+  const path = 'diagrams/Beds.ledgerdraw';
+  const source = '["ledgerdraw",2,{"id":"beds","tickets":["AO-001"],"title":"Beds"}]\n["page","p1","Page 1"]\n';
+  const { store, record } = await numberClash(async (state) => { await state.store.write(state.record.id, path, source); });
+  assert.equal(await store.read(record.id, path), source);
+  assert.deepEqual(JSON.parse((await store.read(record.id, path)).split('\n')[0])[2].tickets, ['AO-001']);
+});
+
 function recoveryNote(base, next, saveId = 'save-one', owner = 'this-tab') {
   return { base, boardSource: next.boardSource, configSource: next.configSource, historySource: next.historySource,
     version: 0, ...(saveId ? { saveId } : {}), owner };

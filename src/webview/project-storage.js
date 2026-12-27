@@ -1850,20 +1850,20 @@
         }
         const pending = fieldQuestions(conflicts);
         const numbers = planned.renames || {};
-        const movedQuestions = numbering.renumberBoardQuestions(pending, numbers);
         if ((planned.conflicts || []).some((item) => item.kind === "bundle-invalid" || item.kind === "reference")) {
           const item = planned.conflicts.find((value) => value.kind === "bundle-invalid" || value.kind === "reference");
           const patch = { [BOARD[0]]: { kind: item.kind === "reference" ? "reference" : "board-invalid", id: item.id, path: BOARD[0],
             base: request.base, local: bundle.boardSource, remote: item.external || bundle, message: item.message } };
           return { bundle, conflicts: [...Object.values(pending), item], conflictPatch: patch, changed: [] };
         }
-        const questions = numbering.reconcileBoardQuestions({ bundle: planned.bundle, conflicts: planned.conflicts, pending: movedQuestions,
+        const questions = numbering.reconcileBoardQuestions({ bundle: planned.bundle, conflicts: planned.conflicts, pending,
           received: boardBundle(files, revisions, "base"), when: { localChanged: now() } });
         const patch = fieldPatch(conflicts, questions.questions);
+        // Provisional numbers belong to this save, not to the shared history of stored tickets.
         return { ...planned, bundle: questions.bundle, conflicts: [...Object.values(questions.questions), ...(planned.conflicts || []).filter((item) => !numbering.fieldQuestion(item))],
           save: { saveId: request.saveId, owner: request.owner, boardSource: request.nextBoardSource, configSource: request.nextConfigSource,
             base: request.base, known: { ...matched?.aliases, ...numbers } },
-          ...(Object.keys(patch).length ? { conflictPatch: patch } : {}), ...(Object.keys(numbers).length ? { numbers } : {}) };
+          ...(Object.keys(patch).length ? { conflictPatch: patch } : {}) };
       }, request.owner);
       if (!result) return null;
       for (const [path, value] of Object.entries(result.conflictPatch || {})) {
@@ -1871,14 +1871,14 @@
         else { if (!conflict.has(id)) conflict.set(id, new Set()); conflict.get(id).add(path); }
       }
       if (conflict.get(id)?.size) state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
-      if (result.renames) await renameTickets(id, result.renames, result.bundle);
+      if (result.renames) await renameTickets(id, result.renames, result.bundle, { diagrams: false });
       if (record.place && result.changed.length) schedule(id);
       return result;
     }
 
-    async function renameTickets(id, renames, bundle) {
+    async function renameTickets(id, renames, bundle, { diagrams = true } = {}) {
       if (!renames || !Object.keys(renames).length) return;
-      for (const file of await store.entries(id)) {
+      for (const file of diagrams ? await store.entries(id) : []) {
         if (!diagram(file.path)) continue;
         for (let attempt = 0; attempt < 3; attempt++) {
           const current = await store.read(id, file.path);
