@@ -411,7 +411,7 @@ test.describe('Studio top bar', () => {
     await openFromTree(page, 'Checkout flow');
     await expect(section).toHaveAttribute('data-inspector', 'collapsed');
     await viewMenu(page);
-    await menuCheckbox(page, 'Show inspector').click();
+    await menuCheckbox(page, 'Show Format').click();
     await expect(section).toHaveAttribute('data-inspector', 'expanded');
   });
 

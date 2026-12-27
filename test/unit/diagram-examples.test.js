@@ -11,7 +11,18 @@ const modules = Promise.all([
   import('../../src/webview/diagram-layout.mjs'),
   import('../../src/webview/diagram-tidy.mjs'),
   import('../../src/webview/diagram-catalog.mjs'),
+  import('../../src/webview/diagram-render.mjs'),
+  import('../../src/webview/diagram-geometry.mjs'),
 ]).then(entries => Object.assign({}, ...entries));
+
+function moved(document, changes) {
+  return { ...document, pages: { ...document.pages, p1: { ...document.pages.p1, objects: Object.fromEntries(
+    Object.entries(document.pages.p1.objects).map(([id, object]) => {
+      const change = changes[id];
+      return [id, change ? { ...object, box: [object.box[0] + change[0], object.box[1] + change[1], ...object.box.slice(2)] } : object];
+    }),
+  ) } } };
+}
 
 test('the starting points are ordered and each drawing uses rounded elbows even when aligned', async () => {
   const D = await modules;
@@ -62,5 +73,50 @@ test('the hand-drawn sequence, swimlanes and sketch hold together under tidy and
     assert.deepEqual(D.diagramLayout(drawing, 'p1').operations, [], id);
     const groups = Object.values(drawing.pages.p1.objects).filter(object => object.kind === 'group');
     assert.ok(groups.length, `${id} has a group`);
+  }
+});
+
+test('close starting-point shapes find right-angled routes without a fallback warning', async () => {
+  const D = await modules;
+  for (const [id, edge, changes] of [
+    ['site-map', 'pricing-plans', { plans: [-60, -48], contact: [16, 68] }],
+    ['hosting-on-azure', 'net-secrets', { gateway: [36, 48], secrets: [-8, 4] }],
+    ['hosting-on-azure', 'gateway-pages', { monitor: [32, -20], signin: [40, -4] }],
+  ]) {
+    const page = moved(D.exampleDiagram(id), changes).pages.p1;
+    const route = D.connectorRoutes(page).get(edge);
+    assert.equal(route.fallback, false, `${id}: ${edge} has room to route`);
+    assert.ok(route.points.every((point, index) => !index || point[0] === route.points[index - 1][0]
+      || point[1] === route.points[index - 1][1]), `${id}: ${edge} stays at right angles`);
+  }
+});
+
+test('a flowchart label stays near its line instead of crossing the diamond or moving to the other shape', async () => {
+  const D = await modules;
+  for (const shift of [[12, 0], [12, 4]]) {
+    const page = moved(D.exampleDiagram('launch-flow'), { ready: shift }).pages.p1;
+    const geometry = D.connectorGeometry(page, 'ready-launch');
+    const label = D.connectorLabelBox(page, 'ready-launch');
+    const [x, y] = [label.x + label.width / 2, label.y + label.height / 2];
+    assert.ok(Math.hypot(x - geometry.label.x, y - geometry.label.y) < 40, `Yes stays beside its line after ${shift}`);
+    const leader = D.renderObject(page, 'ready-launch').children.find(child => child.attrs?.['data-label-leader'] === 'true');
+    assert.equal(leader, undefined, `the label needs no helper through Ready? after ${shift}`);
+  }
+});
+
+test('short labels find clear room beside close shapes instead of covering them', async () => {
+  const D = await modules;
+  const measure = (text, options) => text.length * (options?.fontSize ?? 16) * 0.55;
+  for (const [id, edge, changes, shapes] of [
+    ['launch-flow', 'ready-launch', { refine: [-44, -20], launch: [-36, 4] }, ['ready', 'launch']],
+    ['swimlanes', 'intime-pay', { intime: [-36, 48] }, ['intime', 'pay']],
+  ]) {
+    const page = moved(D.exampleDiagram(id), changes).pages.p1;
+    const label = D.connectorLabelBox(page, edge, { measure });
+    const bounds = [label.x, label.y, label.x + label.width, label.y + label.height];
+    for (const shape of shapes) {
+      assert.equal(D.polygonIntersectsBounds(D.nodeOutline(page.objects[shape]), bounds), false,
+        `${id}: ${edge} does not cover ${shape}`);
+    }
   }
 });

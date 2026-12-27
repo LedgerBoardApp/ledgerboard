@@ -180,10 +180,10 @@ test.describe('Studio canvas context menu', () => {
     const menu = await contextMenuAt(page, [180, 30], 'Selection actions');
     expect(await selection(page)).toEqual(['ab']);
     await expect(item(menu, 'Add connected shape…')).toHaveCount(0);
-    await item(menu, 'Connector style').click();
-    const styles = page.getByRole('menu', { name: 'Connector style' });
+    await item(menu, 'Line shape').click();
+    const styles = page.getByRole('menu', { name: 'Line shape' });
     await expect(styles.getByRole('menuitemcheckbox', { name: 'Straight' })).toHaveAttribute('aria-checked', 'true');
-    await styles.getByRole('menuitemcheckbox', { name: 'Elbow' }).click();
+    await styles.getByRole('menuitemcheckbox', { name: 'Right angles' }).click();
     await expect.poll(() => page.evaluate(() => {
       const state = window.__studio.getState();
       return window.LedgerBoardDiagram.connectorRouting(state.document.pages[state.pageId].objects.ab);

@@ -275,9 +275,11 @@ test('the sample own-project button says My project on phones without covering D
     const layout = await page.evaluate(() => ({
       copy: getComputedStyle(document.querySelector('#sampleStartOwnButton'), '::after').content,
       own: document.querySelector('#sampleStartOwnButton').getBoundingClientRect().left,
+      ownWidth: document.querySelector('#sampleStartOwnButton').getBoundingClientRect().width,
       diagrams: document.querySelector('#startDiagramsLink').getBoundingClientRect().right,
     }));
     expect(layout.copy).toContain('My project');
+    expect(layout.ownWidth, `short project action at ${width}`).toBeLessThan(100);
     expect(layout.diagrams, `Diagrams at ${width}`).toBeLessThanOrEqual(layout.own);
   }
 });

@@ -22,8 +22,8 @@ test('Tidy up runs from the keyboard, reports the result, and is a single undo s
   await page.evaluate(() => window.__studio.setSettings({ snap: false }));
   await focusCanvas(page);
   await page.keyboard.press('Control+Alt+t');
-  await expect(status(page)).toHaveText('Tidied up 3 objects.');
-  await expect(announcer(page)).toHaveText('Tidied up 3 objects.');
+  await expect(status(page)).toHaveText('Tidied up 3 shapes.');
+  await expect(announcer(page)).toHaveText('Tidied up 3 shapes.');
   expect((await studioObject(page, 'a')).box).toEqual([0, 2, 80, 40]);
   expect((await studioObject(page, 'b')).box).toEqual([130, 2, 80, 40]);
   expect((await studioObject(page, 'c')).box).toEqual([260, 2, 80, 40]);
@@ -43,13 +43,13 @@ test('Tidy up runs from the keyboard, reports the result, and is a single undo s
   expect(errors).toEqual([]);
 });
 
-test('Clean up connectors is keyboard and context accessible, preserves endpoints and undoes once', async ({ page }) => {
+test('Tidy up lines is keyboard and context accessible, preserves endpoints and undoes once', async ({ page }) => {
   const document = diagramOf({ a: edge(), z: edge() });
   await openCanvas(page, { doc: document, view: HOME_VIEW, selection: ['z', 'a'] });
   await focusCanvas(page);
   await page.keyboard.press('Control+Alt+e');
-  await expect(status(page)).toHaveText('Cleaned up 2 connectors.');
-  await expect(announcer(page)).toHaveText('Cleaned up 2 connectors.');
+  await expect(status(page)).toHaveText('Tidied up 2 lines.');
+  await expect(announcer(page)).toHaveText('Tidied up 2 lines.');
   expect((await studioObject(page, 'a')).bends).toEqual([[20, -6], [180, -6]]);
   expect((await studioObject(page, 'z')).bends).toEqual([[20, 6], [180, 6]]);
   expect((await studioObject(page, 'a')).from).toEqual([0, 0]);
@@ -64,11 +64,11 @@ test('Clean up connectors is keyboard and context accessible, preserves endpoint
 
   await page.keyboard.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Selection actions' });
-  const clean = menu.getByRole('menuitem', { name: 'Clean up connectors' });
+  const clean = menu.getByRole('menuitem', { name: 'Tidy up lines' });
   await expect(clean).toBeEnabled();
   await clean.focus();
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText('Cleaned up 2 connectors.');
+  await expect(status(page)).toHaveText('Tidied up 2 lines.');
   await expect(page.locator('#studioCanvas')).toBeFocused();
   await page.keyboard.press('Control+z');
   await expect.poll(() => canUndo(page)).toBe(false);
@@ -82,8 +82,8 @@ test('Arrange exposes both commands and the default-off facing checkbox; More ac
   await inspectorTab(page, 'Format');
   await showArrange(page);
   const tidy = page.getByRole('button', { name: 'Tidy up', exact: true });
-  const clean = page.getByRole('button', { name: 'Clean up connectors', exact: true });
-  const facing = page.getByRole('checkbox', { name: 'Use facing ports' });
+  const clean = page.getByRole('button', { name: 'Tidy up lines', exact: true });
+  const facing = page.getByRole('checkbox', { name: 'Attach lines to the nearest side' });
   await expect(tidy).toBeVisible();
   await expect(clean).toBeVisible();
   await expect(facing).not.toBeChecked();
@@ -92,7 +92,7 @@ test('Arrange exposes both commands and the default-off facing checkbox; More ac
   await expect(facing).toBeChecked();
   await clean.focus();
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText('Cleaned up 1 connector.');
+  await expect(status(page)).toHaveText('Tidied up 1 line.');
   expect((await studioObject(page, 'e')).from).toEqual(['a', 'auto']);
   expect((await studioObject(page, 'e')).to).toEqual(['b', 'auto']);
   await page.keyboard.press('Control+z');
@@ -106,10 +106,10 @@ test('Arrange exposes both commands and the default-off facing checkbox; More ac
   await page.getByRole('tab', { name: 'Diagrams', exact: true }).click();
   await openSeeded(page, 'Tidy.ledgerdraw', writeDiagram(document));
   await chooseFromMenu(page, 'topbar-more', 'Tidy up');
-  await expect(page.locator('#studioAnnouncer')).toHaveText('Tidied up 2 objects.');
+  await expect(page.locator('#studioAnnouncer')).toHaveText('Tidied up 2 shapes.');
   await page.getByTestId('topbar-more').click();
-  await page.getByRole('menuitemcheckbox', { name: 'Use facing ports' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Attach lines to the nearest side' }).click();
   await expect.poll(() => page.evaluate(() => window.LedgerBoardStudio.store.getState().settings.facingPorts)).toBe(false);
-  await chooseFromMenu(page, 'topbar-more', 'Clean up connectors');
+  await chooseFromMenu(page, 'topbar-more', 'Tidy up lines');
   await expect(page.locator('#studioAnnouncer')).toHaveText('Nothing to tidy');
 });

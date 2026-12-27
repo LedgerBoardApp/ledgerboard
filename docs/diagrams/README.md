@@ -54,12 +54,12 @@ Related references:
   - [Connect shapes](#connect-shapes)
   - [Edit text and labels](#edit-text-and-labels)
   - [Select and arrange](#select-and-arrange)
-  - [Tidy up and clean connectors](#tidy-up-and-clean-connectors)
+  - [Tidy up shapes and lines](#tidy-up-shapes-and-lines)
   - [Auto layout](#auto-layout)
-  - [Containers](#containers)
+  - [Boundaries](#boundaries)
   - [Format](#format)
   - [Outline](#outline)
-  - [Find objects](#find-objects)
+  - [Find shapes](#find-shapes)
   - [Layers](#layers)
   - [Pages](#pages)
   - [Copy and paste](#copy-and-paste)
@@ -109,10 +109,10 @@ The Studio fills the window under the header and has four areas:
   it, and double-click the edge to restore the default width.
 - The **canvas** has a quiet floating tool dock and page tabs at the bottom left. The lilac dotted
   surround is only for editing; it is never exported or printed.
-- The **inspector** has **Format**, **Outline** and **Layers** tabs. It opens only when you ask
+- The **Format** panel has **Format**, **Outline** and **Layers** tabs. It opens only when you ask
   for it and stays open until you close it.
 
-In a window 720 pixels wide or less the sidebar and inspector open over the canvas. On a phone the
+In a window 720 pixels wide or less the sidebar and Format panel open over the canvas. On a phone the
 shape palette sits at the bottom; swipe across shapes in every tab, and **Packs…** sits beside
 search without taking another row. Format covers that palette, not the selected drawing.
 
@@ -179,11 +179,11 @@ in the current folder. It is titled after the starting point; if that name is ta
 `2`, `3` suffix rules apply. The new drawing has its own ID and is independent of the reference.
 The grid is local and does not fetch templates.
 
-The starting points are editable. The cloud drawings have right-angled connectors with rounded
+The starting points are editable. The cloud drawings have right-angled lines with rounded
 corners that stay tidy as you move the services. Sequence, Swimlanes and Screen sketch keep their
 parts together. In an open diagram choose **Add template page** beside the page tabs or in a tab's
-menu. It opens the same grid as **New page** and adds and selects a new page; undo removes it
-without changing the other pages. Files made from earlier templates still open as before.
+menu. It opens the same grid as **New page**, adds and selects the page, and fits it in the window;
+undo removes it without changing the other pages. Files made from earlier templates still open as before.
 
 ### Draw
 
@@ -192,14 +192,14 @@ centred over the visible canvas; its shortcut letters appear in tooltips.
 
 | Tool | Key | Use |
 |---|---|---|
-| Select | <kbd>V</kbd> | Select, move, resize and rotate objects |
+| Select | <kbd>V</kbd> | Select, move, resize and rotate shapes |
 | Hand | <kbd>H</kbd> | Drag to pan |
 | Rectangle, Rounded rectangle, Ellipse, Diamond | <kbd>R</kbd>, <kbd>U</kbd>, <kbd>O</kbd>, <kbd>D</kbd> | Drag to draw, or click to place a shape of the default size |
 | More shapes | | Shows 12 common and recently used shapes; **More shapes…** opens the library |
 | Arrow, Line | <kbd>A</kbd>, <kbd>L</kbd> | Drag between two shapes or points |
 | Text | <kbd>T</kbd> | Click to type, drag to set the text box width, or click a shape to edit its text |
 | Pen | <kbd>P</kbd> | Draw freehand; strokes are smoothed |
-| Eraser | <kbd>E</kbd> | Drag across objects; the unlocked objects it touched are removed when you release, including whole groups |
+| Eraser | <kbd>E</kbd> | Drag across shapes; the unlocked shapes it touched are removed when you release, including whole groups |
 
 While drawing a shape, hold <kbd>Shift</kbd> for equal sides and <kbd>Alt</kbd> to draw from the
 centre. New shapes snap to the grid. After you draw a shape, the tool returns to Select and you can
@@ -274,40 +274,40 @@ uses only group frames and basic shapes and opens without downloaded icons.
   the same kind and style on that side. Drag a dot to another shape to connect the two, or drop it on
   empty canvas to choose a new connected shape in quick create.
 - With the Arrow or Line tool, drag from one shape to another. Ends snap to the nearest connection
-  point and stay attached when either shape moves. Service connectors meet the icon, not the space
+  point and stay attached when either shape moves. Service lines meet the icon, not the space
   reserved for its name. Hold <kbd>Ctrl</kbd> while dragging an end to leave it unattached.
-- Select a connector and drag one of its ends to reconnect it, or choose **Start from** or
+- Select a line and drag one of its ends to reconnect it, or choose **Start from** or
   **End at** in its menu.
 - Drag the small handle in the middle of a segment to add a bend, drag a bend to move it, and
   double-click a bend to remove it.
-- Choose a connector style (**Straight**, **Elbow** or **Curved**) in the connector's menu or in
-  **Format** > **Connector**. Elbow connectors route around other shapes. If no route can be
-  found, the connector follows its bends at right angles and the Studio says so. New elbow
-  connectors have rounded bends; existing connectors keep their square corners unless their file
+- Choose a **Line shape** (**Straight**, **Right angles** or **Curved**) in the line's menu or in
+  **Format** > **Line**. Right-angled lines route around other shapes. If no route can be
+  found, the line follows its bends at right angles; it stays solid and can cross a shape. New
+  right-angled lines have rounded bends; existing lines keep their square corners unless their file
   already specifies a radius.
-- Set the start and end arrowheads, swap them, and move the label along the connector in
-  **Format** > **Connector**.
+- Set the start and end arrowheads, swap them, and move the label along the line in
+  **Format** > **Line**.
 - An arrow can connect a shape to itself, and two shapes can be joined by arrows in both directions.
-  Parallel connectors without bends are drawn apart so none hides another, further apart when they
+  Parallel lines without bends are drawn apart so none hides another, further apart when they
   are labelled.
-- Long connector labels wrap to fit between the shapes and arrowheads at each end. When automatic
-  labels overlap at a crossing, the first connector in paint order keeps the crossing and the others
+- Long line labels wrap to fit between the shapes and arrowheads at each end. When automatic
+  labels overlap at a crossing, the first line in paint order keeps the crossing and the others
   prefer a clear spot on their own line. Wherever there is room, a label moves off its line, clear of
-  the end shapes, of other labels and of other connectors' lines. A label you position in
-  **Format** > **Connector** stays where you put it. Copying and pasting preserves the layout.
+  the end shapes, of other labels and of other lines. A label you position in
+  **Format** > **Line** stays where you put it. Copying and pasting preserves the layout.
   During a drag, labels stay readable and keep their previous side while it still fits; the preview
-  matches where they land when you release. Near-coincident labelled connectors get separate lanes;
+  matches where they land when you release. Near-coincident labelled lines get separate lanes;
   a short dashed leader connects a label that still needs room to its own arrow, including in exports.
 - With one shape selected, press <kbd>Alt</kbd>+<kbd>Shift</kbd> and an arrow key to add a connected
   copy on that side, or choose **Add connected shape…** in its menu to pick the new shape.
 
 ### Edit text and labels
 
-Double-click a shape or connector, or select it and press <kbd>Enter</kbd> or <kbd>F2</kbd>, to edit
+Double-click a shape or line, or select it and press <kbd>Enter</kbd> or <kbd>F2</kbd>, to edit
 its text. <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. <kbd>Enter</kbd>, <kbd>Tab</kbd> or
 clicking elsewhere keeps the text, and <kbd>Ctrl</kbd>+<kbd>S</kbd> keeps it and saves.
 <kbd>Esc</kbd> also keeps the text; <kbd>Ctrl</kbd>+<kbd>Z</kbd> restores what was there before.
-A text object left empty is removed. Text font, size, style, alignment and colour are
+A text shape left empty is removed. Text font, size, style, alignment and colour are
 in **Format** > **Text**.
 
 Text and labels can have up to 4,096 characters. Typing or pasting past the limit is refused, never
@@ -318,31 +318,33 @@ text at any time, select them and choose **Fit to text** in the canvas menu or *
 
 ### Select and arrange
 
-- Click an object to select it, and <kbd>Shift</kbd>+click to add or remove one. Clicking any
-  member of an ordinary group selects the whole group; a container's members select individually.
+- Click a shape to select it, and <kbd>Shift</kbd>+click to add or remove one. Clicking any
+  member of an ordinary group selects the whole group; a boundary's members select individually.
 - A selection shows a small toolbar with fill colours, a label action, **Format** and delete.
-- Drag across empty canvas to select the objects inside the rectangle. Hold <kbd>Alt</kbd> to select
+- Drag across empty canvas to select the shapes inside the rectangle. Hold <kbd>Alt</kbd> to select
   everything it touches, and <kbd>Shift</kbd> to add to the selection.
 - Drag a selection to move it. Hold <kbd>Shift</kbd> to keep to one axis, <kbd>Alt</kbd> to move a
   copy, and <kbd>Ctrl</kbd> to ignore the grid and smart guides.
 - Drag a handle to resize. Hold <kbd>Shift</kbd> to keep the proportions and <kbd>Alt</kbd> to resize
   from the centre. Drag the rotation handle to rotate, holding <kbd>Shift</kbd> for 15° steps.
 - Arrow keys move the selection by 1 unit, or 10 with <kbd>Shift</kbd>. <kbd>[</kbd> and
-  <kbd>]</kbd> select the previous or next object in reading order. <kbd>Esc</kbd> selects the
+  <kbd>]</kbd> select the previous or next shape in reading order. <kbd>Esc</kbd> selects the
   group around a selected member, then clears the selection.
 
 Right-click a selection, or press <kbd>Shift</kbd>+<kbd>F10</kbd>, for **Order**, **Align and
-distribute**, **Group**, **Ungroup**, **Lock** and **Unlock**. Aligning needs two or more objects
-and distributing needs three. The same commands are in **Format** > **Arrange**. Locked objects
-cannot be moved, resized, edited or erased, but connectors attached to them still follow the
+distribute**, **Group**, **Ungroup**, **Lock** and **Unlock**. Aligning needs two or more shapes
+and distributing needs three. The same commands are in **Format** > **Arrange**. Locked shapes
+cannot be moved, resized, edited or erased, but lines attached to them still follow the
 shapes at their ends.
 
-### Tidy up and clean connectors
+<a id="tidy-up-and-clean-connectors"></a>
 
-Choose **Tidy up** or **Clean up connectors** in **Format** > **Arrange**, the canvas menu, or
+### Tidy up shapes and lines
+
+Choose **Tidy up** or **Tidy up lines** in **Format** > **Arrange**, the canvas menu, or
 **More actions**. On the canvas, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to tidy or
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> to clean. Each command applies immediately and is one undo
-step. The status line says how many objects or connectors changed; if nothing changes it says
+step. The status line says how many shapes or lines changed; if nothing changes it says
 **Nothing to tidy** and adds no undo step.
 
 **Tidy up** needs two or more selected nodes; with no selection it tidies the current page.
@@ -353,87 +355,90 @@ alignments, gaps and snapping are settled together before the command finishes.
 Rows and columns of at least three nodes get even gaps, then overlaps are separated with the
 smallest pushes that preserve relative order. An ordinary group moves as a unit. With **Snap to grid**
 on in **View options**, the result snaps to the grid (20 units by default), without introducing new
-overlaps. Locked and hidden objects stay fixed and are avoided.
+overlaps. Locked and hidden shapes stay fixed and are avoided. An untouched drawing made from an
+older template stays as it was; Sequence, Swimlanes and Screen sketch keep their parts together.
 
-**Clean up connectors** handles selected connectors, connectors attached to selected nodes, or the
+**Tidy up lines** handles selected lines, lines attached to selected shapes, or the
 current page when nothing is selected. It removes collinear bends and dead-end spurs, then separates
 coincident routes in stable ID order with the renderer's 12-unit lane spacing (widened for labels
 where room permits). It leaves endpoints, routing style, arrowheads, text and any authored label
-position intact. To let it choose the nearest facing ports as well, turn on **Use facing ports** in
+position intact. To let it choose the nearest facing side as well, turn on **Attach lines to the nearest side** in
 **Arrange**, the canvas menu or **More actions**. This checkbox is off by default; pinned ports stay
-as authored unless it is enabled. Connectors with a locked end are skipped, and hidden or locked
-connectors are never edited.
+as authored unless it is enabled. Lines with a locked end are skipped, and hidden or locked
+lines are never edited.
 
 ### Auto layout
 
 Choose **Auto layout…** in **Format** > **Arrange**, the canvas menu, or **More actions**, or press
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> on the canvas. It lays out two or more selected shapes;
-with nothing selected it lays out the current page. Select a container to lay out its contents.
+with nothing selected it lays out the current page. Select a boundary to lay out its contents.
 Pen strokes are not laid out.
 
 | Option | What it does |
 |---|---|
-| **Layout** | **Layered** (default) follows connectors and separates disconnected parts; **Tree** lays out each root and its descendants as a forest; **Grid** wraps in paint order. |
+| **Layout** | **Layered** (default) follows lines and separates disconnected parts; **Tree** lays out each root and its descendants as a forest; **Grid** wraps in paint order. |
 | **Direction** | Layered and Tree support **Top to bottom** (default), **Left to right**, **Bottom to top**, and **Right to left**. Grid ignores direction. |
 | **Spacing** | **Compact**, **Normal** (default), or **Spacious**. |
-| **Re-route connectors** | On by default: connectors between laid-out shapes use facing sides and lose manual bends. Endpoints and an authored label position are preserved. |
-| **Leave unconnected shapes where they are** | Off by default. Turn it on to keep shapes with no connectors fixed. |
+| **Redraw the lines** | On by default: lines between laid-out shapes use facing sides and lose manual bends. Endpoints and an authored label position are preserved. |
+| **Leave unconnected shapes where they are** | Off by default. Turn it on to keep shapes with no lines fixed. |
 
-The proposed positions are drawn on the canvas; the review line says how many objects move.
+The proposed positions are drawn on the canvas; the review line says how many shapes move.
 Changing an option redraws the preview without saving. Choose **Apply** to commit it as one undo
 step, or **Cancel** or <kbd>Esc</kbd> to leave the diagram unchanged. The layout keeps the
-original top-left position. Locked and hidden objects stay fixed and are avoided as obstacles.
-An ordinary group moves as one unit. Container contents are laid out before their frame is fitted
-according to **Fit to contents**; nested containers are fitted from the inside out. For a tree,
+original top-left position. Locked and hidden shapes stay fixed and are avoided as obstacles.
+An ordinary group moves as one unit. Boundary contents are laid out before their frame is fitted
+according to **Fit to contents**; nested boundaries are fitted from the inside out. For a tree,
 the first selected shape is the root when it is among the selection; otherwise the first root in
 paint order is used.
 
-### Containers
+<a id="containers"></a>
 
-A container is a group with a visible frame. Choose **Group** under **Boundaries**, or **Frame** in **Shapes** > **Basic shapes** >
-**Containers** to insert an empty container, or select one or more objects and choose **Wrap in
-container** in **Format** > **Arrange** or the canvas menu (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>).
+### Boundaries
+
+A boundary is a group with a visible frame. Choose **Group** under **Boundaries**, or **Frame** in **Shapes** > **Basic shapes** >
+**Boundaries** to insert an empty boundary, or select one or more shapes and choose **Put a boundary around it**
+in **Format** > **Arrange** or the canvas menu (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>).
 The new frame is transparent and paints behind its members. Click its empty body to select the
-container; click a member to select that member. Double-click the frame, or select the container and
+boundary; click a member to select that member. Double-click the frame, or select the boundary and
 press <kbd>Enter</kbd>, to name it in its header.
 
-Drag a shape into a container to join it, or drag it out to leave. A shape joins the innermost
-visible, unlocked container containing **more than half** of its axis-aligned box area; exactly half
+Drag a shape into a boundary to join it, or drag it out to leave. A shape joins the innermost
+visible, unlocked boundary containing **more than half** of its axis-aligned box area; exactly half
 stays outside. Moving a member that is still inside keeps it there. The same rule applies to a
-selection of shapes, and a container can nest in another container. Dropping a library shape onto
-the body joins it too; dropping a **Frame** there nests a new, empty container. For a keyboard equivalent,
-select the objects and choose **Move into container…**
-(<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>), then choose a container by name, or choose
-**Remove from container** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>). Joining and leaving are
+selection of shapes, and a boundary can nest in another boundary. Dropping a library shape onto
+the body joins it too; dropping a **Frame** there nests a new, empty boundary. For a keyboard equivalent,
+select the shapes and choose **Move into a boundary…**
+(<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>), then choose a boundary by name, or choose
+**Remove from boundary** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>). Joining and leaving are
 announced and belong to the same undo step as the move.
 
-Moving a container moves all its descendants; bound connectors stay attached. A boundary placed
+Moving a boundary moves all its descendants; bound lines stay attached. A boundary placed
 from the library starts at a fixed size and never shrinks around its first member. Dropping a member
 over an edge grows it just enough to hold that member, in the same undo step. An explicitly wrapped
-container starts fitted; existing containers keep their saved setting. **Fit to contents** in
+boundary starts fitted; existing boundaries keep their saved setting. **Fit to contents** in
 **Arrange** or the canvas menu fits the union of members, plus 24 units on every side and a 32-unit
-header; nested containers fit from the inside out. Hidden and locked members still count, but hidden
-or locked frames cannot be join targets. An empty container keeps its current size. Resizing a frame
+header; nested boundaries fit from the inside out. Hidden and locked members still count, but hidden
+or locked frames cannot be join targets. An empty boundary keeps its current size. Resizing a frame
 by hand turns fitting off and never scales its members.
 
-The **Outline** shows containers and their nesting. Copying, pasting or duplicating a container
+The **Outline** shows boundaries and their nesting. Copying, pasting or duplicating a boundary
 keeps its frame, members and nested structure with fresh IDs. **Ungroup** leaves the frame as an
-ordinary shape and keeps every member; deleting a selected container deletes its frame and members,
+ordinary shape and keeps every member; deleting a selected boundary deletes its frame and members,
 as with other groups. SVG, PNG and print show the frame behind its contents. Mermaid still exports
 the frame as a rectangle and reports the group as an omission; it does not encode nesting.
 
 ### Format
 
-Choose **Format** on a selection's toolbar or in **More** to open the inspector; the same button,
+Choose **Format** on a selection's toolbar or in **More** to open the Format panel; the same button,
 its close button or **More** > **Hide panel** closes it. It stays open through selection changes
 and deselection, and the choice is remembered. On desktop, opening it narrows the visible canvas
 without moving the drawing under the pointer unless the selected thing would be covered; then it
 pans just enough to keep the selection and its toolbar in view. The **Format** tab edits the
-selection. Changes apply to every selected object, and a value that differs between them shows as
+selection. Changes apply to every selected shape, and a value that differs between them shows as
 **Mixed**.
 
-With one object selected, the top of the tab shows its kind, a **Locked** chip when it is locked,
-**Duplicate** and **Delete**, and a field for its text or connector label. Typing there does not
+With one shape selected, the top of the tab shows its kind, a **Locked** chip when it is locked,
+**Duplicate** and **Delete**, and a field for its text or line label. Typing there does not
 change the diagram until you apply it: <kbd>Enter</kbd>, <kbd>Tab</kbd> or leaving the field
 applies the text as one undo step, <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and
 <kbd>Esc</kbd> cancels. Until then the field shows **Not applied**. Text over the 4,096-character
@@ -443,9 +448,9 @@ limit stays in the field, with a count of how far over it is, and is applied onc
   shadow.
 - **Text**: font family and size, bold, italic, alignment and colour, and **Fit**, which sizes the
   selected shapes to their text.
-- **Connector**: routing, start and end arrowheads, swap, and label position.
-- **Arrange**: order, align, distribute, auto layout, tidy up, clean connectors, group and lock.
-- **Containers**: wrap, move into or remove from a container, and switch **Fit to contents**.
+- **Line**: line shape, start and end arrowheads, swap, and label position.
+- **Arrange**: order, align, distribute, auto layout, tidy up, tidy up lines, group and lock.
+- **Boundaries**: put a boundary around a selection, move into or remove from one, and switch **Fit to contents**.
 - **Position and size**: X, Y, width, height and rotation.
 - **Connect to…** connects the selection to another shape without a pointer.
 
@@ -454,7 +459,7 @@ by a tenth with <kbd>Alt</kbd>. <kbd>Enter</kbd>, <kbd>Tab</kbd> or leaving the 
 typed value, and <kbd>Esc</kbd> restores it. A field also accepts simple arithmetic such as
 `120+40`.
 
-In an inspector field with no unapplied typing, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change
+In a Format field with no unapplied typing, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change
 to the diagram and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd>
 redoes it. Typing that is not applied yet counts as an unsaved change, so it is never lost: see
 [Autosave and the save status](#autosave-and-the-save-status).
@@ -465,22 +470,24 @@ arrows start with. **Reset** restores the default style.
 
 ### Outline
 
-The **Outline** tab lists the page's objects in reading order, with their connections, so you can
+The **Outline** tab lists the page's shapes in reading order, with their connections, so you can
 work through a diagram without a pointer. Use <kbd>↑</kbd> and <kbd>↓</kbd> to move and select
 (<kbd>Shift</kbd> adds), <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Page Up</kbd> and
-<kbd>Page Down</kbd> to jump, or type the start of a name. <kbd>Space</kbd> adds or removes an
-object, <kbd>Enter</kbd> shows the selection on the canvas and moves focus there, <kbd>F2</kbd> or
-a double-click shows the object and edits its text, and <kbd>Delete</kbd> removes it.
+<kbd>Page Down</kbd> to jump, or type the start of a name. <kbd>Space</kbd> adds or removes a
+shape, <kbd>Enter</kbd> shows the selection on the canvas and moves focus there, <kbd>F2</kbd> or
+a double-click shows the shape and edits its text, and <kbd>Delete</kbd> removes it.
 <kbd>Ctrl</kbd>+<kbd>F</kbd> moves to the filter box; in the filter, <kbd>Esc</kbd> clears it and
 <kbd>↓</kbd> or <kbd>Enter</kbd> returns to the list.
 
-### Find objects
+<a id="find-objects"></a>
+
+### Find shapes
 
 Press <kbd>Ctrl</kbd>+<kbd>F</kbd> on the canvas (or choose **More** > **Find…**) to search
-the open diagram. The find bar searches object text and connector labels, object names and
+the open diagram. The find bar searches shape text and line labels, shape names and
 descriptions, and the names of installed pack shapes such as “Virtual machine”. It ignores case
 unless **Match case** is checked. **All pages** is the default; choose **This page** to limit it
-to the current page. Hidden objects are excluded, and locked objects are included.
+to the current page. Hidden shapes are excluded, and locked shapes are included.
 
 The count shows the current match and total, for example `3 of 12`. The first match selects
 automatically; <kbd>Enter</kbd> goes to the next and <kbd>Shift</kbd>+<kbd>Enter</kbd> to the
@@ -495,25 +502,25 @@ field keeps its normal shortcut behavior.
 Each page has one or more layers. New shapes go on the active layer, marked with a dot. In the
 **Layers** tab, **Add layer** creates a layer, and each row can be made active, renamed, hidden,
 shown, locked and unlocked. The row menu offers **Rename**, **Move up**, **Move down**, **Move
-selection here** and **Delete layer**. Deleting a layer moves its objects to the Base layer, which
-cannot be deleted. Hiding or locking a layer never removes or changes its objects.
+selection here** and **Delete layer**. Deleting a layer moves its shapes to the Base layer, which
+cannot be deleted. Hiding or locking a layer never removes or changes its shapes.
 
 ### Pages
 
 The page tabs at the bottom left switch between pages. Choose **+** to add a blank page, or
-**Add template page** beside it to choose from the reference gallery. Double-click a tab, or press
+**Add template page** beside it to choose from the starting-point grid. Double-click a tab, or press
 <kbd>F2</kbd>, to rename it, and right-click it, or press <kbd>Shift</kbd>+<kbd>F10</kbd>, for
 **Rename**, **Duplicate**, **Add template page**, **Move left**, **Move right** and **Delete**.
-Deleting a page that has objects asks first, and the last page cannot be deleted. A diagram can
+Deleting a page that has shapes asks first, and the last page cannot be deleted. A diagram can
 have up to 32 pages. Page and layer names can have up to 120 characters; a longer name is refused,
 not shortened.
 
 ### Copy and paste
 
 <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>X</kbd> and <kbd>Ctrl</kbd>+<kbd>V</kbd> copy,
-cut and paste shapes, including between diagrams. Pasted objects land at the pointer, and pasting
-again offsets each copy a little further. Pasted objects are unlocked, and a connector end attached
-to a shape that was not copied becomes free. Pasting plain text adds a text object. Files cannot be
+cut and paste shapes, including between diagrams. Pasted shapes land at the pointer, and pasting
+again offsets each copy a little further. Pasted shapes are unlocked, and a line end attached
+to a shape that was not copied becomes free. Pasting plain text adds a text shape. Files cannot be
 pasted onto the canvas. <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates the selection, and
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> copy and
 paste a style.
@@ -527,9 +534,9 @@ paste a style.
   On a phone, fit leaves about 20 pixels around the drawing.
 - **More** > **View options** turns the grid, snapping to the grid and smart guides on and off, chooses the
   canvas theme (**Match editor**, **Light** or **Dark**), and shows or hides the sidebar and
-  inspector. It also toggles the **Mini-map** (<kbd>M</kbd> on the canvas, or
+  Format panel. It also toggles the **Mini-map** (<kbd>M</kbd> on the canvas, or
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).
-- The optional mini-map in the bottom-right corner shows the page, its objects and connectors, and
+- The optional mini-map in the bottom-right corner shows the page, its shapes and lines, and
   a rectangle for the visible canvas. Click to centre the view there, or drag to pan. Focus it with
   <kbd>Tab</kbd> and use arrow keys to pan; <kbd>Shift</kbd> makes larger steps, and <kbd>Esc</kbd>
   returns focus to the canvas. It never appears in print, SVG or PNG exports.
@@ -539,7 +546,7 @@ in **Format** are kept on this device, not in the diagram. The default style and
 for the current session.
 
 In a high contrast or other forced-colours mode, the Studio uses the system colours. The canvas
-draws outlines, connectors, arrowheads and labels in the system text colour and drops shadows and
+draws outlines, lines, arrowheads and labels in the system text colour and drops shadows and
 transparency. Fills you chose are kept, with black or white text, whichever contrasts more. Small
 glyphs inside shapes also switch to black or white when their colour would be hard to read on the
 fill. Exports are unaffected: SVG and PNG files always use the light theme.
@@ -612,7 +619,7 @@ changes during review, the open draft is kept and the stale preview cannot be ap
 
 **Share** > **Mermaid text** lists what the export loses, then **Export with losses** saves an
 `.mmd` file. Export preserves supported node IDs, shapes, labels and directed topology, using
-`flowchart LR`. It does not preserve layout, paint order, styling, connector ports, waypoints,
+`flowchart LR`. It does not preserve layout, paint order, styling, line ports, waypoints,
 metadata or other pages. Ink, groups and hidden objects are listed as omissions. The Studio refuses
 incompatible topology, for example free-ended arrows, undirected lines or arrows that form a cycle,
 and verifies that the exported source can be imported again before offering it.
@@ -620,8 +627,8 @@ and verifies that the exported source can be imported again before offering it.
 ### Review a proposal
 
 A proposal is a reviewed list of changes to one page, such as one prepared with
-`npm run diagram -- propose` (see [Proposal API](#proposal-api)). Choose **More** > **Paste a
-proposal…**, paste the JSON, then choose **Preview**. The Studio shows the proposed page and lists
+`npm run diagram -- propose` (see [Proposal API](#proposal-api)). Choose **More** > **Paste
+changes (JSON)…**, paste the JSON, then choose **Preview**. The Studio shows the proposed page and lists
 the before and after records for each addition, replacement or removal. Review on the proposal's
 page; it must not change hidden or locked objects. **Apply** commits all the reviewed operations as
 one undoable edit. Use **Cancel** or <kbd>Esc</kbd> to leave the diagram untouched. Editing the
@@ -631,8 +638,8 @@ input clears the preview, and an outdated proposal or changed diagram must be re
 
 In the VS Code panel, choose **More** > **Propose with VS Code…**, describe an edit, then choose
 **Review payload**. Select shapes first to share just those editable shapes and the editable
-connectors between them. With no selection, the payload covers editable shapes and their
-connectors on the current page. It includes their IDs, types, labels and positions or endpoints,
+lines between them. With no selection, the payload covers editable shapes and their
+lines on the current page. It includes their IDs, types, labels and positions or endpoints,
 but excludes other pages, hidden and locked objects, ink, groups, file and board content,
 ticket links, and metadata. To narrow a payload, cancel and change the selection.
 
@@ -655,12 +662,12 @@ proposal, including after an autosave.
 
 In the VS Code panel, choose **More** > **Tidy with Copilot…**. Optionally describe the layout,
 for example `group by tier` or `databases at the bottom`, then choose **Review payload**.
-Select shapes first to share only those editable shapes and connectors between them; with no
-selection it shares the editable shapes and their connectors on the current page. Selecting a
-group or container includes its editable shapes, not its group record or frame. The exact payload
+Select shapes first to share only those editable shapes and lines between them; with no
+selection it shares the editable shapes and their lines on the current page. Selecting a
+group or boundary includes its editable shapes, not its group record or frame. The exact payload
 contains the instruction (empty when omitted) and, for each scoped object, only `id`, `kind`,
-optional `shape`, `text`, `box` or connector `from`/`to`, as applicable. It excludes hidden and
-locked objects and their descendants, ink, other pages, groups and container frames, file and
+optional `shape`, `text`, `box` or line `from`/`to`, as applicable. It excludes hidden and
+locked objects and their descendants, ink, other pages, groups and boundary frames, file and
 board content, ticket links and other metadata. To narrow it, cancel and change the selection.
 
 Read **Exact payload to send**, including the model instructions, before choosing **Approve and
@@ -686,17 +693,17 @@ are otherwise optional. `direction` is `TB` (top to bottom), `LR` (left to right
 editable shape ID in `members`; names cannot repeat, even with different case or surrounding
 whitespace. A shape cannot occur twice in a group or in two groups. `rank` maps editable shape
 IDs to integer layer hints from 0 to 99; equal ranks share a layer and empty tiers are compacted.
-`labels` has unique editable node or connector IDs and string text; an empty string clears a
+`labels` has unique editable shape or line IDs and string text; an empty string clears a
 label. IDs must come from the exact payload, and unknown fields and duplicate JSON keys are
 refused. The caps are 20 groups, 100 members per group, 100 rank hints, 100 labels and 200
 combined member/rank/label entries. Names and labels follow the 4,096-character diagram text
 limit; the instruction is capped at 1,000 characters and the exact payload and model response
-at 32 KiB each. The model cannot create or delete shapes or connectors, or move them directly.
+at 32 KiB each. The model cannot create or delete shapes or lines, or move them directly.
 
-LedgerBoard converts groups to named local containers; it reuses a unique visible, unlocked
-container with that name, or creates a frame and group locally. Ranks are hints to the existing
-layered layout engine, not positions. The local engine computes positions and connector routing;
-an existing shape's kind and size are preserved. New containers use the active writable layer.
+LedgerBoard converts groups to named local boundaries; it reuses a unique visible, unlocked
+boundary with that name, or creates a frame and group locally. Ranks are hints to the existing
+layered layout engine, not positions. The local engine computes positions and line routing;
+an existing shape's kind and size are preserved. New boundaries use the active writable layer.
 **Review** shows the text diff and proposed drawing before **Apply** commits the complete result
 as one undo step, including after autosave. **Cancel** or <kbd>Esc</kbd> discards the review and
 stops waiting; it cannot retract text already sent and discards late replies. A change to the
@@ -739,7 +746,7 @@ unchanged.
 
 Edits to a diagram in the diagrams folder, or opened from a file, save automatically about a third
 of a second after each change: the Studio saves automatically as you work. Each save rechecks the
-file before writing and verifies the result. Typing in an inspector field, or a page or layer name,
+file before writing and verifies the result. Typing in a Format field, or a page or layer name,
 that is not applied yet also counts as an unsaved change: saving, switching or closing the
 diagram, renaming it and <kbd>Ctrl</kbd>+<kbd>S</kbd> apply it first. The chip next to the
 diagram's name shows the state:
@@ -861,12 +868,12 @@ appears as <kbd>⇧⌘Z</kbd>.
 | <kbd>Delete</kbd>, <kbd>Backspace</kbd> | Delete |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Ctrl</kbd>+<kbd>G</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Group, ungroup |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> | Wrap the selection in a container |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> | Move into a container chosen by name |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd> | Remove the selection from its container |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> | Put a boundary around the selection |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> | Move into a boundary chosen by name |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd> | Remove the selection from its boundary |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> | Auto layout: preview the selection or page |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> | Tidy up: tidy the selection or page immediately |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> | Clean up connectors: clean the selection or page immediately |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> | Tidy up lines: tidy the selection or page immediately |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Lock or unlock |
 | <kbd>Ctrl</kbd>+<kbd>]</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> | Bring forward, bring to front |
 | <kbd>Ctrl</kbd>+<kbd>[</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> | Send backward, send to back |
@@ -921,11 +928,11 @@ In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through 
 | <kbd>Alt</kbd>+drag a selection | Move a copy |
 | <kbd>Alt</kbd>+drag a handle or a new shape | Resize or draw from the centre |
 | <kbd>Alt</kbd>+drag across empty canvas | Select everything the rectangle touches |
-| <kbd>Ctrl</kbd>+drag | Turn snapping off while dragging: move or resize without the grid and smart guides, or keep a connector end unattached |
+| <kbd>Ctrl</kbd>+drag | Turn snapping off while dragging: move or resize without the grid and smart guides, or keep a line end unattached |
 | <kbd>Ctrl</kbd>+scroll | Zoom |
 | <kbd>Shift</kbd>+scroll | Pan sideways |
 | Middle-button drag | Pan |
-| Double-click a shape or connector | Edit its text |
+| Double-click a shape or line | Edit its text |
 | Double-click empty canvas | Quick create |
 | Double-click a bend | Remove the bend |
 
@@ -940,20 +947,20 @@ In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through 
 | <kbd>M</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | Show or hide the mini-map |
 | In the mini-map: arrow keys; <kbd>Shift</kbd>+arrow keys; <kbd>Esc</kbd> | Pan; pan further; return focus to the canvas |
 | <kbd>Ctrl</kbd>+<kbd>\\</kbd> | Show or hide the sidebar |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> | Show or hide the inspector |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> | Show or hide Format |
 
-**Top bar, sidebar and inspector**
+**Top bar, sidebar and Format**
 
 | Where | Keys | Action |
 |---|---|---|
 | Top bar | <kbd>←</kbd>, <kbd>→</kbd> | Move between controls |
 | Diagram name | <kbd>F2</kbd>, then <kbd>Enter</kbd> or <kbd>Esc</kbd> | Rename, then keep or cancel |
-| Sidebar and inspector tabs | <kbd>←</kbd>, <kbd>→</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> | Switch tabs |
+| Sidebar and Format panel tabs | <kbd>←</kbd>, <kbd>→</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> | Switch tabs |
 | Sidebar edge | <kbd>←</kbd>, <kbd>→</kbd> (<kbd>Shift</kbd> for larger steps), <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Enter</kbd> | Resize; narrowest, widest, default width |
 | Tool dock | <kbd>←</kbd>, <kbd>→</kbd>, <kbd>Home</kbd>, <kbd>End</kbd>; <kbd>Esc</kbd> | Move between tools; return to the canvas |
 | Format number fields | <kbd>↑</kbd>, <kbd>↓</kbd> (<kbd>Shift</kbd> ×10, <kbd>Alt</kbd> ×0.1); <kbd>Enter</kbd>, <kbd>Tab</kbd>; <kbd>Esc</kbd> | Change; apply; restore |
 | Format text and label field | <kbd>Enter</kbd>, <kbd>Tab</kbd>; <kbd>Shift</kbd>+<kbd>Enter</kbd>; <kbd>Esc</kbd> | Apply; new line; cancel |
-| Inspector field with nothing to apply | <kbd>Ctrl</kbd>+<kbd>Z</kbd>; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo; redo the last change to the diagram |
+| Format field with nothing to apply | <kbd>Ctrl</kbd>+<kbd>Z</kbd>; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo; redo the last change to the diagram |
 
 **Diagrams tree**
 

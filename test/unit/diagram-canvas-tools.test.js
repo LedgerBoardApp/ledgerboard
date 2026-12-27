@@ -219,7 +219,7 @@ test('the shortcut sheet covers the tools, edits, view and the shell toggles', a
   assert.deepEqual(combos('Canvas', 'Add a connected shape'), ['alt+shift+Arrows']);
   assert.deepEqual(combos('Edit', 'Auto layout'), ['mod+alt+l']);
   assert.deepEqual(combos('Edit', 'Tidy up'), ['mod+alt+t']);
-  assert.deepEqual(combos('Edit', 'Clean up connectors'), ['mod+alt+e']);
+  assert.deepEqual(combos('Edit', 'Tidy up lines'), ['mod+alt+e']);
   assert.deepEqual(combos('Mouse', 'Turn snapping off while dragging'), ['mod+Drag']);
   assert.deepEqual(combos('Mouse', 'Duplicate while moving'), ['alt+Drag a shape']);
   assert.deepEqual(combos('Mouse', 'Select all the box touches'), ['alt+Drag on canvas']);

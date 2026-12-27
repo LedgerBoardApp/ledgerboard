@@ -2,9 +2,9 @@ import { has, requireDiagram } from './diagram-document.mjs';
 import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
 import { symbolOf } from './diagram-catalog.mjs';
-import { isConnector, isNode, nodeBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
+import { distanceToPolyline, isConnector, isNode, nodeBounds, nodeOutline, pointInPolygon, polygonIntersectsBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
 import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds, roundedConnectorPath } from './diagram-routing.mjs';
-import { containerPaintOrder } from './diagram-containers.mjs';
+import { containerOf, containerPaintOrder } from './diagram-containers.mjs';
 
 // Pure scene rendering. Objects become plain element records `{tag, attrs, text?, children?}` that
 // the editor turns into DOM nodes and `serializeElement` turns into standalone SVG. Text is always
@@ -58,6 +58,15 @@ const labelCap = 240;
 const labelClearance = 3;
 const labelGap = 3;
 const labelLeaderGap = 24;
+const nearLabel = 36;
+const styledNearLabel = 48;
+const nearOffsets = [];
+for (let x = -styledNearLabel; x <= styledNearLabel; x += 4) {
+  for (let y = -styledNearLabel; y <= styledNearLabel; y += 4) {
+    if (Math.hypot(x, y) <= styledNearLabel) nearOffsets.push([x, y]);
+  }
+}
+nearOffsets.sort(([ax, ay], [bx, by]) => Math.hypot(ax, ay) - Math.hypot(bx, by));
 // Settling labels against each other: how far a label may move from its anchor, the step it slides
 // along its path in, and the cell size of the grid of placed labels.
 const labelShift = 160;
@@ -763,14 +772,20 @@ function widen([left, top, right, bottom]) {
   return [left - labelClearance, top - labelClearance, right + labelClearance, bottom + labelClearance];
 }
 
-// The nodes a connector joins and its drawn arrowheads, as page rectangles widened by the clearance a
-// label keeps from them.
+// The nodes a connector joins and its drawn arrowheads. Rectangles keep their exact clearance; other
+// outlines keep their empty corners (notably diamonds) available to a nearby label.
 function labelObstacles(objects, object, heads) {
   const rects = [...heads];
   for (const [end] of [object.from, object.to]) {
-    if (typeof end === 'string' && has(objects, end) && isNode(objects[end])) rects.push(nodeBounds(objects[end]));
+    if (typeof end !== 'string' || !has(objects, end) || !isNode(objects[end])) continue;
+    const node = objects[end];
+    const box = nodeBounds(node);
+    const outline = nodeOutline(node);
+    const rectangular = outline.length === 4 && outline.every(([x, y]) =>
+      (x === box[0] || x === box[2]) && (y === box[1] || y === box[3]));
+    rects.push(rectangular ? box : { outline, box: widen(box) });
   }
-  return rects.map(widen);
+  return rects.map(rect => Array.isArray(rect) ? widen(rect) : rect);
 }
 
 function haloBounds(x, y, layout) {
@@ -778,14 +793,41 @@ function haloBounds(x, y, layout) {
   return [x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight];
 }
 
+function outlineHits(outline, [left, top, right, bottom]) {
+  return polygonIntersectsBounds(outline, [left - labelClearance + 1e-6, top - labelClearance + 1e-6,
+    right + labelClearance - 1e-6, bottom + labelClearance - 1e-6]);
+}
+
 function clearOf([left, top, right, bottom], obstacles) {
-  return obstacles.every(rect => left >= rect[2] || right <= rect[0] || top >= rect[3] || bottom <= rect[1]);
+  return obstacles.every(rect => {
+    if (!Array.isArray(rect)) return !outlineHits(rect.outline, [left, top, right, bottom]);
+    return left >= rect[2] || right <= rect[0] || top >= rect[3] || bottom <= rect[1];
+  });
 }
 
 // How far a label centred at the anchor can reach sideways before it meets an obstacle in its band.
 function freeHalfWidth({ x, y }, halfHeight, obstacles) {
   let free = Infinity;
-  for (const [left, top, right, bottom] of obstacles) {
+  for (const obstacle of obstacles) {
+    if (!Array.isArray(obstacle)) {
+      const [, top, , bottom] = obstacle.box;
+      if (top >= y + halfHeight || bottom <= y - halfHeight) continue;
+      if (pointInPolygon([x, y], obstacle.outline)) return 0;
+      for (const sign of [-1, 1]) {
+        const hits = distance => outlineHits(obstacle.outline, sign < 0
+          ? [x - distance, y - halfHeight, x, y + halfHeight] : [x, y - halfHeight, x + distance, y + halfHeight]);
+        if (!hits(labelCap / 2)) continue;
+        let low = 0, high = labelCap / 2;
+        while (high - low > 0.25) {
+          const middle = (low + high) / 2;
+          if (hits(middle)) high = middle;
+          else low = middle;
+        }
+        free = Math.min(free, high);
+      }
+      continue;
+    }
+    const [left, top, right, bottom] = obstacle;
     if (top >= y + halfHeight || bottom <= y - halfHeight) continue;
     free = Math.min(free, left > x ? left - x : right < x ? x - right : 0);
   }
@@ -842,7 +884,7 @@ function centredWrap(text, options, single, anchor, obstacles, bundled, measure)
   const width = Math.min(labelCap, 2 * (freeHalfWidth(anchor, band, obstacles) - haloPadding));
   if (!(width > 0)) return null;
   const layout = layoutText(text, { ...options, width }, measure);
-  const fits = layout.lines.length <= maxLines && !layout.overflow;
+  const fits = layout.lines.length <= maxLines && !layout.overflow && clearOf(haloBounds(anchor.x, anchor.y, layout), obstacles);
   return fits && wordCount(layout.lines.map(line => line.text).join(' ')) === wordCount(text) ? layout : null;
 }
 
@@ -894,6 +936,33 @@ function segmentSpan({ x, y }, direction, halfWidth, halfHeight, [a, b]) {
   return [Math.max(across[0], down[0], side[0]), Math.min(across[1], down[1], side[1])];
 }
 
+function outlineSpans(anchor, direction, halfWidth, halfHeight, outline) {
+  const [dx, dy] = direction;
+  const crossings = [];
+  for (let index = 0; index < outline.length; index++) {
+    const [ax, ay] = outline[index];
+    const [bx, by] = outline[(index + 1) % outline.length];
+    const [ex, ey] = [bx - ax, by - ay];
+    const determinant = dx * ey - dy * ex;
+    if (Math.abs(determinant) < 1e-9) continue;
+    const along = ((ax - anchor.x) * ey - (ay - anchor.y) * ex) / determinant;
+    const across = ((ax - anchor.x) * dy - (ay - anchor.y) * dx) / determinant;
+    if (across >= -1e-6 && across <= 1 + 1e-6 && !crossings.some(value => Math.abs(value - along) < 1e-6)) crossings.push(along);
+  }
+  crossings.sort((a, b) => a - b);
+  const pad = Math.abs(dx) * halfWidth + Math.abs(dy) * halfHeight + labelClearance;
+  const spans = [];
+  let inside = false;
+  let enter = 0;
+  for (const crossing of crossings) {
+    if (inside) spans.push([enter, crossing + pad]);
+    else enter = crossing - pad;
+    inside = !inside;
+  }
+  if (inside) spans.push([enter, Infinity]);
+  return spans;
+}
+
 function crossesSegments({ x, y }, layout, segments) {
   const [halfWidth, halfHeight] = [layout.width / 2 + haloPadding, layout.height / 2 + haloPadding];
   return segments.some(segment => {
@@ -907,7 +976,17 @@ function crossesSegments({ x, y }, layout, segments) {
 function clearDistance(anchor, direction, halfWidth, halfHeight, obstacles, segments = []) {
   const { x, y } = anchor;
   const blocked = segments.map(segment => segmentSpan(anchor, direction, halfWidth, halfHeight, segment));
-  for (const [left, top, right, bottom] of obstacles) {
+  for (const obstacle of obstacles) {
+    if (!Array.isArray(obstacle)) {
+      const { outline } = obstacle;
+      for (let index = 0; index < outline.length; index++) {
+        const [a, b] = [outline[index], outline[(index + 1) % outline.length]].map(([x, y]) => ({ x, y }));
+        blocked.push(segmentSpan(anchor, direction, halfWidth, halfHeight, [a, b]));
+      }
+      blocked.push(...outlineSpans(anchor, direction, halfWidth, halfHeight, outline));
+      continue;
+    }
+    const [left, top, right, bottom] = obstacle;
     const across = slab(x, direction[0], left - halfWidth, right + halfWidth);
     const down = slab(y, direction[1], top - halfHeight, bottom + halfHeight);
     blocked.push([Math.max(across[0], down[0]), Math.min(across[1], down[1])]);
@@ -1012,10 +1091,10 @@ function labelPlacement(page, id, prefer, ctx) {
   const extent = layout => across * layout.width + down * layout.height + 2 * haloPadding + labelClearance;
   const fits = layout => extent(layout) <= room && !crossesSegments(anchor, layout, segments);
   if (single.width <= labelCap && fits(single) && clearOf(haloBounds(anchor.x, anchor.y, single), obstacles)) {
-    return placed({ layout: single, x: anchor.x, y: anchor.y, placement: 'center' });
+    return placed(nearbyLabel(page, id, { layout: single, x: anchor.x, y: anchor.y, placement: 'center', geometry }, obstacles, prefer, segments));
   }
   const centred = centredWrap(object.text, options, single, anchor, obstacles, room < Infinity, ctx.measure);
-  if (centred && fits(centred)) return placed({ layout: centred, x: anchor.x, y: anchor.y, placement: 'center' });
+  if (centred && fits(centred)) return placed(nearbyLabel(page, id, { layout: centred, x: anchor.x, y: anchor.y, placement: 'center', geometry }, obstacles, prefer, segments));
   const layout = single.width <= labelCap ? single : layoutText(object.text, { ...options, width: labelCap }, ctx.measure);
   const previous = typeof object.style?.labelPosition === 'number' ? null : previousLabel(ctx.previous, id);
   if (segments.length && crossesSegments(anchor, layout, segments)) {
@@ -1024,9 +1103,10 @@ function labelPlacement(page, id, prefer, ctx) {
     const choices = [layout, ...narrower];
     const sibling = siblingPlacement(geometry, choices, obstacles, segments, previous,
       choice => offsetLabel(page, id, choice, anchor, obstacles, prefer, segments, previous));
-    return placed(sibling);
+    return placed(nearbyLabel(page, id, { ...sibling, geometry }, obstacles, prefer, segments));
   }
-  return placed(offsetLabel(page, id, layout, anchor, obstacles, prefer, segments, previous));
+  const offset = offsetLabel(page, id, layout, anchor, obstacles, prefer, segments, previous);
+  return placed(nearbyLabel(page, id, { ...offset, geometry }, obstacles, prefer, segments));
 }
 
 // How far the nearest other path of connector `id`'s bundle runs from its own along the path normal,
@@ -1285,7 +1365,7 @@ function haloRect({ layout, x, y }) {
   };
 }
 
-function labelLeader(placement, object, ctx) {
+function leaderLine(placement) {
   if (placement.placement !== 'offset') return null;
   const { x, y } = placement;
   const nearest = nearestPathPosition(placement.geometry, [x, y]);
@@ -1297,19 +1377,145 @@ function labelLeader(placement, object, ctx) {
   const start = [roundUnits(Math.max(halo.x, Math.min(halo.x + halo.width, centre[0] + dx * scale))),
     roundUnits(Math.max(halo.y, Math.min(halo.y + halo.height, centre[1] + dy * scale)))];
   if (Math.hypot(nearest.x - start[0], nearest.y - start[1]) <= labelLeaderGap) return null;
+  return [start, [nearest.x, nearest.y]];
+}
+
+function segmentCrosses([ax, ay], [bx, by], [cx, cy], [dx, dy]) {
+  const [ex, ey, fx, fy] = [bx - ax, by - ay, dx - cx, dy - cy];
+  const cross = ex * fy - ey * fx;
+  if (Math.abs(cross) <= 1e-9) return false;
+  const along = ((cx - ax) * fy - (cy - ay) * fx) / cross;
+  const across = ((cx - ax) * ey - (cy - ay) * ex) / cross;
+  return along > 1e-6 && along < 1 - 1e-6 && across >= -1e-6 && across <= 1 + 1e-6;
+}
+
+const labelNodeIndex = new WeakMap();
+const labelNodeCell = 128;
+
+function labelNodes(page, [left, top, right, bottom]) {
+  if (!labelNodeIndex.has(page)) {
+    const frames = new Set(Object.values(page.objects).flatMap(object => {
+      const frame = containerOf(object)?.frame;
+      return frame ? [frame] : [];
+    }));
+    const index = new Map();
+    for (const [id, object] of Object.entries(page.objects)) {
+      if (frames.has(id) || !isNode(object)) continue;
+      const box = nodeBounds(object);
+      const outline = nodeOutline(object);
+      for (let x = Math.floor(box[0] / labelNodeCell); x <= Math.floor(box[2] / labelNodeCell); x++) {
+        for (let y = Math.floor(box[1] / labelNodeCell); y <= Math.floor(box[3] / labelNodeCell); y++) {
+          const key = `${x},${y}`;
+          if (!index.has(key)) index.set(key, []);
+          index.get(key).push({ id, box, outline });
+        }
+      }
+    }
+    labelNodeIndex.set(page, index);
+  }
+  const index = labelNodeIndex.get(page);
+  const found = new Set();
+  for (let x = Math.floor(left / labelNodeCell); x <= Math.floor(right / labelNodeCell); x++) {
+    for (let y = Math.floor(top / labelNodeCell); y <= Math.floor(bottom / labelNodeCell); y++) {
+      for (const node of index.get(`${x},${y}`) ?? []) {
+        const box = node.box;
+        if (box[0] < right && box[2] > left && box[1] < bottom && box[3] > top) found.add(node);
+      }
+    }
+  }
+  return [...found];
+}
+
+function outlineOverlapArea(outline, [left, top, right, bottom]) {
+  let polygon = outline;
+  for (const [axis, value, sign] of [[0, left, 1], [0, right, -1], [1, top, 1], [1, bottom, -1]]) {
+    const clipped = [];
+    for (let index = 0; index < polygon.length; index++) {
+      const a = polygon[index], b = polygon[(index + 1) % polygon.length];
+      const insideA = sign * (a[axis] - value) >= 0, insideB = sign * (b[axis] - value) >= 0;
+      if (insideA) clipped.push(a);
+      if (insideA !== insideB) {
+        const ratio = (value - a[axis]) / (b[axis] - a[axis]);
+        clipped.push([a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio]);
+      }
+    }
+    polygon = clipped;
+    if (!polygon.length) return 0;
+  }
+  let area = 0;
+  for (let index = 0; index < polygon.length; index++) {
+    const a = polygon[index], b = polygon[(index + 1) % polygon.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(area) / 2;
+}
+
+function coveredByNode(page, placement) {
+  const bounds = placementBounds(placement);
+  return labelNodes(page, bounds).some(({ outline }) => outlineOverlapArea(outline, bounds) > 8);
+}
+
+function leaderThroughNode(page, placement) {
+  const line = leaderLine(placement);
+  if (!line) return false;
+  const [a, b] = line;
+  const [left, top, right, bottom] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  for (const { outline } of labelNodes(page, [left, top, right, bottom])) {
+    const midpoint = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if ([a, b, midpoint].some(point => pointInPolygon(point, outline) && distanceToPolyline(point, outline, true) > 1)) return true;
+    if (outline.some((point, index) => segmentCrosses(a, b, point, outline[(index + 1) % outline.length]))) return true;
+  }
+  return false;
+}
+
+function nearbyLabel(page, id, placement, obstacles, prefer, segments) {
+  const { geometry, layout } = placement;
+  const anchor = geometry.label;
+  const distance = nearestPathPosition(geometry, [placement.x, placement.y]).distance;
+  const short = layout.width <= 120 && layout.height <= 40;
+  const bent = geometry.points.length > 2;
+  const styled = page.objects[id].style?.routing === 'elbow' && page.objects[id].style?.cornerRadius > 0;
+  if (!short || (!(bent || styled) && placement.placement !== 'offset')) return placement;
+  const covered = (bent || styled) && coveredByNode(page, placement);
+  const through = placement.placement === 'offset' && leaderThroughNode(page, placement);
+  if (!(short && (bent || styled) && (distance > nearLabel || covered)) && !through) return placement;
+  const outer = outerHalos(page, bundleOf(page, id), id, bundleOffsets(page, bundleOf(page, id), pathNormal(anchor.angle)), prefer);
+  const blockers = [...obstacles, ...outer];
+  let best = null;
+  for (const [dx, dy] of nearOffsets) {
+    if (Math.hypot(dx, dy) > (styled ? styledNearLabel : nearLabel)) break;
+    if (best && Math.hypot(dx, dy) > best.cost + 2) break;
+    const [x, y] = [anchor.x + dx, anchor.y + dy];
+    const point = nearestPathPosition(geometry, [x, y]);
+    if (styled && point.distance > 40) continue;
+    const onLine = point.distance <= 2 && clearOf(haloBounds(point.x, point.y, layout), blockers);
+    const spot = { ...placement, x: onLine ? point.x : x, y: onLine ? point.y : y, placement: onLine ? 'center' : 'offset' };
+    if (!clearOf(haloBounds(spot.x, spot.y, layout), blockers) || coveredByNode(page, spot)
+      || crossesSegments(spot, layout, segments) || leaderThroughNode(page, spot)) continue;
+    const cost = Math.hypot(spot.x - anchor.x, spot.y - anchor.y) + (onLine ? 0 : 0.1);
+    if (!best || cost < best.cost) best = { spot, cost };
+    if (best && cost <= 0.1) break;
+  }
+  return best?.spot ?? (bent || styled ? { ...placement, x: anchor.x, y: anchor.y, placement: 'center' } : placement);
+}
+
+function labelLeader(placement, object, ctx, page) {
+  const line = leaderLine(placement);
+  if (!line || leaderThroughNode(page, placement)) return null;
+  const [start, nearest] = line;
   const stroke = object.style?.stroke && object.style.stroke !== 'none' ? object.style.stroke : ctx.theme.stroke;
   return { tag: 'line', attrs: {
-    x1: String(start[0]), y1: String(start[1]), x2: String(nearest.x), y2: String(nearest.y),
+    x1: String(start[0]), y1: String(start[1]), x2: String(nearest[0]), y2: String(nearest[1]),
     stroke, 'stroke-width': '1', 'stroke-dasharray': '3 3', 'stroke-linecap': 'round',
     'pointer-events': 'none', 'aria-hidden': 'true', 'data-label-leader': 'true',
   } };
 }
 
-function connectorLabel(placement, object, ctx) {
+function connectorLabel(page, placement, object, ctx) {
   const style = object.style ?? {};
   const { layout, x, y } = placement;
   const halo = haloRect(placement);
-  const leader = labelLeader(placement, object, ctx);
+  const leader = labelLeader(placement, object, ctx, page);
   // Lines align within the label block, which is centred on the placement point.
   const shift = (factor(alignFactors, style.textAlign, 0.5) - 0.5) * layout.width;
   const lines = layout.lines.map(line => ({ ...line, x: x + shift }));
@@ -1329,7 +1535,7 @@ function legacyConnector(object, geometry, points, ctx, attrs) {
   const children = [];
   if (ctx.interactive) children.push(hitLine(points, geometry));
   const stroke = styleAttributes(object, theme, 'open', true);
-  if (geometry.fallback) {
+  if (geometry.fallback || geometry.routeUnavailable) {
     attrs['data-route-fallback'] = 'true';
     stroke['stroke-dasharray'] = '3 6';
     children.push({ tag: 'title', text: fallbackTitle });
@@ -1390,7 +1596,7 @@ function connectorChildren(page, id, object, ctx, attrs) {
   }
   for (const head of [start, end]) if (head.element) children.push(head.element);
   const label = object.text ? pageLabels(page, ctx).get(id) : null;
-  if (label) children.push(...connectorLabel(label, object, ctx));
+  if (label) children.push(...connectorLabel(page, label, object, ctx));
   return children;
 }
 

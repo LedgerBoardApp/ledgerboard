@@ -174,7 +174,7 @@ test.describe('Studio canvas keyboard', () => {
     await focusCanvas(page);
     await page.keyboard.press('Control+a');
     await expect.poll(async () => (await selection(page)).sort()).toEqual(['a', 'ab', 'b', 'c']);
-    await expect(page.locator('#studioAnnouncer')).toHaveText('4 objects selected.');
+    await expect(page.locator('#studioAnnouncer')).toHaveText('4 shapes selected.');
 
     await page.evaluate(() => window.__studio.setSelection(['a', 'c']));
     await page.keyboard.press('Control+g');
@@ -277,6 +277,7 @@ test.describe('Studio canvas keyboard', () => {
     const sheet = page.locator('dialog.studio-shortcuts');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
+    await expect(sheet).toContainText('These work while you are on the drawing. Everything the mouse does also works from the Outline and Format panels.');
     for (const label of ['Select', 'Rectangle', 'Arrow', 'Undo', 'Group / ungroup', 'Fit everything']) {
       await expect(sheet.locator('.studio-shortcuts-label', { hasText: label }).first()).toBeVisible();
     }

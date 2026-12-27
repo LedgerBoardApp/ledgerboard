@@ -1174,17 +1174,17 @@ test('forced colours replace literal pack strokes and keep literal pack fills', 
   assert.deepEqual(paint({}), ['#336699', '#ff0000']);
 });
 
-test('an unroutable elbow connector is marked as a fallback', async () => {
+test('an unroutable styled elbow is solid and only a legacy connector keeps its warning', async () => {
   const { renderObject } = await load();
   const blocked = page({
     wall: { kind: 'rect', box: [-30000, 25, 60000, 30] },
-    e: { kind: 'line', from: [1000, 40], to: [1800, 100], style: { routing: 'elbow' } },
+    e: { kind: 'line', from: [1000, 40], to: [1800, 100], style: { routing: 'elbow', stroke: '#aa0000', strokeWidth: 3 } },
   });
   const current = renderObject(blocked, 'e');
-  assert.equal(current.attrs['data-route-fallback'], 'true');
-  assert.deepEqual(current.children[0], { tag: 'title', text: 'Obstacle route unavailable; showing the authored path' });
-  assert.deepEqual([current.children[1].attrs.x, current.children[1].attrs.y, current.children[1].children[0].text], ['1400', '118', '!']);
-  assert.equal(current.children[2].attrs['stroke-dasharray'], '3 6');
+  assert.equal(current.attrs['data-route-fallback'], undefined);
+  assert.deepEqual(current.children.map(child => child.tag), ['polyline']);
+  assert.deepEqual([current.children[0].attrs.stroke, current.children[0].attrs['stroke-width']], ['#aa0000', '3']);
+  assert.equal(current.children[0].attrs['stroke-dasharray'], undefined);
   const legacy = renderObject(blocked, 'e', { version: 1, interactive: true });
   assert.equal(legacy.attrs['data-route-fallback'], 'true');
   assert.deepEqual(legacy.children.map(child => child.tag), ['polyline', 'title', 'text', 'polyline']);

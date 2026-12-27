@@ -129,7 +129,7 @@
         type: "button", role: "tab", class: "studio-pages-tab", id: `studioPageTab-${item.id}`,
         "aria-selected": String(selected), "aria-controls": "studioCanvasHost",
         tabindex: item.id === focusId ? "0" : "-1",
-        title: `${item.name}${count ? ` · ${count} ${count === 1 ? "object" : "objects"}` : " · empty"}\nDouble-click or F2 to rename`,
+        title: `${item.name}${count ? ` · ${count} ${count === 1 ? "shape" : "shapes"}` : " · empty"}\nDouble-click or F2 to rename`,
         dataset: { pageId: item.id },
         onClick: () => activate(item.id),
         onDblclick: (event) => {
@@ -235,6 +235,7 @@
       focusId = state().pageId;
       pendingFocus = true;
       schedule();
+      if (id !== 'blank') store.view?.fit?.();
       const name = state().document.pages[focusId].name;
       announce(id === 'blank' ? `Added ${name}.` : `Added ${name} page.`);
     }
@@ -277,7 +278,7 @@
       if (count > 0 && ui?.dialog?.confirm) {
         const ok = await ui.dialog.confirm({
           title: `Delete “${page.name}”?`,
-          message: `This page has ${count} ${count === 1 ? "object" : "objects"}. You can undo this.`,
+          message: `This page has ${count} ${count === 1 ? "shape" : "shapes"}. You can undo this.`,
           confirmLabel: "Delete page",
           danger: true,
         });

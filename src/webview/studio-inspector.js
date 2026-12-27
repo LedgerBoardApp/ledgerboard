@@ -102,7 +102,7 @@
       type: "button", role: "tab", class: "studio-insp-tab", id: `${id}-tab-${entry.id}`, "aria-controls": `${id}-${entry.id}`,
       dataset: { tab: entry.id, control: `tab:${entry.id}` },
     }, entry.label));
-    const tablist = el("div", { class: "studio-insp-tabs", role: "tablist", "aria-label": "Inspector" }, tabButtons);
+    const tablist = el("div", { class: "studio-insp-tabs", role: "tablist", "aria-label": "Diagram panels" }, tabButtons);
     const close = el("button", {
       type: "button", class: "studio-btn studio-btn--ghost studio-btn--icon studio-insp-close", "aria-label": "Close Format",
       title: "Close Format", dataset: { testid: "inspector-close" },
@@ -577,7 +577,7 @@
     }
 
     function mixedChip(value) {
-      return isMixed(value) ? el("span", { class: "studio-chip studio-insp-mixed", title: "The selected objects differ" }, "Mixed") : null;
+      return isMixed(value) ? el("span", { class: "studio-chip studio-insp-mixed", title: "The selected shapes differ" }, "Mixed") : null;
     }
 
     function toggleButton({ control, label, glyph, text, pressed, disabled, onClick, className = "", title }) {
@@ -1030,7 +1030,7 @@
       const parts = [];
       if (keys.has("routing")) {
         const routes = m.inspectorRoutings.map((entry) => ({ value: entry.id, name: entry.name, glyph: `fmt-route-${entry.id}` }));
-        parts.push(row("Routing", segmented({ key: "routing", label: "Routing", options: routes, value: values.routing, disabled, onPick: (next) => binding.apply("routing", next) }),
+        parts.push(row("Line shape", segmented({ key: "routing", label: "Line shape", options: routes, value: values.routing, disabled, onPick: (next) => binding.apply("routing", next) }),
           { extra: mixedChip(values.routing) }));
       }
       if (keys.has("arrowStart") && keys.has("arrowEnd")) {
@@ -1049,10 +1049,10 @@
         parts.push(row("Arrows", el("div", { class: "studio-insp-arrows" }, arrowButton(binding, "arrowStart"), swap, arrowButton(binding, "arrowEnd"))));
       }
       if (keys.has("labelPosition") && !binding.defaults) {
-        parts.push(row("Label at", sliderField({ key: "labelPosition", label: "Label position along the connector", value: values.labelPosition, min: 0, max: 1, scale: 100, unit: "%", disabled, binding }),
+        parts.push(row("Label at", sliderField({ key: "labelPosition", label: "Label position along the line", value: values.labelPosition, min: 0, max: 1, scale: 100, unit: "%", disabled, binding }),
           { extra: mixedChip(values.labelPosition) }));
       }
-      return section("Connector", ...parts);
+      return section("Line", ...parts);
     }
 
     // ---- Format: selection, arrange, geometry ----------------------------------------------------
@@ -1117,7 +1117,7 @@
         icon("lib-error", { size: 12, className: "studio-insp-counter-icon" }), counterText);
       const area = el("textarea", {
         class: "studio-input studio-insp-label-input", rows: "2", spellcheck: "true", placeholder: m.isConnector(object) ? "Add a label" : "Add text",
-        "aria-label": m.isConnector(object) ? "Connector label" : "Text", disabled: disabled ? true : undefined,
+        "aria-label": m.isConnector(object) ? "Line label" : "Text", disabled: disabled ? true : undefined,
         "aria-describedby": counterNode.id, "aria-keyshortcuts": "Enter Shift+Enter Escape", dataset: { control: `label:${objectId}` },
       });
       area.value = original;
@@ -1141,12 +1141,12 @@
         over = length.over;
       };
       const draft = trackDraft(area, {
-        control: `label:${objectId}`, label: m.isConnector(object) ? "Connector label" : "Text", applied: original, host: box,
+        control: `label:${objectId}`, label: m.isConnector(object) ? "Line label" : "Text", applied: original, host: box,
         commit: (value) => {
           const current = store.getState();
           const live = current.document?.pages?.[pageId]?.objects?.[frame ?? objectId];
           if (!live) {
-            announce("The text was not applied because its object no longer exists.");
+            announce("The text was not applied because its shape no longer exists.");
             return { ok: true, reason: "gone" };
           }
           if ((live.text ?? "") === value) return { ok: false, reason: "unchanged" };
@@ -1187,14 +1187,14 @@
       const settings = store.getState().settings ?? {};
       const tidy = actionButton({ control: "arrange:tidy", label: "Tidy up", title: `Tidy up (${keys("mod+alt+t")})`,
         glyph: "canvas-tidy", disabled: readOnly, onClick: () => store.tidy() });
-      const clean = actionButton({ control: "arrange:clean-connectors", label: "Clean up connectors", title: `Clean up connectors (${keys("mod+alt+e")})`,
+      const clean = actionButton({ control: "arrange:clean-connectors", label: "Tidy up lines", title: `Tidy up lines (${keys("mod+alt+e")})`,
         glyph: "canvas-clean", disabled: readOnly, onClick: () => store.cleanConnectors() });
       const facing = el("label", { class: "studio-insp-check" },
-        el("input", { type: "checkbox", "aria-label": "Use facing ports", checked: settings.facingPorts === true,
+        el("input", { type: "checkbox", "aria-label": "Attach lines to the nearest side", checked: settings.facingPorts === true,
           disabled: readOnly ? true : undefined, dataset: { control: "arrange:facing-ports" },
           onChange: (event) => store.setSettings({ facingPorts: event.target.checked }) }),
-        "Use facing ports");
-      return [row("Tidy", iconRow("Tidy and clean", [tidy, clean])), row("Connectors", facing)];
+        "Attach lines to the nearest side");
+      return [row("Tidy", iconRow("Tidy up", [tidy, clean])), row("Lines", facing)];
     }
 
     function arrangeSection(arrange, readOnly) {
@@ -1237,18 +1237,18 @@
       const single = ids.length === 1 ? state.page.objects[ids[0]] : null;
       const inContainer = ids.some((id) => m.containerOf(state.page.objects[m.parentGroups(state.page).get(id)]));
       const targets = m.containerTargets(state.page, ids);
-      const wrap = actionButton({ control: "arrange:wrap", label: `Wrap in container (${keys("mod+alt+g")})`, glyph: "fmt-group",
+      const wrap = actionButton({ control: "arrange:wrap", label: `Put a boundary around it (${keys("mod+alt+g")})`, glyph: "fmt-group",
         disabled: readOnly || frozen, onClick: () => store.wrapContainer() });
-      const move = actionButton({ control: "arrange:move-container", label: `Move into container (${keys("mod+alt+m")})`, glyph: "fmt-group",
+      const move = actionButton({ control: "arrange:move-container", label: `Move into a boundary (${keys("mod+alt+m")})`, glyph: "fmt-group",
         disabled: readOnly || frozen || !targets.length, onClick: () => studio.ui.menu(targets.map((target) => ({
           label: target.label, onSelect: () => store.moveIntoContainer(target.id),
-        })), { anchor: move, label: "Move into container", returnFocus: move }) });
+        })), { anchor: move, label: "Move into a boundary", returnFocus: move }) });
       move.setAttribute("aria-haspopup", "menu");
-      const remove = actionButton({ control: "arrange:remove-container", label: `Remove from container (${keys("mod+alt+u")})`, glyph: "fmt-ungroup",
+      const remove = actionButton({ control: "arrange:remove-container", label: `Remove from boundary (${keys("mod+alt+u")})`, glyph: "fmt-ungroup",
         disabled: readOnly || frozen || !inContainer, onClick: () => store.removeFromContainer() });
       const fit = m.containerOf(single) ? actionButton({ control: "arrange:fit-container", label: "Fit to contents", glyph: "fmt-fit-text",
         disabled: readOnly || frozen, pressed: m.containerFits(single), onClick: () => store.setContainerFit(ids[0], !m.containerFits(single)) }) : null;
-      parts.push(row("Containers", iconRow("Containers", [wrap, move, remove, fit].filter(Boolean))));
+      parts.push(row("Boundaries", iconRow("Boundaries", [wrap, move, remove, fit].filter(Boolean))));
       return section("Arrange", ...parts);
     }
 
@@ -1465,7 +1465,7 @@
       const selected = (entryId) => selection.includes(entryId) || expanded.has(entryId);
       const hint = el("p", { class: "studio-insp-hint" });
       const filter = el("input", {
-        type: "search", class: "studio-input studio-insp-outline-filter", placeholder: "Filter objects", "aria-label": "Filter objects",
+        type: "search", class: "studio-input studio-insp-outline-filter", placeholder: "Find in the list", "aria-label": "Find in the list",
         "aria-keyshortcuts": ariaKeys("mod+f"), autocomplete: "off", spellcheck: "false", value: outline.filter, dataset: { control: "outline-filter" },
       });
       panel.append(el("div", { class: "studio-insp-outline-head" }, hint,
@@ -1473,17 +1473,17 @@
           el("kbd", {}, "↑↓"), " move ", el("kbd", {}, "Enter"), " show ", el("kbd", {}, "F2"), " edit ", el("kbd", {}, deleteKey), " remove"),
         all.length ? el("label", { class: "studio-insp-outline-search" }, icon("search", { size: 14, className: "studio-insp-outline-search-icon" }), filter) : null));
       if (!all.length) {
-        hint.textContent = `${plural(0, "object")} in reading order.`;
+        hint.textContent = `${plural(0, "shape")} in reading order.`;
         panel.append(emptyState("fmt-kind-shape", "This page is empty", "Shapes you add appear here in reading order."));
         return;
       }
       const list = el("div", {
         class: "studio-insp-outline studio-scroll", role: "listbox", tabindex: "0", "aria-multiselectable": "true",
-        "aria-label": `Objects on ${page.name}, in reading order`, dataset: { control: "outline-list" },
+        "aria-label": `Shapes on ${page.name}, in reading order`, dataset: { control: "outline-list" },
         "aria-keyshortcuts": ariaKeys("ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Space", "Enter", "F2", "Delete", "mod+f"),
       });
       const sizer = el("div", { class: "studio-insp-outline-sizer", role: "none" });
-      const none = el("p", { class: "studio-insp-hint studio-insp-outline-none", hidden: true }, "No objects match the filter.");
+      const none = el("p", { class: "studio-insp-hint studio-insp-outline-none", hidden: true }, "No shapes match the filter.");
       list.append(sizer);
       panel.append(list, none);
       let entries = [];
@@ -1529,8 +1529,8 @@
       function refresh({ follow = false } = {}) {
         entries = m.inspectorFilterEntries(all, outline.filter);
         hint.textContent = outline.filter.trim()
-          ? `${entries.length} of ${plural(all.length, "object")} match.`
-          : `${plural(all.length, "object")} in reading order.`;
+          ? `${entries.length} of ${plural(all.length, "shape")} match.`
+          : `${plural(all.length, "shape")} in reading order.`;
         list.hidden = !entries.length;
         none.hidden = Boolean(entries.length);
         sizer.style.setProperty("height", `${entries.length * OUTLINE_ROW}px`);
@@ -1733,7 +1733,7 @@
       if (layerRow.count > 0) {
         const ok = await studio.ui.dialog.confirm({
           title: `Delete layer “${layerRow.name}”?`,
-          message: `Its ${plural(layerRow.count, "object")} will move to the Base layer.`,
+          message: `Its ${plural(layerRow.count, "shape")} will move to the Base layer.`,
           confirmLabel: "Delete layer", danger: true,
         });
         if (!ok) return;
@@ -1794,7 +1794,7 @@
         }, el("span", { class: "studio-insp-layer-dot", "aria-hidden": "true" })),
         el("button", {
           type: "button", class: "studio-insp-layer-name", title: readOnly ? name : `${name} — double-click or F2 to rename`,
-          "aria-label": `${name}, ${plural(layerRow.count, "object")}${layerRow.active ? ", active" : ""}${layerRow.hidden ? ", hidden" : ""}${layerRow.locked ? ", locked" : ""}`,
+          "aria-label": `${name}, ${plural(layerRow.count, "shape")}${layerRow.active ? ", active" : ""}${layerRow.hidden ? ", hidden" : ""}${layerRow.locked ? ", locked" : ""}`,
           dataset: { control: `layer:${layerRow.id}:name` },
           onClick: () => store.layer.setActive(layerRow.id),
           onDblclick: () => {
@@ -1845,14 +1845,14 @@
       const move = el("button", {
         type: "button", class: "studio-btn studio-btn--small studio-insp-layer-assign", "aria-haspopup": "menu",
         disabled: readOnly || !targets.length ? true : undefined, dataset: { control: "layers:assign" },
-      }, icon("fmt-layers", { size: 14 }), ids.length ? `Move ${plural(ids.length, "object")} to…` : "Move selection to…");
+      }, icon("fmt-layers", { size: 14 }), ids.length ? `Move ${plural(ids.length, "shape")} to…` : "Move selection to…");
       move.addEventListener("click", () => studio.ui.menu(targets.map((layerRow) => ({
         id: layerRow.id, label: layerRow.name, onSelect: () => store.layer.assign(undefined, layerRow.id),
       })), { anchor: move, label: "Move selection to layer", returnFocus: move }));
       panel.append(el("div", { class: "studio-insp-layers-foot" }, move,
         ids.length
-          ? (rows.length > 1 || readOnly ? null : el("p", { class: "studio-insp-hint" }, "Add a layer to move objects between layers."))
-          : el("p", { class: "studio-insp-hint" }, "Select objects on the canvas to move them between layers.")));
+          ? (rows.length > 1 || readOnly ? null : el("p", { class: "studio-insp-hint" }, "Add a layer to move shapes between layers."))
+          : el("p", { class: "studio-insp-hint" }, "Select shapes on the drawing to move them between layers.")));
     }
 
     // ---- Wiring -------------------------------------------------------------------------------------

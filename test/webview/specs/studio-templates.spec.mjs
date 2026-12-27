@@ -24,6 +24,8 @@ test('Home opens one grid of 17 starting points with pictures and keyboard focus
   const flow = card(page, 'Flowchart');
   await expect(flow.locator('svg.studio-start-thumb')).toBeVisible();
   await expect(flow.locator('svg.studio-start-thumb')).toContainText('Ready?');
+  const lanes = card(page, 'Swimlanes').locator('svg.studio-start-thumb');
+  for (const label of ['Customer', 'Support', 'Finance', 'Yes', 'No']) await expect(lanes).toContainText(label);
   for (const dark of [false, true]) {
     await page.evaluate(on => document.body.classList.toggle('vscode-dark', on), dark);
     await expect.poll(() => lowContrastText(page, '.studio-start-dialog')).toEqual([]);
@@ -123,5 +125,18 @@ test('Add template page stays disabled for a full or read-only diagram', async (
     for (let index = 2; index <= 32; index++) store.addPage();
   });
   await expect(page.getByRole('button', { name: 'Add template page' })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('a drawing added as a page fits the canvas like a new diagram', async ({ page }) => {
+  const errors = await openDiagrams(page, { seed: libraryEntries(), viewport: { width: 1280, height: 720 } });
+  await openFromTree(page, 'Checkout flow');
+  await page.getByRole('button', { name: 'Add template page' }).click();
+  await gallery(page).getByRole('button', { name: 'Swimlanes', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const host = document.getElementById('studioCanvasHost').getBoundingClientRect();
+    const frame = document.querySelector('#studioScene [data-object-id="customer"]').getBoundingClientRect();
+    return frame.left >= host.left + 12 && frame.right <= host.right - 12 && frame.top >= host.top && frame.bottom <= host.bottom;
+  })).toBe(true);
   expect(errors).toEqual([]);
 });

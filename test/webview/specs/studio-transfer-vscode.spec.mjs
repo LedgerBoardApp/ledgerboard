@@ -260,7 +260,7 @@ test.describe('Studio interchange in VS Code', () => {
     const dialog = transferDialog(page, 'Paste changes (JSON)');
     await dialog.getByLabel('Changes (JSON)').fill(JSON.stringify(proposal));
     await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
-    await expect(dialog.getByRole('status')).toContainText('hidden or locked object');
+    await expect(dialog.getByRole('status')).toContainText('hidden or locked shape');
     await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
     await page.keyboard.press('Escape');
     expect(Object.keys((await studioState(page)).objects)).toHaveLength(3);
@@ -277,7 +277,7 @@ test.describe('Studio interchange in VS Code', () => {
     const outgoing = dialog.getByLabel('Exact payload to send');
     const send = dialog.getByRole('button', { name: 'Approve and send' });
     await expect(description).toBeFocused();
-    await expect(dialog.getByRole('status')).toContainText('Scope: editable shapes and their connectors on the current page.');
+    await expect(dialog.getByRole('status')).toContainText('Scope: editable shapes and their lines on the current page.');
     await description.fill('Add a queue');
     await review.press('Enter');
     await expect(outgoing).toBeFocused();

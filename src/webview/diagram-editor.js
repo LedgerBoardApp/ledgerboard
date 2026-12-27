@@ -1757,8 +1757,8 @@
         onStateChange();
         if (requesting) {
           elements.diagramTransferStatus.textContent = transfer.selection.length
-            ? "Scope: selected editable shapes and the connectors between them."
-            : "Scope: editable shapes and their connectors on the current page.";
+            ? "Scope: selected editable shapes and the lines between them."
+            : "Scope: editable shapes and their lines on the current page.";
         }
         elements.diagramTransferSource.focus();
       } else if (mode === "png") {
@@ -1931,7 +1931,7 @@
         const visible = model.visibleDiagramPage(page);
         const existing = [...affected].filter((id) => Object.hasOwn(page.objects, id));
         if (existing.some((id) => !Object.hasOwn(visible.objects, id)) || model.lockedInSelection(page, existing)) {
-          throw new Error("The proposal would change a hidden or locked object. Show or unlock its layer before reviewing.");
+          throw new Error("The proposal would change a hidden or locked shape. Show or unlock its layer before reviewing.");
         }
       }
     }

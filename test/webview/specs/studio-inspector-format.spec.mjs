@@ -229,7 +229,7 @@ test.describe('Studio inspector: Format', () => {
 
   test('shows mixed values for a multi-selection and edits every selected object', async ({ page }) => {
     await openStudio(page, { doc: simpleDiagram(), selection: ['a', 'b'] });
-    await expect(inspector(page).locator('.studio-insp-summary')).toContainText('2 objects');
+    await expect(inspector(page).locator('.studio-insp-summary')).toContainText('2 shapes');
     const fillRow = inspector(page).locator('.studio-insp-row', { has: page.getByRole('group', { name: 'Fill', exact: true }) });
     await expect(fillRow.locator('.studio-insp-mixed')).toHaveText('Mixed');
     await expect(group(page, 'Fill').locator('[aria-pressed="true"]')).toHaveCount(0);
@@ -280,9 +280,10 @@ test.describe('Studio inspector: Format', () => {
   test('edits connector routing, arrowheads and label position', async ({ page }) => {
     await openStudio(page, { doc: simpleDiagram(), selection: ['ab'] });
     await expect(inspector(page).locator('.studio-insp-summary')).toContainText('Arrow');
-    await group(page, 'Routing').getByRole('button', { name: 'Elbow' }).click();
+    await expect(inspector(page).getByRole('button', { name: 'Line', exact: true })).toHaveAttribute('title', 'Hide line');
+    await group(page, 'Line shape').getByRole('button', { name: 'Right angles' }).click();
     await expect.poll(() => style(page, 'ab').then((value) => value.routing)).toBe('elbow');
-    await expect(group(page, 'Routing').getByRole('button', { name: 'Elbow' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(group(page, 'Line shape').getByRole('button', { name: 'Right angles' })).toHaveAttribute('aria-pressed', 'true');
 
     await inspector(page).getByRole('button', { name: /^End arrowhead:/ }).click();
     const picker = page.locator('.studio-insp-arrow-pop');
@@ -299,8 +300,8 @@ test.describe('Studio inspector: Format', () => {
     await button(page, 'Swap arrowheads').click();
     await expect.poll(() => style(page, 'ab').then((value) => [value.arrowStart, value.arrowEnd])).toEqual(['diamond', 'none']);
 
-    await field(page, 'Label position along the connector').fill('25');
-    await field(page, 'Label position along the connector').press('Enter');
+    await field(page, 'Label position along the line').fill('25');
+    await field(page, 'Label position along the line').press('Enter');
     await expect.poll(() => style(page, 'ab').then((value) => value.labelPosition)).toBe(0.25);
   });
 

@@ -503,7 +503,7 @@
     }
 
     function reconnect(id, key, target) {
-      return edit((document, pageId) => m.reconnectEdit(document, pageId, id, key, target), "Connector updated.");
+      return edit((document, pageId) => m.reconnectEdit(document, pageId, id, key, target), "Line updated.");
     }
 
     function setRouting(ids, routing) {
@@ -511,7 +511,7 @@
         const connectors = list.filter((id) => ["arrow", "line"].includes(document.pages[pageId].objects[id]?.kind));
         if (!connectors.length) return { operations: [], select: list };
         return combine(document, connectors.map((id) => (working) => m.connectorRouteEdit(working, pageId, id, routing)));
-      }, "Connector routing updated.", ids);
+      }, "Line shape updated.", ids);
     }
 
     /**
@@ -542,7 +542,7 @@
     function remove(ids) {
       const chosen = selectionFor(ids);
       return selected((document, pageId, list) => m.removeEdit(document, pageId, list),
-        (built) => `Deleted ${plural(built.operations.filter((op) => op.op === "removeObject").length, "object")}.`, chosen,
+        (built) => `Deleted ${plural(built.operations.filter((op) => op.op === "removeObject").length, "shape")}.`, chosen,
         { select: [] });
     }
 
@@ -559,17 +559,17 @@
     }
 
     function wrapContainer() {
-      return selected((document, pageId, list) => m.wrapContainerEdit(document, pageId, list), "Wrapped in container.",
+      return selected((document, pageId, list) => m.wrapContainerEdit(document, pageId, list), "Put a boundary around it.",
         undefined, { membershipNotice: false });
     }
 
     function moveIntoContainer(target) {
       return selected((document, pageId, list) => m.moveIntoContainerEdit(document, pageId, list, target),
-        () => `Moved into container ${m.containerName(state.page, target)}.`, undefined, { membershipNotice: false });
+        () => `Moved into boundary ${m.containerName(state.page, target)}.`, undefined, { membershipNotice: false });
     }
 
     function removeFromContainer() {
-      return selected((document, pageId, list) => m.removeFromContainerEdit(document, pageId, list), "Removed from container.",
+      return selected((document, pageId, list) => m.removeFromContainerEdit(document, pageId, list), "Removed from boundary.",
         undefined, { membershipNotice: false });
     }
 
@@ -614,13 +614,13 @@
       const settings = state.settings;
       return tidyCommand((document, pageId, list) => m.tidyEdit(document, pageId, list, {
         snap: settings.snap !== false, gridSize: settings.gridSize ?? 20,
-      }), (built) => `Tidied up ${plural(built.moved, "object")}.`, ids);
+      }), (built) => `Tidied up ${plural(built.moved, "shape")}.`, ids);
     }
 
     function cleanConnectors(ids) {
       return tidyCommand((document, pageId, list) => m.cleanConnectorsEdit(document, pageId, list, {
         facingPorts: state.settings.facingPorts === true,
-      }), (built) => `Cleaned up ${plural(built.cleaned, "connector")}.`, ids);
+      }), (built) => `Tidied up ${plural(built.cleaned, "line")}.`, ids);
     }
 
     function writeClipboard(text) {
@@ -640,7 +640,7 @@
       const payload = m.copyPayload(state.document, state.pageId, state.selection);
       if (!payload) return blocked("empty");
       writeClipboard(payload);
-      announce(`Copied ${plural(state.selection.length, "object")}.`);
+      announce(`Copied ${plural(state.selection.length, "shape")}.`);
       return result(true, { text: payload });
     }
 
@@ -728,7 +728,7 @@
       toggleVisible: (id) => layerCommand("toggleVisible", id, undefined, "Layer visibility changed."),
       toggleLocked: (id) => layerCommand("toggleLocked", id, undefined, "Layer lock changed."),
       move: (id, step) => layerCommand("move", id, step, "Layer order updated."),
-      remove: (id) => layerCommand("remove", id, undefined, "Layer deleted. Its objects moved to Base."),
+      remove: (id) => layerCommand("remove", id, undefined, "Layer deleted. Its shapes moved to Base."),
       assign: (ids, layerId) => selected((document, pageId, list) => m.assignLayerEdit(document, pageId, list, layerId),
         "Moved to layer.", ids),
     });

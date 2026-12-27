@@ -280,7 +280,7 @@ test('the selection summary names one object or counts several by kind', async (
   assert.deepEqual(inspectorSummary(diagram, ['b']), { title: 'Document', detail: '', count: 1 });
   assert.deepEqual(inspectorSummary(diagram, ['s']), { title: 'Front Door', detail: '', count: 1 });
   assert.deepEqual(inspectorSummary(diagram, ['a', 'b', 't', 'c', 'i', 'g']), {
-    title: '6 objects', detail: '2 shapes, 1 text, 1 connector, 1 pen stroke, 1 group', count: 6,
+    title: '6 shapes', detail: '2 shapes, 1 text, 1 line, 1 pen stroke, 1 group', count: 6,
   });
 });
 

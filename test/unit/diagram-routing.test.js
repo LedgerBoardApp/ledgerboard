@@ -232,7 +232,7 @@ test('blocked elbows fall back: legacy to straight pins, styled to an orthogonal
   styled.objects.block = block;
   styled.order.push('block');
   const geometry = api.connectorGeometry(styled, 'e');
-  assert.deepEqual([geometry.routed, geometry.fallback], [true, true]);
+  assert.deepEqual([geometry.routed, geometry.fallback, geometry.routeUnavailable], [true, false, true]);
   assert.deepEqual(xy(geometry), [[140, 30], [160, 30], [160, 230], [260, 230]]);
 
   const vertical = lowered({ from: ['a', 'south'], to: ['b', 'north'], style: { routing: 'elbow' } });

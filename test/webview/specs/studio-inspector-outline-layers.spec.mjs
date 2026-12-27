@@ -82,7 +82,7 @@ test.describe('Studio inspector: Outline', () => {
       'Rectangle Gamma',
       'Arrow calls, from Alpha to Beta',
     ]);
-    await expect(inspector(page).getByText('4 objects in reading order.')).toBeVisible();
+    await expect(inspector(page).getByText('4 shapes in reading order.')).toBeVisible();
     await expect(option(page, /^Ellipse Beta/)).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => activeOption(page)).toMatch(/^Ellipse Beta/);
     await expect(option(page, /^Rectangle Alpha/)).toHaveAttribute('aria-selected', 'false');
@@ -187,7 +187,7 @@ test.describe('Studio inspector: Outline', () => {
       return Math.min(...times);
     });
     expect(opened).toBeLessThan(50);
-    await expect(inspector(page).getByText('1999 objects in reading order.')).toBeVisible();
+    await expect(inspector(page).getByText('1999 shapes in reading order.')).toBeVisible();
     const options = outline(page).getByRole('option');
     const rendered = () => options.count();
     expect(await rendered()).toBeLessThan(80);
@@ -236,10 +236,10 @@ test.describe('Studio inspector: Outline', () => {
     // Ctrl+F filters; Arrow Down returns to the list; Escape clears the filter.
     await outline(page).focus();
     await page.keyboard.press('Control+F');
-    const filter = inspector(page).getByRole('searchbox', { name: 'Filter objects' });
+    const filter = inspector(page).getByRole('searchbox', { name: 'Find in the list' });
     await expect(filter).toBeFocused();
     await filter.fill('item 1234');
-    await expect(inspector(page).getByText('1 of 1999 objects match.')).toBeVisible();
+    await expect(inspector(page).getByText('1 of 1999 shapes match.')).toBeVisible();
     await expect(options).toHaveCount(1);
     await page.keyboard.press('ArrowDown');
     await expect(outline(page)).toBeFocused();
@@ -248,7 +248,7 @@ test.describe('Studio inspector: Outline', () => {
     await filter.focus();
     await page.keyboard.press('Escape');
     await expect(filter).toHaveValue('');
-    await expect(inspector(page).getByText('1999 objects in reading order.')).toBeVisible();
+    await expect(inspector(page).getByText('1999 shapes in reading order.')).toBeVisible();
     await expect.poll(() => active('aria-posinset')).toBe('1235');
     await expect.poll(inView).toBe(true);
 
@@ -284,7 +284,7 @@ test.describe('Studio inspector: Outline', () => {
     doc.pages.p2 = { name: 'Blank', objects: {}, order: [] };
     doc.pageOrder.push('p2');
     await openStudio(page, { doc });
-    const tabs = inspector(page).getByRole('tablist', { name: 'Inspector' });
+    const tabs = inspector(page).getByRole('tablist', { name: 'Diagram panels' });
     const format = tabs.getByRole('tab', { name: 'Format' });
     await format.click();
     await expect(format).toHaveAttribute('aria-selected', 'true');
@@ -314,8 +314,8 @@ test.describe('Studio inspector: Layers', () => {
     const list = inspector(page).getByRole('list', { name: 'Layers on Page 1, top first' });
     await expect(list.getByRole('listitem')).toHaveCount(2);
     await expect(list.locator('.studio-insp-layer-label')).toHaveText(['Notes', 'Base']);
-    await expect(inspector(page).getByRole('button', { name: 'Base, 3 objects, active' })).toBeVisible();
-    await expect(inspector(page).getByRole('button', { name: 'Notes, 1 object' })).toBeVisible();
+    await expect(inspector(page).getByRole('button', { name: 'Base, 3 shapes, active' })).toBeVisible();
+    await expect(inspector(page).getByRole('button', { name: 'Notes, 1 shape' })).toBeVisible();
     await expect(inspector(page).getByRole('button', { name: 'Draw on Base' })).toHaveAttribute('aria-pressed', 'true');
 
     await inspector(page).getByRole('button', { name: 'Draw on Notes' }).click();
@@ -327,7 +327,7 @@ test.describe('Studio inspector: Layers', () => {
     await hide.click();
     await expect.poll(() => layers(page).then((list) => list[1].hidden)).toBe(true);
     await expect(inspector(page).getByRole('button', { name: 'Hide Notes' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(inspector(page).getByRole('button', { name: 'Notes, 1 object, active, hidden' })).toBeVisible();
+    await expect(inspector(page).getByRole('button', { name: 'Notes, 1 shape, active, hidden' })).toBeVisible();
     await inspector(page).getByRole('button', { name: 'Hide Notes' }).click();
     await expect.poll(() => layers(page).then((list) => list[1].hidden)).toBe(false);
 
@@ -348,7 +348,7 @@ test.describe('Studio inspector: Layers', () => {
     await rename.fill('Callouts');
     await rename.press('Enter');
     await expect.poll(() => layers(page).then((list) => list.map((layer) => layer.name))).toEqual(['Base', 'Notes', 'Callouts']);
-    await expect(inspector(page).getByRole('button', { name: 'Callouts, 0 objects, active' })).toBeFocused();
+    await expect(inspector(page).getByRole('button', { name: 'Callouts, 0 shapes, active' })).toBeFocused();
 
     await page.keyboard.press('ArrowDown');
     await expect(inspector(page).getByRole('button', { name: /^Notes, / })).toBeFocused();
@@ -377,24 +377,24 @@ test.describe('Studio inspector: Layers', () => {
     await menu.getByRole('menuitem', { name: 'Move up' }).click();
     await expect.poll(() => layers(page).then((list) => list.map((layer) => layer.id))).toEqual(['notes', 'base', expect.any(String)]);
 
-    const move = inspector(page).getByRole('button', { name: 'Move 1 object to…' });
+    const move = inspector(page).getByRole('button', { name: 'Move 1 shape to…' });
     await move.click();
     await page.getByRole('menu', { name: 'Move selection to layer' }).getByRole('menuitem', { name: 'Sticky notes' }).click();
     await expect.poll(() => layerOf(page, 'a')).toBe('notes');
     await select(page, []);
     await expect(inspector(page).getByRole('button', { name: 'Move selection to…' })).toBeDisabled();
-    await expect(inspector(page).getByText('Select objects on the canvas to move them between layers.')).toBeVisible();
+    await expect(inspector(page).getByText('Select shapes on the drawing to move them between layers.')).toBeVisible();
   });
 
   test('explains how to move objects when the page has a single layer', async ({ page }) => {
     await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });
     await inspectorTab(page, 'Layers');
-    await expect(inspector(page).getByRole('button', { name: 'Move 1 object to…' })).toBeDisabled();
-    await expect(inspector(page).getByText('Add a layer to move objects between layers.')).toBeVisible();
+    await expect(inspector(page).getByRole('button', { name: 'Move 1 shape to…' })).toBeDisabled();
+    await expect(inspector(page).getByText('Add a layer to move shapes between layers.')).toBeVisible();
     await inspector(page).getByRole('button', { name: 'Add layer' }).click();
     await inspector(page).getByRole('textbox', { name: /^Rename layer / }).press('Enter');
-    await expect(inspector(page).getByRole('button', { name: 'Move 1 object to…' })).toBeEnabled();
-    await expect(inspector(page).getByText('Add a layer to move objects between layers.')).toHaveCount(0);
+    await expect(inspector(page).getByRole('button', { name: 'Move 1 shape to…' })).toBeEnabled();
+    await expect(inspector(page).getByText('Add a layer to move shapes between layers.')).toHaveCount(0);
   });
 
   test('deletes a layer after confirmation and moves its objects to Base', async ({ page }) => {
@@ -405,7 +405,7 @@ test.describe('Studio inspector: Layers', () => {
     await page.keyboard.press('Delete');
     const dialog = page.getByRole('dialog', { name: 'Delete layer “Notes”?' });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('Its 1 object will move to the Base layer.');
+    await expect(dialog).toContainText('Its 1 shape will move to the Base layer.');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
     await expect.poll(() => layers(page).then((list) => list.length)).toBe(2);
@@ -444,11 +444,11 @@ test.describe('Studio inspector: Layers', () => {
     await expect(rename).toBeFocused();
     await rename.fill('Services');
     await rename.press('Enter');
-    await inspector(page).getByRole('button', { name: 'Move 1 object to…' }).press('Enter');
+    await inspector(page).getByRole('button', { name: 'Move 1 shape to…' }).press('Enter');
     await page.getByRole('menu', { name: 'Move selection to layer' }).getByRole('menuitem', { name: 'Services' }).press('Enter');
     const services = await layers(page).then((list) => list.find((layer) => layer.name === 'Services').id);
     await expect.poll(() => layerOf(page, 'b')).toBe(services);
-    await expect(inspector(page).getByRole('button', { name: /^Services, 1 object/ })).toBeVisible();
+    await expect(inspector(page).getByRole('button', { name: /^Services, 1 shape/ })).toBeVisible();
 
     await inspector(page).getByRole('button', { name: /^Services, / }).press('Shift+F10');
     await page.getByRole('menu', { name: 'Services layer actions' }).getByRole('menuitem', { name: 'Move down' }).press('Enter');
@@ -482,7 +482,7 @@ test.describe('Studio inspector: Layers', () => {
 
     await reopenFile(page, entry);
     await inspectorTab(page, 'Layers');
-    await expect(inspector(page).getByRole('button', { name: /^Services, 1 object(, active)?, hidden, locked$/ })).toBeVisible();
+    await expect(inspector(page).getByRole('button', { name: /^Services, 1 shape(, active)?, hidden, locked$/ })).toBeVisible();
     await inspector(page).getByRole('button', { name: 'Hide Services' }).press('Space');
     await inspector(page).getByRole('button', { name: 'Lock Services' }).press('Space');
     await inspector(page).getByRole('button', { name: 'Draw on Services' }).press('Enter');

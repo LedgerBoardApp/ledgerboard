@@ -530,7 +530,7 @@ export const builtInShapePacks = deepFreeze([
   {
     format: 1, id: 'basic', name: 'Basic shapes', ...provenance,
     categories: [{ id: 'shapes', name: 'Shapes' }, { id: 'callouts', name: 'Callouts' }, { id: 'arrows', name: 'Block arrows' },
-      { id: 'containers', name: 'Containers' }],
+      { id: 'containers', name: 'Boundaries' }],
     shapes: basicShapes(),
   },
   {

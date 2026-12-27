@@ -49,7 +49,7 @@ export const inspectorSketchLevels = freeze([
   { value: 0, name: 'Clean' }, { value: 1, name: 'Sketchy' }, { value: 2, name: 'Rough' },
 ]);
 export const inspectorDashes = freeze([{ id: 'solid', name: 'Solid' }, { id: 'dashed', name: 'Dashed' }, { id: 'dotted', name: 'Dotted' }]);
-export const inspectorRoutings = freeze([{ id: 'straight', name: 'Straight' }, { id: 'elbow', name: 'Elbow' }, { id: 'curve', name: 'Curved' }]);
+export const inspectorRoutings = freeze([{ id: 'straight', name: 'Straight' }, { id: 'elbow', name: 'Right angles' }, { id: 'curve', name: 'Curved' }]);
 export const inspectorArrowheads = freeze([
   { id: 'none', name: 'None' }, { id: 'arrow', name: 'Arrow' }, { id: 'triangle', name: 'Triangle' },
   { id: 'triangleOpen', name: 'Open triangle' }, { id: 'diamond', name: 'Diamond' }, { id: 'diamondOpen', name: 'Open diamond' },
@@ -359,7 +359,7 @@ function plural(count, one, many) {
 }
 
 function categoryOf(object) {
-  if (object.kind === 'group') return 'group';
+  if (object.kind === 'group') return containerOf(object) ? 'boundary' : 'group';
   if (object.kind === 'text') return 'text';
   if (isNode(object)) return 'shape';
   if (isConnector(object)) return 'connector';
@@ -367,13 +367,13 @@ function categoryOf(object) {
 }
 
 const categoryNames = Object.freeze({
-  shape: ['shape', 'shapes'], text: ['text', 'texts'], connector: ['connector', 'connectors'],
-  ink: ['pen stroke', 'pen strokes'], group: ['group', 'groups'],
+  shape: ['shape', 'shapes'], text: ['text', 'texts'], connector: ['line', 'lines'],
+  ink: ['pen stroke', 'pen strokes'], group: ['group', 'groups'], boundary: ['boundary', 'boundaries'],
 });
 
 /**
  * A summary of the selection: `{title, detail, count}`. One object shows its kind and label; several
- * show a count and a breakdown such as `2 shapes, 1 connector`. Null for an empty selection.
+ * show a count and a breakdown such as `2 shapes, 1 line`. Null for an empty selection.
  */
 export function inspectorSummary(page, ids) {
   const present = ids.filter(id => has(page.objects, id));
@@ -381,7 +381,7 @@ export function inspectorSummary(page, ids) {
   if (present.length === 1) {
     const [id] = present;
     const object = page.objects[id];
-    if (containerOf(object)) return { title: 'Container', detail: containerName(page, id), count: 1 };
+    if (containerOf(object)) return { title: 'Boundary', detail: containerName(page, id), count: 1 };
     if (object.shape?.startsWith('services.') && object.text?.trim()) return { title: object.text.trim().split('\n')[0].slice(0, 80), detail: '', count: 1 };
     const label = objectLabel(object, id);
     const fallback = `${kindName(object)} ${id}`;
@@ -395,7 +395,7 @@ export function inspectorSummary(page, ids) {
   }
   const detail = Object.keys(categoryNames).filter(key => counts.has(key))
     .map(key => plural(counts.get(key), ...categoryNames[key])).join(', ');
-  return { title: plural(present.length, 'object', 'objects'), detail, count: present.length };
+  return { title: plural(present.length, 'shape', 'shapes'), detail, count: present.length };
 }
 
 function movable(object) {

@@ -604,7 +604,7 @@
       const fresh = fallbacks.scope === scope && [...fallen].some((id) => !fallbacks.ids.has(id));
       fallbacks.scope = scope;
       fallbacks.ids = fallen;
-      if (fresh && !membershipAnnouncement) announce("Could not avoid every obstacle. The connector follows its pinned points instead.");
+      if (fresh && !membershipAnnouncement) announce("This line may cross a shape.");
     }
 
     function hasContent(page) {
@@ -1727,12 +1727,12 @@
       return (state.selection ?? []).filter((id) => page?.objects[id]);
     }
     function objectName(object) {
-      if (!object) return "Object";
-      let type = "Object";
+      if (!object) return "Shape";
+      let type = "Shape";
       if (object.kind === "text") type = "Text";
       else if (m.isNode(object)) type = m.resolveShape?.(m.shapeRef(object))?.name ?? "Shape";
       else if (m.isConnector(object)) type = object.kind === "line" ? "Line" : "Arrow";
-      else if (object.kind === "group") type = m.containerOf(object) ? "Container" : "Group";
+      else if (object.kind === "group") type = m.containerOf(object) ? "Boundary" : "Group";
       else if (object.kind === "ink") type = "Drawing";
       const text = typeof object.text === "string" ? object.text.trim().split("\n")[0].slice(0, 40) : "";
       return text ? `${type} “${text}”` : type;
@@ -1740,7 +1740,7 @@
     function describeSelection() {
       const ids = selectedIds();
       if (!ids.length) return "Nothing selected.";
-      if (ids.length > 1) return `${ids.length} objects selected.`;
+      if (ids.length > 1) return `${ids.length} shapes selected.`;
       return `${objectName(state.page.objects[ids[0]])} selected.`;
     }
 
@@ -2528,7 +2528,7 @@
             g.sg.cancel();
             return;
           }
-          g.sg.commit({ operations: g.data.operations, select: [g.data.id] }, "Connector updated.", { reviewed: true });
+          g.sg.commit({ operations: g.data.operations, select: [g.data.id] }, "Line updated.", { reviewed: true });
         },
       };
     }
@@ -2581,7 +2581,7 @@
             g.sg.cancel();
             return;
           }
-          g.sg.commit({ operations: built.operations, select: [id] }, "Connector updated.", { reviewed: true });
+          g.sg.commit({ operations: built.operations, select: [id] }, "Line updated.", { reviewed: true });
         },
       };
     }
@@ -3621,7 +3621,7 @@
       const ids = selectedIds();
       if (!ids.length) return false;
       if (ids.length > 1) {
-        announce("Select one object to edit its text.");
+        announce("Select one shape to edit its text.");
         return true;
       }
       const object = state.page.objects[ids[0]];
@@ -3740,7 +3740,7 @@
       const ids = selectedIds();
       const object = ids.length ? state.page.objects[ids[0]] : null;
       if (!object || object.kind === "group") {
-        announce(object ? "Select a shape, text or connector to copy its style." : m.studioBlockedMessage("empty"));
+        announce(object ? "Select a shape, text or line to copy its style." : m.studioBlockedMessage("empty"));
         return;
       }
       styleClip = { style: structuredClone(object.style ?? {}), family: styleFamily(object) };
@@ -3964,8 +3964,8 @@
         onSelect: () => store.setRouting(connectors, routing),
       });
       return {
-        label: "Connector style", icon: "canvas-route-elbow", disabled,
-        items: [option("straight", "Straight"), option("elbow", "Elbow"), option("curve", "Curved")],
+        label: "Line shape", icon: "canvas-route-elbow", disabled,
+        items: [option("straight", "Straight"), option("elbow", "Right angles"), option("curve", "Curved")],
       };
     }
 
@@ -4007,19 +4007,19 @@
 
     const layoutReasons = Object.freeze({
       empty: "No shapes can be laid out. Add shapes or select them first.",
-      single: "Select at least two shapes to lay out, or select a container with multiple shapes.",
+      single: "Select at least two shapes to lay out, or select a boundary with multiple shapes.",
       locked: "No shapes can move: unlock them or their layer first.",
       hidden: "No shapes can move: show their hidden layer first.",
       unconnected: "No shapes can move: turn off Leave unconnected shapes where they are.",
-      bounds: "No layout fits inside the drawing limits without moving a fixed object.",
-      unchanged: "No objects move. The layout is already up to date.",
+      bounds: "No layout fits inside the drawing limits without moving a fixed shape.",
+      unchanged: "No shapes move. The layout is already up to date.",
     });
 
     function layoutStatus(edit) {
       if (!edit.operations.length && edit.reason) return layoutReasons[edit.reason] ?? "No shapes can be laid out.";
       const count = edit.moved;
-      const moved = `${count} ${count === 1 ? "object moves" : "objects move"}.`;
-      return edit.rerouted ? `${moved} ${edit.rerouted} ${edit.rerouted === 1 ? "connector re-routed" : "connectors re-routed"}.` : moved;
+      const moved = `${count} ${count === 1 ? "shape moves" : "shapes move"}.`;
+      return edit.rerouted ? `${moved} ${edit.rerouted} ${edit.rerouted === 1 ? "line is redrawn" : "lines are redrawn"}.` : moved;
     }
 
     function layoutOptions(session) {
@@ -4128,7 +4128,7 @@
           .map(([value, label]) => dom.el("option", { value }, label)));
       const spacing = dom.el("select", { "aria-label": "Spacing", class: "studio-input", dataset: { testid: "studio-layout-spacing" } },
         [["compact", "Compact"], ["normal", "Normal"], ["spacious", "Spacious"]].map(([value, label]) => dom.el("option", { value, selected: value === "normal" ? true : undefined }, label)));
-      const reroute = dom.el("input", { type: "checkbox", checked: true, "aria-label": "Re-route connectors", dataset: { testid: "studio-layout-reroute" } });
+      const reroute = dom.el("input", { type: "checkbox", checked: true, "aria-label": "Redraw the lines", dataset: { testid: "studio-layout-reroute" } });
       const leave = dom.el("input", { type: "checkbox", "aria-label": "Leave unconnected shapes where they are", dataset: { testid: "studio-layout-leave" } });
       const status = dom.el("p", { class: "studio-layout-status", role: "status", "aria-live": "polite", dataset: { testid: "studio-layout-status" } });
       const apply = dom.el("button", { type: "button", class: "studio-btn studio-btn--primary studio-btn--small", disabled: true, dataset: { testid: "studio-layout-apply" } }, "Apply");
@@ -4137,7 +4137,7 @@
         dom.el("h2", { class: "studio-layout-title" }, "Auto layout"),
         dom.el("div", { class: "studio-layout-options" },
           dom.el("label", {}, "Layout", type), dom.el("label", {}, "Direction", direction), dom.el("label", {}, "Spacing", spacing)),
-        dom.el("label", { class: "studio-layout-check" }, reroute, "Re-route connectors"),
+        dom.el("label", { class: "studio-layout-check" }, reroute, "Redraw the lines"),
         dom.el("label", { class: "studio-layout-check" }, leave, "Leave unconnected shapes where they are"),
         status, dom.el("div", { class: "studio-layout-actions" }, cancel, apply));
       const session = { panel, type, direction, spacing, reroute, leave, status, apply, sg, returnFocus,
@@ -4157,7 +4157,7 @@
       if (!ids.length) return blocked("empty");
       const items = containerItems(ids);
       if (!items.length) {
-        announce("No available containers.");
+        announce("No available boundaries.");
         return true;
       }
       const box = clientRect();
@@ -4166,7 +4166,7 @@
         : [box.left + box.width / 2, box.top + box.height / 2];
       contextMenu?.close({ restore: false });
       const menu = ui().menu(items, {
-        point: { x, y }, label: "Move into container", returnFocus: svg,
+        point: { x, y }, label: "Move into a boundary", returnFocus: svg,
         onClose: () => { if (contextMenu === menu) contextMenu = null; },
       });
       contextMenu = menu;
@@ -4228,14 +4228,14 @@
         align,
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
         { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), disabled: readOnly, onSelect: () => store.tidy() },
-        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: readOnly, onSelect: () => store.cleanConnectors() },
-        { label: "Use facing ports", icon: "canvas-connect", checked: state.settings?.facingPorts === true, disabled: readOnly,
+        { label: "Tidy up lines", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: readOnly, onSelect: () => store.cleanConnectors() },
+        { label: "Attach lines to the nearest side", icon: "canvas-connect", checked: state.settings?.facingPorts === true, disabled: readOnly,
           onSelect: () => store.setSettings({ facingPorts: state.settings?.facingPorts !== true }) },
         ids.length >= 2 ? { label: "Group", icon: "canvas-group", shortcut: combo("mod+g"), disabled: fixed, onSelect: () => store.group() } : null,
         hasGroup ? { label: "Ungroup", icon: "canvas-ungroup", shortcut: combo("mod+shift+g"), disabled: fixed, onSelect: () => store.ungroup() } : null,
-        { label: "Wrap in container", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
-        { label: "Move into container…", icon: "canvas-group", shortcut: combo("mod+alt+m"), disabled: fixed || !targets.length, items: targets },
-        inContainer ? { label: "Remove from container", icon: "canvas-ungroup", shortcut: combo("mod+alt+u"), disabled: fixed, onSelect: () => store.removeFromContainer() } : null,
+        { label: "Put a boundary around it", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
+        { label: "Move into a boundary…", icon: "canvas-group", shortcut: combo("mod+alt+m"), disabled: fixed || !targets.length, items: targets },
+        inContainer ? { label: "Remove from boundary", icon: "canvas-ungroup", shortcut: combo("mod+alt+u"), disabled: fixed, onSelect: () => store.removeFromContainer() } : null,
         container ? { label: "Fit to contents", icon: "canvas-fit-text", checked: m.containerFits(single), disabled: fixed,
           onSelect: () => store.setContainerFit(container, !m.containerFits(single)) } : null,
         {
@@ -4271,8 +4271,8 @@
         { label: "Zoom to 100%", icon: "canvas-zoom-in", shortcut: "1", onSelect: zoomReset },
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
         { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), disabled: readOnly, onSelect: () => store.tidy() },
-        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: readOnly, onSelect: () => store.cleanConnectors() },
-        { label: "Use facing ports", icon: "canvas-connect", checked: state.settings?.facingPorts === true, disabled: readOnly,
+        { label: "Tidy up lines", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: readOnly, onSelect: () => store.cleanConnectors() },
+        { label: "Attach lines to the nearest side", icon: "canvas-connect", checked: state.settings?.facingPorts === true, disabled: readOnly,
           onSelect: () => store.setSettings({ facingPorts: state.settings?.facingPorts !== true }) },
         { separator: true },
         { label: "Keyboard shortcuts", icon: "canvas-keyboard", shortcut: "?", onSelect: showShortcuts },
@@ -4354,7 +4354,7 @@
       sheetOpen = true;
       Promise.resolve(ui().dialog.modal({
         title: "Keyboard shortcuts",
-        description: "These work while the canvas has focus. Every pointer action also has a keyboard control in the Outline and Format panels.",
+        description: "These work while you are on the drawing. Everything the mouse does also works from the Outline and Format panels.",
         body,
         className: "studio-shortcuts",
         actions: [{ label: "Close", value: "close", primary: true, submit: true, autofocus: true }],

@@ -171,7 +171,7 @@ test('Share keeps its word and a linked ticket name shrinks before becoming just
   await page.getByTestId('topbar-link-tickets').click();
   await page.locator('.studio-ticket-links').getByRole('checkbox', { name: /^AO-001:/ }).check();
   await page.keyboard.press('Escape');
-  for (const width of [980, 800, 780, 620, 560]) {
+  for (const width of [980, 800, 780, 640, 620, 600, 560]) {
     await page.setViewportSize({ width, height: 700 });
     await settled(page);
     await expect(page.getByTestId('topbar-share')).toHaveText('Share');
@@ -180,6 +180,14 @@ test('Share keeps its word and a linked ticket name shrinks before becoming just
     await expect(chip.locator('.studio-topbar__ticket-id')).toBeVisible();
     if (width <= 780) await expect(chip.locator('.studio-topbar__ticket-title')).toBeHidden();
     else await expect(chip.locator('.studio-topbar__ticket-title')).toHaveCSS('text-overflow', 'ellipsis');
+    if ([640, 620, 600].includes(width)) {
+      const layout = await page.evaluate(() => {
+        const link = document.querySelector('[data-testid="topbar-link-tickets"]').getBoundingClientRect();
+        const undo = document.querySelector('[data-testid="topbar-undo"]').getBoundingClientRect();
+        return { link: link.right, undo: undo.left };
+      });
+      expect(layout.link, 'Link to tickets stays left of Undo').toBeLessThanOrEqual(layout.undo);
+    }
   }
   expect(errors).toEqual([]);
 });
