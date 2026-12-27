@@ -811,40 +811,42 @@ test('a diagram project opens its board once even when ticket and project reques
   expect(await projectCreationCalls(page)).toBe(0);
 });
 
-for (const origin of ['menu', 'start']) test(`New board immediately replaces the old board and keeps its first ticket in the chosen column (${origin})`, async ({ page }) => {
-  await holdProjectCreation(page);
-  await open(page);
-  await page.locator('#startNewBoardButton').click();
-  await quickAdd(page, 'Old board ticket');
-  await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
-  const [old] = await projects(page);
-  await expect.poll(() => savedProjectTicket(page, old.id)).toContain('Old board ticket');
-  if (origin === 'start') await page.locator('#startHomeLink').click();
-  await page.evaluate(() => {
-    window.__firstTicketStore.arm();
-    window.__firstTicketStore.delayMessages();
+for (const origin of ['menu', 'start']) {
+  test(`New board immediately replaces the old board and keeps its first ticket in the chosen column (${origin})`, async ({ page }) => {
+    await holdProjectCreation(page);
+    await open(page);
+    await page.locator('#startNewBoardButton').click();
+    await quickAdd(page, 'Old board ticket');
+    await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
+    const [old] = await projects(page);
+    await expect.poll(() => savedProjectTicket(page, old.id)).toContain('Old board ticket');
+    if (origin === 'start') await page.locator('#startHomeLink').click();
+    await page.evaluate(() => {
+      window.__firstTicketStore.arm();
+      window.__firstTicketStore.delayMessages();
+    });
+    if (origin === 'start') await page.locator('#startNewBoardButton').click();
+    else {
+      await page.locator('#boardActionsToggle').click();
+      await page.locator('#newBoardButton').click();
+    }
+    await expect.poll(() => projectCreationCalls(page)).toBe(1);
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Old board ticket' })).toBeHidden();
+    await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+    await page.keyboard.type('New board ticket');
+    await page.keyboard.press('Enter');
+    await releaseProjectCreation(page);
+    await expect.poll(() => projects(page)).toHaveLength(2);
+    await page.evaluate(() => window.__firstTicketStore.releaseMessages());
+    await expect(page.locator('#column-doing .kanban-card').filter({ hasText: 'New board ticket' })).toHaveCount(1);
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Old board ticket' })).toHaveCount(0);
+    const records = await projects(page);
+    const next = records.find((record) => record.id !== old.id);
+    await expect.poll(() => savedProjectTicket(page, next.id)).toContain('New board ticket');
+    await expect.poll(() => savedProjectTicket(page, old.id)).not.toContain('New board ticket');
+    expect(await savedProjectTicket(page, old.id)).toContain('Old board ticket');
   });
-  if (origin === 'start') await page.locator('#startNewBoardButton').click();
-  else {
-    await page.locator('#boardActionsToggle').click();
-    await page.locator('#newBoardButton').click();
-  }
-  await expect.poll(() => projectCreationCalls(page)).toBe(1);
-  await expect(page.locator('.kanban-card').filter({ hasText: 'Old board ticket' })).toBeHidden();
-  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
-  await page.keyboard.type('New board ticket');
-  await page.keyboard.press('Enter');
-  await releaseProjectCreation(page);
-  await expect.poll(() => projects(page)).toHaveLength(2);
-  await page.evaluate(() => window.__firstTicketStore.releaseMessages());
-  await expect(page.locator('#column-doing .kanban-card').filter({ hasText: 'New board ticket' })).toHaveCount(1);
-  await expect(page.locator('.kanban-card').filter({ hasText: 'Old board ticket' })).toHaveCount(0);
-  const records = await projects(page);
-  const next = records.find((record) => record.id !== old.id);
-  await expect.poll(() => savedProjectTicket(page, next.id)).toContain('New board ticket');
-  await expect.poll(() => savedProjectTicket(page, old.id)).not.toContain('New board ticket');
-  expect(await savedProjectTicket(page, old.id)).toContain('Old board ticket');
-});
+}
 
 test('New board ignores an old project that finishes resuming while it opens', async ({ page, context }) => {
   await holdProjectCreation(page);
