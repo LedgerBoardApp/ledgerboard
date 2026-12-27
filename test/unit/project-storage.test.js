@@ -501,7 +501,7 @@ function ticket(source, title, id) {
 }
 
 function raceBundle(titles) {
-  return { boardSource: fixtures.buildBoard({ Inbox: titles.map(([id, title]) => fixtures.card({ id, title })).join('\n\n') }),
+  return { boardSource: fixtures.buildBoard(titles.length ? { Inbox: titles.map(([id, title]) => fixtures.card({ id, title })).join('\n\n') } : {}),
     configSource: fixtures.CURRENT_CONFIG, historySource: fixtures.HISTORY };
 }
 
@@ -560,6 +560,126 @@ async function raceWait(promise) {
     })]);
   } finally { globalThis.clearTimeout(timer); }
 }
+
+async function recoveryComputer(indexed = null, place = 'onedrive') {
+  const store = project.createStore(indexed, { numbering: model });
+  const record = await store.create({ name: 'Recovery' });
+  const base = raceBundle([]);
+  await store.update(record.id, { place });
+  for (const [index, path] of project.BOARD.entries()) await store.write(record.id, path, [base.boardSource, base.configSource, base.historySource][index]);
+  const provider = fakeProvider();
+  const sync = trackedSync({ store, provider, delay: 60_000, plan: model.planBundleMergeSave,
+    merge: model.mergeBoardBundles, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  return { store, record, base, sync, provider };
+}
+
+function recoveryNote(base, next, saveId = 'save-one', owner = 'this-tab') {
+  return { base, boardSource: next.boardSource, configSource: next.configSource, historySource: next.historySource,
+    version: 0, ...(saveId ? { saveId } : {}), owner };
+}
+
+function recoverySave(note) {
+  return { ...raceSave(note.base, note.boardSource), nextConfigSource: note.configSource, saveConfig: true,
+    version: note.version, ...(note.saveId ? { saveId: note.saveId } : {}), ...(note.baseSaveId ? { baseSaveId: note.baseSaveId } : {}), owner: note.owner };
+}
+
+function recoveryHistory(bundle) {
+  return model.parseHistory(bundle.historySource).events.filter((event) => event.event === 'created');
+}
+
+test('an identified save and its pending note are exactly once in every transaction order', async () => {
+  const orders = [
+    ['note', 'save', 'clear'], ['note', 'clear', 'save'], ['save', 'note', 'clear'],
+    ['save', 'clear', 'note'], ['clear', 'note', 'save'], ['clear', 'save', 'note'],
+  ];
+  for (const indexed of [null, fakeIndexedDB()]) {
+    for (const order of orders) {
+      const { store, record, base, sync } = await recoveryComputer(indexed);
+      const next = raceBundle([['AO-001', 'Only once']]);
+      const note = recoveryNote(base, next);
+      for (const operation of order) {
+        if (operation === 'note') await store.pending(record.id, note);
+        if (operation === 'save') await sync.save(record.id, recoverySave(note));
+        if (operation === 'clear') await store.pending(record.id, null, { boardSource: note.boardSource, configSource: note.configSource });
+      }
+      assert.equal(await store.pending(record.id), null, order.join(' > '));
+      assert.deepEqual(raceTitles((await raceStored(store, record.id)).boardSource), ['Only once'], order.join(' > '));
+      assert.deepEqual(recoveryHistory(await raceStored(store, record.id)).map((event) => [event.card, event.title]),
+        [['AO-001', 'Only once']], order.join(' > '));
+      assert.equal((await store.renames(record.id)).steps.some((step) => step.saveId === note.saveId), true, order.join(' > '));
+      if (order.includes('note')) {
+        const replay = await sync.save(record.id, recoverySave(note));
+        assert.deepEqual(raceTitles(replay.bundle.boardSource), ['Only once'], order.join(' > '));
+        assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001'], order.join(' > '));
+      }
+    }
+  }
+});
+
+test('a matched note keeps later edits and a second ticket without duplicating or renumbering the first', async () => {
+  for (const phase of ['before save', 'after save', 'after clear']) {
+    for (const place of ['onedrive', 'github', null]) {
+      const { store, record, base, sync } = await recoveryComputer(null, place);
+      const first = raceBundle([['AO-001', 'Only once']]);
+      const firstNote = recoveryNote(base, first);
+      if (phase === 'before save') await store.pending(record.id, firstNote);
+      const saved = await sync.save(record.id, recoverySave(firstNote));
+      if (phase === 'after clear') await store.pending(record.id, null, { boardSource: first.boardSource, configSource: first.configSource });
+      const later = model.parseBoard(first.boardSource);
+      const card = model.findCard(later, 'AO-001').card;
+      card.title = 'Renamed meanwhile';
+      card.detailValues.description = 'Kept description';
+      later.columns[0].cards.shift();
+      later.columns[2].cards.push({ ...card, columnId: 'doing' });
+      later.columns[2].cards.push({ ...model.createCard(later, { title: 'Second ticket', area: 'internal' }), id: 'AO-002', columnId: 'doing' });
+      const laterNote = recoveryNote(base, { ...first, boardSource: model.serializeBoard(later) });
+      await store.pending(record.id, laterNote);
+      const pending = await store.pending(record.id);
+      assert.ok(pending, phase);
+      const replay = await sync.save(record.id, recoverySave(pending));
+      assert.deepEqual(raceTitles(replay.bundle.boardSource), ['Renamed meanwhile', 'Second ticket'], `${phase} ${place}`);
+      assert.equal(model.findCard(model.parseBoard(replay.bundle.boardSource), 'AO-001').card.detailValues.description, 'Kept description');
+      assert.equal(model.findCard(model.parseBoard(replay.bundle.boardSource), 'AO-001').column.id, 'doing');
+      assert.deepEqual(recoveryHistory(replay.bundle).map((event) => [event.card, event.title]),
+        [['AO-001', 'Only once'], ['AO-002', 'Second ticket']], `${phase} ${place}`);
+      assert.equal(await store.pending(record.id), null);
+      assert.equal(saved.version, (await store.renames(record.id)).steps.find((step) => step.saveId === firstNote.saveId).version);
+    }
+  }
+});
+
+test('a known save alias reserves its target for the same ticket, not a distinct later ticket', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const first = raceBundle([['AO-001', 'Only once']]);
+  const firstNote = recoveryNote(base, first);
+  await store.pending(record.id, firstNote);
+  const external = raceBundle([['AO-001', 'Other tab']]);
+  await store.write(record.id, board, external.boardSource);
+  await store.write(record.id, 'KANBAN-HISTORY.md', model.appendHistory(base.historySource,
+    [{ at: '2026-04-03T12:00:00.000Z', card: 'AO-001', event: 'created', title: 'Other tab' }]));
+  const saved = await sync.save(record.id, recoverySave(firstNote));
+  assert.deepEqual(model.parseBoard(saved.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
+    [['AO-001', 'Other tab'], ['AO-002', 'Only once']]);
+  const later = raceBundle([['AO-001', 'Renamed meanwhile'], ['AO-002', 'Distinct later ticket']]);
+  const note = recoveryNote(base, later);
+  await store.pending(record.id, note);
+  const pending = await store.pending(record.id);
+  const replay = await sync.save(record.id, recoverySave(pending));
+  assert.deepEqual(model.parseBoard(replay.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
+    [['AO-001', 'Other tab'], ['AO-002', 'Renamed meanwhile'], ['AO-003', 'Distinct later ticket']]);
+  assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001', 'AO-002', 'AO-003']);
+  assert.equal(await store.pending(record.id), null);
+});
+
+test('older unnumbered notes still merge conservatively and clear in the save transaction', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Legacy ticket']]), null);
+  await store.pending(record.id, note);
+  const result = await sync.save(record.id, recoverySave(note));
+  assert.deepEqual(raceTitles(result.bundle.boardSource), ['Legacy ticket']);
+  assert.deepEqual(recoveryHistory(result.bundle).map((event) => event.card), ['AO-001']);
+  assert.equal(await store.pending(record.id), null);
+});
 
 test('a separately received settings deletion restores a person already used in the saved board', async () => {
   const provider = fakeProvider();

@@ -48,6 +48,7 @@ body:not([data-start-recent="true"]) #startResume { display: none; }
 body[data-start-recent="true"]:not([data-start-painted]) #startContinue span::before { content: "Continue " var(--entry-project); }
 body:not([data-start-project-kind="diagrams"]) #startContinue use[data-entry-kind="diagrams"],
 body[data-start-project-kind="diagrams"] #startContinue use[data-entry-kind="board"] { display: none; }
+#startContinue > *, #landingSample > *, #boardActionsToggle > *, #saveStateAction > *, #sampleStartOwnButton > * { pointer-events: none; }
 @keyframes entry-breathe { 50% { opacity: .3; } }
 @media (max-width: 760px) {
   #entryWaiting { padding-inline: 10px; }

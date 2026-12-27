@@ -326,6 +326,18 @@ test('saved ticket numbers use recorded steps and reserve reused numbers without
   assert.deepEqual(ids(model.renumberTickets(next, result.numbers)), ['AO-001', 'AO-002', 'AO-005', 'AO-006', 'AO-007']);
 });
 
+test('an identified save maps its new ticket and reserves that target before a different ticket reuses it', () => {
+  const base = bundle(board());
+  const next = board({ Inbox: [a('Changed meanwhile'), b('Distinct later ticket')] });
+  const current = bundle(board({ Inbox: [a('Other tab'), b('Saved first ticket')] }));
+  const known = { 'AO-001': 'AO-002' };
+  const result = model.savedNumbers({ base, next, current, known });
+  assert.deepEqual(result, { base: {}, numbers: { 'AO-001': 'AO-002', 'AO-002': 'AO-003' } });
+  assert.deepEqual(ids(model.renumberTickets(next, result.numbers)), ['AO-002', 'AO-003']);
+  assert.deepEqual(model.savedNumbers({ base, next: board({ Inbox: [a('Changed meanwhile')] }), current, known }),
+    { base: {}, numbers: { 'AO-001': 'AO-002' } });
+});
+
 test('identical new tickets keep their numbers and history notes survive renumbering', () => {
   const base = bundle(board({ Inbox: [a()] }));
   const same = bundle(board({ Inbox: [a(), b()] }));

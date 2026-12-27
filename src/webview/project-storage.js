@@ -11,6 +11,61 @@
   const BOARD = ["BOARD.md", "KANBAN-CONFIG.md", "KANBAN-HISTORY.md"];
   const managed = (path) => BOARD.includes(path) || /^diagrams(?:\/[^/]+)*\/[^/]+\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path);
   const diagram = (path) => path.startsWith("diagrams/") && !path.startsWith("diagrams/packs/") && /\.(?:ledgerdraw|ledger\.json)$/i.test(path);
+  const boardFields = ["boardSource", "configSource", "historySource"];
+  const boardSources = (value) => value && Object.fromEntries(boardFields.map((field) => [field, value[field]]));
+  const saveStep = (steps, id) => id ? steps.find((step) => step.saveId === id) : undefined;
+  const sameSources = (left, right) => Boolean(left && right && left.boardSource === right.boardSource && left.configSource === right.configSource);
+  function ticketIds(numbering, source) {
+    return typeof source === "string" ? numbering.parseBoard(source).columns.flatMap((column) => column.cards.map((card) => card.id)) : [];
+  }
+  function savedKnown(numbering, base, next, numbers = {}) {
+    const before = new Set(ticketIds(numbering, base?.boardSource));
+    return Object.fromEntries(ticketIds(numbering, next).filter((id) => !before.has(id)).map((id) => [id, numbers[id] || id]));
+  }
+  function savedNoteNumbers(pending, step, numbering) {
+    const base = pending.base || step.base || step.bundle;
+    return numbering.savedNumbers({ base, next: pending.boardSource, current: step.bundle, known: step.known || step.numbers || {} }).numbers;
+  }
+  function savedNoteBoard(pending, step, numbering, numbers = numbering ? savedNoteNumbers(pending, step, numbering) : {}) {
+    if (!numbering || typeof pending.boardSource !== "string" || typeof step.bundle?.boardSource !== "string") return pending.boardSource;
+    const base = pending.base || step.base || step.bundle;
+    const known = step.known || step.numbers || {};
+    const board = numbering.renumberTickets(pending.boardSource, numbers);
+    if (typeof step.request?.boardSource !== "string") return board;
+    const local = numbering.parseBoard(board);
+    const committed = numbering.parseBoard(step.bundle.boardSource);
+    const present = new Set(local.columns.flatMap((column) => column.cards.map((card) => card.id)));
+    const before = new Set(ticketIds(numbering, base.boardSource));
+    const requested = new Set(ticketIds(numbering, step.request.boardSource).map((id) => known[id] || id));
+    let added = false;
+    for (const column of committed.columns) {
+      const target = local.columns.find((item) => item.id === column.id);
+      if (!target) continue;
+      for (const [index, card] of column.cards.entries()) {
+        if (present.has(card.id) || before.has(card.id) || requested.has(card.id)) continue;
+        target.cards.splice(Math.min(index, target.cards.length), 0, { ...card, detailValues: { ...card.detailValues }, rawDetailLines: [...card.rawDetailLines] });
+        present.add(card.id);
+        added = true;
+      }
+    }
+    return added ? numbering.serializeBoard(local) : board;
+  }
+  function pendingAfterSave(pending, step, request, numbering) {
+    if (!pending || !step || pending.saveId && pending.saveId !== step.saveId || !pending.saveId && step.saveId && pending.owner && request.owner && pending.owner !== request.owner) return pending;
+    if (sameSources(pending, request) || sameSources(pending, step.bundle)) return null;
+    if (pending.baseSaveId === step.saveId) return pending;
+    if (!step.saveId || pending.saveId !== step.saveId) return pending;
+    const next = { ...pending, base: boardSources(step.bundle), version: step.version };
+    if (numbering) {
+      const numbers = savedNoteNumbers(pending, step, numbering);
+      next.boardSource = savedNoteBoard(pending, step, numbering, numbers);
+      if (typeof pending.historySource === "string" && typeof step.bundle.historySource === "string" && Object.keys(numbers).length) {
+        next.historySource = numbering.renumberHistory(pending.historySource, numbers, step.bundle.historySource);
+      }
+    }
+    next.baseSaveId = step.saveId;
+    return next;
+  }
   function projectName(name) {
     if (typeof name !== "string" || !name.trim() || name.trim().length > 120 || /[<>:"/\\|?*\u0000-\u001f]/.test(name) || /[. ]$/.test(name.trim())) {
       throw new Error("Choose a project name without these characters: < > : \" / \\ | ? *.");
@@ -71,7 +126,7 @@
     } finally { if (signal) signal.removeEventListener("abort", listener); }
   }
 
-  function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange, timeout = 2000 } = {}) {
+  function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange, timeout = 2000, numbering = globalThis.LedgerBoardModel } = {}) {
     const memory = new Map(STORES.map((name) => [name, new Map()]));
     const listeners = new Set();
     let database = null;
@@ -355,6 +410,43 @@
         if (holder.applied) forget("settings", `pending:${id}`);
         return holder.applied ? value : holder.value;
       }
+      if (value?.saveId) {
+        await open(true);
+        const holder = {};
+        function prepare(current, knownNumbers) {
+          const steps = Array.isArray(knownNumbers.steps) ? knownNumbers.steps : [];
+          const step = saveStep(steps, value.saveId);
+          const next = step?.bundle ? pendingAfterSave(value, step, step.request, numbering) : value;
+          if (!next && current?.saveId === value.saveId && current.baseSaveId === value.saveId && !sameSources(current, step?.request)
+              && !sameSources(current, step?.bundle)) return current;
+          return next;
+        }
+        if (!database) {
+          const current = readMemory("settings", `pending:${id}`);
+          const knownNumbers = readMemory("settings", `renames:${id}`) || {};
+          const next = prepare(current, knownNumbers);
+          remember("settings", `pending:${id}`, next);
+          return next;
+        }
+        await transactionOn(database, ["settings"], "readwrite", (transaction) => {
+          const note = transaction.objectStore("settings").get(`pending:${id}`);
+          const rename = transaction.objectStore("settings").get(`renames:${id}`);
+          let remaining = 2;
+          const ready = () => {
+            if (--remaining) return;
+            const current = clone(note.result ?? null);
+            const knownNumbers = clone(rename.result || {});
+            holder.value = prepare(current, knownNumbers);
+            if (holder.value === current) return;
+            if (holder.value) transaction.objectStore("settings").put(clone(holder.value), `pending:${id}`);
+            else transaction.objectStore("settings").delete(`pending:${id}`);
+          };
+          note.onsuccess = ready; rename.onsuccess = ready;
+          return holder;
+        });
+        forget("settings", `pending:${id}`);
+        return holder.value ?? null;
+      }
       if (value !== undefined) { await open(true); await put("settings", `pending:${id}`, value === null ? undefined : value); }
       return get("settings", `pending:${id}`);
     }
@@ -572,9 +664,9 @@
       await open(true);
       if (database && !await flushMemory()) throw openError || new Error("This browser could not open the working copy.");
       const changed = now();
-      const fields = ["boardSource", "configSource", "historySource"];
+      const fields = boardFields;
       const bundleOf = (files) => Object.fromEntries(BOARD.map((path, index) => [fields[index], files.get(path)?.source ?? null]));
-      function prepare(files, revisions, record, knownNumbers, knownConflicts) {
+      function prepare(files, revisions, record, knownNumbers, knownConflicts, currentPending) {
         const bundle = bundleOf(files);
         const version = record?.version ?? 0;
         const steps = Array.isArray(knownNumbers.steps) ? knownNumbers.steps : [];
@@ -598,9 +690,35 @@
         }
         const written = writes.length ? version + 1 : version;
         decision.version = written;
-        const renameChanges = decision.numbers && Object.keys(decision.numbers).length
-          ? { steps: [...steps, { version: written, numbers: clone(decision.numbers) }].slice(-200) } : undefined;
-        return { decision, writes, revisionChanges, conflictChanges, renameChanges, record, bundle: decision.bundle || bundle };
+        let renameChanges;
+        const numbers = decision.numbers && Object.keys(decision.numbers).length ? clone(decision.numbers) : {};
+        if (decision.save?.saveId) {
+          const step = saveStep(steps, decision.save.saveId);
+          const next = { version: written, saveId: decision.save.saveId, bundle: boardSources(decision.bundle || bundle),
+            request: boardSources(decision.save), base: boardSources(decision.save.base), numbers, known: decision.save.known || {} };
+          if (step && sameSources(step.request, next.request) && step.version === written) {
+            if (JSON.stringify(step.numbers) !== JSON.stringify(numbers) || !step.bundle || !step.known) {
+              renameChanges = { steps: steps.map((value) => value === step ? { ...value, numbers, bundle: next.bundle, known: next.known } : value) };
+            }
+          } else if (step && !step.bundle) {
+            renameChanges = { steps: steps.map((value) => value === step ? next : value) };
+          } else if (step && !sameSources(step.request, next.request)) {
+            renameChanges = { steps: [...steps, next].slice(-200) };
+          } else if (!step) {
+            renameChanges = { steps: [...steps, next].slice(-200) };
+          }
+        } else if (Object.keys(numbers).length) {
+          renameChanges = { steps: [...steps, { version: written, numbers }].slice(-200) };
+        }
+        let pendingChanges;
+        if (decision.save && currentPending && (!decision.save.owner || !currentPending.owner || currentPending.owner === decision.save.owner)) {
+          const matching = saveStep(renameChanges?.steps || steps, decision.save.saveId);
+          const step = matching?.bundle ? matching : { version: written, saveId: decision.save.saveId, bundle: boardSources(decision.bundle || bundle),
+            request: boardSources(decision.save), base: boardSources(decision.save.base), numbers, known: decision.save.known || {} };
+          const next = pendingAfterSave(currentPending, step, decision.save, numbering);
+          if (next !== currentPending) pendingChanges = { value: next };
+        }
+        return { decision, writes, revisionChanges, conflictChanges, renameChanges, pendingChanges, record, bundle: decision.bundle || bundle };
       }
       function applyMemory(prepared) {
         if (!prepared) return null;
@@ -608,6 +726,7 @@
         for (const [path, value] of prepared.revisionChanges) remember("revisions", [id, path], value);
         if (prepared.conflictChanges) remember("settings", `conflicts:${id}`, prepared.conflictChanges);
         if (prepared.renameChanges) remember("settings", `renames:${id}`, prepared.renameChanges);
+        if (prepared.pendingChanges) remember("settings", `pending:${id}`, prepared.pendingChanges.value);
         if (prepared.writes.length && prepared.record) remember("projects", id, { ...prepared.record, changed, version: prepared.decision.version });
         return prepared;
       }
@@ -617,7 +736,8 @@
         const record = readMemory("projects", id);
         const knownNumbers = readMemory("settings", `renames:${id}`) || {};
         const knownConflicts = readMemory("settings", `conflicts:${id}`) || {};
-        const prepared = applyMemory(prepare(files, revisions, record, knownNumbers, knownConflicts));
+        const currentPending = readMemory("settings", `pending:${id}`);
+        const prepared = applyMemory(prepare(files, revisions, record, knownNumbers, knownConflicts, currentPending));
         if (!prepared) return null;
         if (prepared.writes.length) notify(id, "__board__", prepared.decision.remote ? "remote" : undefined);
         if (prepared.conflictChanges) notify(id, "__conflicts__", "conflicts");
@@ -630,11 +750,12 @@
         let record = null;
         let knownNumbers = {};
         let knownConflicts = {};
-        let remaining = BOARD.length * 2 + 3;
+        let currentPending = null;
+        let remaining = BOARD.length * 2 + 4;
         const ready = () => {
           if (--remaining) return;
           try {
-            const prepared = prepare(files, revisions, record, knownNumbers, knownConflicts);
+            const prepared = prepare(files, revisions, record, knownNumbers, knownConflicts, currentPending);
             if (!prepared) return;
             holder.value = prepared;
             for (const item of prepared.writes) {
@@ -647,6 +768,10 @@
             }
             if (prepared.conflictChanges) transaction.objectStore("settings").put(clone(prepared.conflictChanges), `conflicts:${id}`);
             if (prepared.renameChanges) transaction.objectStore("settings").put(clone(prepared.renameChanges), `renames:${id}`);
+            if (prepared.pendingChanges) {
+              if (prepared.pendingChanges.value) transaction.objectStore("settings").put(clone(prepared.pendingChanges.value), `pending:${id}`);
+              else transaction.objectStore("settings").delete(`pending:${id}`);
+            }
             if (prepared.writes.length && record) transaction.objectStore("projects").put({ ...record, changed, version: prepared.decision.version });
           } catch (error) { holder.error = error; }
         };
@@ -662,6 +787,8 @@
         rename.onsuccess = () => { knownNumbers = clone(rename.result || {}); ready(); };
         const conflict = transaction.objectStore("settings").get(`conflicts:${id}`);
         conflict.onsuccess = () => { knownConflicts = clone(conflict.result || {}); ready(); };
+        const pending = transaction.objectStore("settings").get(`pending:${id}`);
+        pending.onsuccess = () => { currentPending = clone(pending.result ?? null); ready(); };
         return holder;
       });
       if (holder.error) throw holder.error;
@@ -671,6 +798,7 @@
       for (const [path] of prepared.revisionChanges) forget("revisions", [id, path]);
       if (prepared.conflictChanges) forget("settings", `conflicts:${id}`);
       if (prepared.renameChanges) forget("settings", `renames:${id}`);
+      if (prepared.pendingChanges) forget("settings", `pending:${id}`);
       if (prepared.writes.length && prepared.record) forget("projects", id);
       if (prepared.writes.length) notify(id, "__board__", prepared.decision.remote ? "remote" : undefined);
       if (prepared.conflictChanges) notify(id, "__conflicts__", "conflicts");
@@ -1481,12 +1609,21 @@
       const result = await store.board(id, ({ bundle, files, revisions, steps, conflicts }) => {
         const at = request.at || new Date(now()).toISOString();
         const next = request.saveBoard ? request.nextBoardSource : request.base.boardSource;
-        const since = [...(request.renames ? [request.renames] : []), ...steps.filter((step) => step.version > (request.version ?? 0)).map((step) => step.numbers)];
-        const moved = numbering.savedNumbers({ base: request.base, next, current: bundle, steps: since });
+        const matched = saveStep(steps, request.saveId);
+        const index = matched ? steps.indexOf(matched) : -1;
+        const base = matched?.bundle || request.base;
+        const corrected = matched && (request.baseSaveId === request.saveId || sameSources(request.base, matched.bundle));
+        const since = matched ? steps.slice(index + 1).map((step) => step.numbers || {})
+          : [...(request.renames ? [request.renames] : []), ...steps.filter((step) => step.version > (request.version ?? 0)).map((step) => step.numbers || {})];
+        if (matched && !corrected && request.renames) since.unshift(request.renames);
+        const known = matched && !corrected ? matched.known || matched.numbers || {} : {};
+        const moved = numbering.savedNumbers({ base, next, current: bundle, steps: since, known });
         const follow = (ticket) => moved.numbers[ticket] ?? ticket;
+        const nextBoard = matched?.bundle && !corrected ? savedNoteBoard({ ...request, boardSource: next }, matched, numbering)
+          : numbering.renumberTickets(next, moved.numbers);
         const planned = plan({ request: { ...request, project: true,
-          base: { ...request.base, boardSource: numbering.renumberTickets(request.base.boardSource, moved.base), historySource: bundle.historySource },
-          nextBoardSource: numbering.renumberTickets(next, moved.numbers),
+          base: { ...base, boardSource: numbering.renumberTickets(base.boardSource, moved.base), historySource: bundle.historySource },
+          nextBoardSource: nextBoard,
           questions: fieldQuestions(conflicts),
           ...(request.duplicateSources ? { duplicateSources: Object.fromEntries(Object.entries(request.duplicateSources).map(([id, source]) => [follow(id), follow(source)])) } : {}),
           ...(request.reorderedCardIds ? { reorderedCardIds: [...request.reorderedCardIds].map(follow) } : {}) }, current: bundle, at });
@@ -1509,6 +1646,8 @@
           received: boardBundle(files, revisions, "base"), when: { localChanged: now() } });
         const patch = fieldPatch(conflicts, questions.questions);
         return { ...planned, bundle: questions.bundle, conflicts: [...Object.values(questions.questions), ...(planned.conflicts || []).filter((item) => !numbering.fieldQuestion(item))],
+          save: { saveId: request.saveId, owner: request.owner, boardSource: request.nextBoardSource, configSource: request.nextConfigSource,
+            base: request.base, known: matched?.known || savedKnown(numbering, request.base, next, numbers) },
           ...(Object.keys(patch).length ? { conflictPatch: patch } : {}), ...(Object.keys(numbers).length ? { numbers } : {}) };
       });
       if (!result) return null;
@@ -1519,7 +1658,6 @@
       if (conflict.get(id)?.size) state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
       if (result.renames) await renameTickets(id, result.renames, result.bundle);
       if (record.place && result.changed.length) schedule(id);
-      await store.pending(id, null, { boardSource: request.nextBoardSource, configSource: request.nextConfigSource });
       return result;
     }
 

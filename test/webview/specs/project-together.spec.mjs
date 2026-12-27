@@ -45,6 +45,129 @@ async function renameProject(page, name) {
   await expect(page.locator('#projectName')).toHaveText(name);
 }
 
+async function heldSaveResult(page) {
+  await page.evaluate(() => {
+    window.__heldSaveResult = null;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type !== 'saveResult' || window.__heldSaveResult) return;
+      window.__heldSaveResult = event.data;
+      event.stopImmediatePropagation();
+    }, true);
+  });
+}
+
+async function storedTicket(page, title) {
+  return page.evaluate(async (title) => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const project = await store.active();
+    if (!project) return null;
+    const board = await store.read(project.id, 'BOARD.md');
+    const history = await store.read(project.id, 'KANBAN-HISTORY.md');
+    const pending = await store.pending(project.id);
+    return { project: project.id, board, created: history ? window.LedgerBoardModel.parseHistory(history).events.filter((event) => event.event === 'created' && event.title === title) : [],
+      pending: pending && { saveId: pending.saveId, board: pending.boardSource } };
+  }, title);
+}
+
+test('a stored ticket is exactly once when the page leaves before hearing the save', async ({ page }) => {
+  await start(page);
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await heldSaveResult(page);
+  await addTicket(page, 'Stored before answer');
+  await expect.poll(async () => (await storedTicket(page, 'Stored before answer'))?.board?.split('Stored before answer').length).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.__heldSaveResult?.type)).toBe('saveResult');
+  await expect.poll(async () => (await storedTicket(page, 'Stored before answer'))?.pending).toBe(null);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await page.reload();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Stored before answer' })).toHaveCount(1);
+  const stored = await storedTicket(page, 'Stored before answer');
+  expect(stored.board.split('Stored before answer')).toHaveLength(2);
+  expect(stored.created.map((event) => event.card)).toEqual(['AO-001']);
+  expect(stored.pending).toBeNull();
+});
+
+test('sleep immediately after a board transaction cannot leave its earlier pending ticket behind', async ({ page }) => {
+  await page.addInitScript(() => {
+    let storage;
+    Object.defineProperty(window, 'LedgerBoardProjectStorage', {
+      configurable: true, get: () => storage,
+      set(value) {
+        if (!value?.createStore) { storage = value; return; }
+        const create = value.createStore;
+        window.__sleeping = false;
+        window.__committed = false;
+        window.__snapshots = 0;
+        storage = { ...value, createStore: (...args) => {
+          const store = create(...args);
+          const board = store.board;
+          const pending = store.pending;
+          const wrappedBoard = async (...args) => {
+            const result = await board(...args);
+            if (window.__sleepAfterBoard && result?.changed?.includes('BOARD.md')) window.__committed = true;
+            return result;
+          };
+          const wrappedPending = async (id, value, expected) => {
+            if (value === null && window.__committed) {
+              window.__sleeping = true;
+              throw new DOMException('The page was thrown away.', 'InvalidStateError');
+            }
+            const result = await pending(id, value, expected);
+            if (value?.boardSource && !window.__committed) window.__snapshots++;
+            return result;
+          };
+          return { ...store, get persistent() { return store.persistent; }, board: wrappedBoard, pending: wrappedPending };
+        } };
+      },
+    });
+  });
+  await start(page);
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await heldSaveResult(page);
+  await page.evaluate(() => { window.__sleepAfterBoard = true; });
+  await addTicket(page, 'Kept after sleep');
+  await expect.poll(() => page.evaluate(() => window.__snapshots)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__committed)).toBe(true);
+  await page.reload();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Kept after sleep' })).toHaveCount(1);
+  const stored = await storedTicket(page, 'Kept after sleep');
+  expect(stored.board.split('Kept after sleep')).toHaveLength(2);
+  expect(stored.created.map((event) => event.card)).toEqual(['AO-001']);
+  expect(stored.pending).toBeNull();
+});
+
+test('Enter then Escape keeps a submitted ticket while a new board is opening', async ({ page }) => {
+  await page.goto('/?standalone#board');
+  await expect(page.locator('#addCardButton')).toBeEnabled();
+  await page.evaluate(() => {
+    const api = window.acquireVsCodeApi();
+    const post = api.postMessage;
+    window.__heldNewBoard = null;
+    api.postMessage = (message) => {
+      if (message.type === 'newBoard') window.__heldNewBoard = message;
+      else post(message);
+    };
+    window.__releaseNewBoard = () => { post(window.__heldNewBoard); };
+  });
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await expect.poll(() => page.evaluate(() => window.__heldNewBoard?.type)).toBe('newBoard');
+  const field = page.getByRole('textbox', { name: 'Ticket title' });
+  await field.fill('Submitted while opening');
+  await field.press('Enter');
+  await field.press('Escape');
+  await expect(field).toBeHidden();
+  await page.evaluate(() => window.__releaseNewBoard());
+  await expect(page.locator('#column-doing .kanban-card').filter({ hasText: 'Submitted while opening' })).toHaveCount(1);
+  await expect(field).toBeHidden();
+  await expect.poll(async () => (await storedTicket(page, 'Submitted while opening'))?.created?.map((event) => event.card)).toEqual(['AO-001']);
+});
+
 test('a diagram keeps its project when the first board and ticket join it', async ({ page }) => {
   await start(page);
   await newDiagram(page);

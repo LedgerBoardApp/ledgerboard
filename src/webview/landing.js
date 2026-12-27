@@ -169,10 +169,13 @@
       continueView = title ? view : null;
       if (!title) return;
       const use = continueLink.querySelector("use");
-      if (use) use.setAttribute("href", view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      const symbol = view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon";
+      if (use && use.getAttribute("href") !== symbol) use.setAttribute("href", symbol);
       body.dataset.startProjectKind = view === "diagrams" ? "diagrams" : "board";
-      continueLink.querySelector("span").textContent = `Continue ${title}`;
-      continueLink.setAttribute("aria-label", `Continue ${title}`);
+      const label = `Continue ${title}`;
+      const text = continueLink.querySelector("span");
+      if (text.textContent !== label) text.textContent = label;
+      if (continueLink.getAttribute("aria-label") !== label) continueLink.setAttribute("aria-label", label);
       updateLinks();
     }
 

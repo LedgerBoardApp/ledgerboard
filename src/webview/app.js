@@ -76,6 +76,7 @@
   let projectCustom = false;
   let projectPlaceMode = "place";
   let projectPlaceMove = false;
+  let projectPlaceNameEdited = false;
   let projectFolderOpen = false;
   let projectFolderGeneration = 0;
   let projectFolderItems = [];
@@ -385,6 +386,7 @@
     projectFailure: null,
     projectVersion: 0,
     projectRenames: null,
+    projectSaveId: null,
     projectMergeBase: null,
     projectBoardConflictPath: null,
     projectExternalPending: null,
@@ -1284,7 +1286,8 @@
     elements.projectPlaceAnother.addEventListener("click", () => { showProjectPlaces(); elements.projectPlaceComputer.focus(); });
     elements.projectGithubSearch.addEventListener("input", renderProjectGithubRepositories);
     elements.projectPlaceName.addEventListener("input", () => {
-      if (projectGithubActive && !projectGithubFolderEdited && projectPlaceMode !== "open") elements.projectGithubFolder.value = projectGithubSlug(projectPlaceName());
+      projectPlaceNameEdited = true;
+      syncProjectPlaceName();
     });
     elements.projectGithubFolder.addEventListener("input", () => { projectGithubFolderEdited = true; projectGithubIssue = null; projectGithubControls(); });
     elements.projectGithubBranchDetails.addEventListener("toggle", () => { if (elements.projectGithubBranchDetails.open) void loadProjectGithubBranches(); });
@@ -2555,10 +2558,26 @@
     return ensureDiagrams().editor.request(type, data);
   }
 
-  function projectPlaceName() {
+  function projectPlaceDefaultName() {
     const title = state.board ? state.config.workspace.boardTitle : "";
-    return elements.projectPlaceName.value.trim() || state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "")
+    return state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "")
       || (state.directoryFolderOpen ? state.directoryFolderName : "") || "Untitled project";
+  }
+
+  function projectPlaceName() {
+    return elements.projectPlaceName.value.trim() || projectPlaceDefaultName();
+  }
+
+  function syncProjectPlaceName() {
+    if (!elements.projectPlaceDialog.open || projectPlaceMode !== "place") return;
+    if (!projectPlaceNameEdited) {
+      const name = projectPlaceDefaultName();
+      if (elements.projectPlaceName.value !== name) elements.projectPlaceName.value = name;
+    }
+    if (projectGithubActive && !projectGithubFolderEdited) {
+      const folder = projectGithubDefaultFolder();
+      if (elements.projectGithubFolder.value !== folder) elements.projectGithubFolder.value = folder;
+    }
   }
 
   function projectConflictPicture(node, source, label) {
@@ -3133,6 +3152,7 @@
   function applyProjectName(project) {
     if (!project || project.id !== state.project?.id) return;
     state.project = { ...state.project, name: project.name };
+    syncProjectPlaceName();
     if (state.board && project.configSource) {
       const config = model.parseConfig(project.configSource);
       if (!state.dirtyConfig) {
@@ -3149,7 +3169,19 @@
     if (!state.project || !state.board || state.project.persistent === false) return;
     vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: {
       ...localBundle(), base: currentBundle(), version: state.projectVersion, renames: state.projectRenames,
+      ...(projectSaveIdentity() ? { saveId: projectSaveIdentity() } : {}),
     } });
+  }
+
+  function projectSaveIdentity() {
+    if (!state.project || state.project.persistent === false) return null;
+    if (state.saveInFlight && state.pendingSave?.request?.saveId) return state.pendingSave.request.saveId;
+    if (!state.projectSaveId) {
+      state.projectSaveId = window.crypto?.randomUUID?.() || (window.crypto?.getRandomValues
+        ? [...window.crypto.getRandomValues(new Uint32Array(4))].map((value) => value.toString(16)).join("-")
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    }
+    return state.projectSaveId;
   }
 
   function openProjectDialog(event) {
@@ -3176,6 +3208,7 @@
     projectPlaceOpener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
     projectPlaceMode = mode;
     projectPlaceMove = mode === "place" && Boolean(state.project?.place || state.directoryFolderOpen);
+    projectPlaceNameEdited = false;
     projectFolderPath = [];
     projectFolderOpen = false;
     projectFolderLoaded = false;
@@ -3220,9 +3253,7 @@
       : projectPlaceMove ? "Moving copies everything. The old copy stays where it was." : "Choose once. After that every change saves by itself. You can move it later.";
     if (mode === "place" && !state.project?.place && !(state.board && state.directoryHasSavedBoard) && window.LedgerBoardEntry?.safari?.()) copy.textContent = "Safari removes it if you do not come back for a week.";
     elements.projectPlaceNameField.hidden = mode === "open" || named;
-    const title = state.board ? state.config.workspace.boardTitle : "";
-    elements.projectPlaceName.value = state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "")
-      || (state.directoryFolderOpen ? state.directoryFolderName : "") || "Untitled project";
+    elements.projectPlaceName.value = projectPlaceDefaultName();
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
       ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
     elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
@@ -3343,6 +3374,12 @@
     return window.LedgerBoardProjectGithub?.folderName(name) || "project";
   }
 
+  function projectGithubDefaultFolder(repository = projectGithubSelection?.fullName) {
+    if (projectPlaceMode === "open") return "";
+    return state.project?.place === "github" && (!repository || state.project.path?.[0] === repository) && state.project.path?.length > 1
+      ? state.project.path.slice(1).join("/") : projectGithubSlug(projectPlaceName());
+  }
+
   function projectGithubControls() {
     const selected = projectGithubSelection;
     const open = projectPlaceMode === "open";
@@ -3403,9 +3440,7 @@
     elements.projectOpenList.hidden = true;
     elements.projectPlaceMore.hidden = true;
     elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
-    elements.projectGithubFolder.value = projectPlaceMode === "open" ? "" : state.project?.place === "github" && state.project.path?.length > 1
-      ? state.project.path.slice(1).join("/") : projectGithubSlug(projectPlaceName());
-    elements.projectGithubFolderEdited = false;
+    if (!projectGithubFolderEdited) elements.projectGithubFolder.value = projectGithubDefaultFolder();
     projectPlaceBusy(true);
     projectPlaceMessage("Waiting for GitHub");
     elements.projectPlaceGithub.querySelector("small").textContent = "Waiting for GitHub…";
@@ -3521,8 +3556,7 @@
     const branch = repository.defaultBranch || "main";
     const option = document.createElement("option"); option.value = branch; option.textContent = branch;
     elements.projectGithubBranch.replaceChildren(option);
-    if (!projectGithubFolderEdited && projectPlaceMode !== "open") elements.projectGithubFolder.value = state.project?.place === "github"
-      && state.project.path?.[0] === repository.fullName && state.project.path.length > 1 ? state.project.path.slice(1).join("/") : projectGithubSlug(projectPlaceName());
+    if (!projectGithubFolderEdited && projectPlaceMode !== "open") elements.projectGithubFolder.value = projectGithubDefaultFolder(repository.fullName);
     if (projectPlaceMode === "open" && !projectGithubFolderEdited) elements.projectGithubFolder.value = "";
     projectGithubControls();
     for (const radio of elements.projectGithubRepositories.querySelectorAll("input")) radio.checked = radio.value === repository.fullName;
@@ -4189,17 +4223,18 @@
         elements.saveStateIcon.replaceChildren(icon);
       }
     } else if (elements.saveStateIcon.childElementCount || elements.saveStateIcon.textContent) elements.saveStateIcon.replaceChildren();
-    elements.saveStateLabel.textContent = phrase;
-    elements.saveStateDetail.textContent = state.projectFailure || state.projectStatus?.message || (local && state.project.persistent === false ? "It will be gone when this tab closes." : phrase);
+    setText(elements.saveStateLabel, phrase);
+    setText(elements.saveStateDetail, state.projectFailure || state.projectStatus?.message || (local && state.project.persistent === false ? "It will be gone when this tab closes." : phrase));
     elements.saveStateDetail.setAttribute("aria-hidden", "true");
     elements.saveStateDetail.parentElement.hidden = true;
     elements.saveStateScope.hidden = true;
     elements.saveStatePhrase.hidden = !(local || status === "conflict" || pending) || ["auth", "error"].includes(status);
     elements.saveStateAction.hidden = local && !["auth", "conflict", "error"].includes(status);
-    elements.saveStatePhrase.textContent = elements.saveStatePhrase.hidden ? "" : phrase;
-    elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : pending ? "Save now" : status === "conflict" ? "Choose" : phrase;
-    elements.saveStateAction.setAttribute("aria-label", pending ? "Save now" : accessible);
-    elements.saveStateAction.dataset.short = short;
+    setText(elements.saveStatePhrase, elements.saveStatePhrase.hidden ? "" : phrase);
+    setText(elements.saveStateAction, elements.saveStateAction.hidden ? "" : pending ? "Save now" : status === "conflict" ? "Choose" : phrase);
+    const actionLabel = pending ? "Save now" : accessible;
+    if (elements.saveStateAction.getAttribute("aria-label") !== actionLabel) elements.saveStateAction.setAttribute("aria-label", actionLabel);
+    if (elements.saveStateAction.dataset.short !== short) elements.saveStateAction.dataset.short = short;
     if (elements.projectSaveAnnouncer.textContent !== phrase) elements.projectSaveAnnouncer.textContent = phrase;
     elements.saveState.title = local && window.LedgerBoardEntry?.safari?.() ? "Safari removes it if you do not come back for a week." : elements.saveStateDetail.textContent;
     elements.saveState.hidden = false;
@@ -4971,6 +5006,7 @@
       if (initialLoad || previousProjectId !== payload.project.id) {
         state.projectVersion = payload.project.version ?? 0;
         state.projectRenames = null;
+        state.projectSaveId = null;
       } else if (Number.isInteger(payload.project.version)) state.projectVersion = payload.project.version;
       if (payload.projectResume) state.projectStatus = payload.project.place ? "auth" : "local";
     } else if (!externalRefresh && !sampleActive()) {
@@ -4978,6 +5014,7 @@
       state.projectStatus = null;
       state.projectVersion = 0;
       state.projectRenames = null;
+      state.projectSaveId = null;
     }
     if (previousProjectId && previousProjectId !== state.project?.id) {
       projectDeletionNotices.get(previousProjectId)?.toast?.remove();
@@ -5257,6 +5294,13 @@
       if (!pendingQuickAdd.cancelled) {
         openQuickAdd(pendingQuickAdd.columnId, pendingQuickAdd.opener || elements.addCardButton, { focus: pendingQuickAdd.focus && state.currentView === "board" });
         selectMobileColumn(pendingQuickAdd.columnId);
+        if (pendingQuickAdd.submit && state.quickAdd) {
+          state.quickAdd.title = pendingQuickAdd.title;
+          state.quickAddNode.querySelector("textarea").value = pendingQuickAdd.title;
+          state.quickAdd.submit = true;
+          submitQuickAdd();
+          closeQuickAdd({ restoreFocus: true });
+        }
       }
     } else if (isDraft()) {
       if (!payload.projectResume && !["diagrams", "home"].includes(state.currentView)) setView("board");
@@ -5415,6 +5459,7 @@
         if (message.project.kind === "diagram" && !state.board) setView("diagrams");
       }
       if (message.configSource && message.project) applyProjectName({ ...message.project, configSource: message.configSource });
+      if (message.project) syncProjectPlaceName();
       if (state.project && /saved|connected|kept in this browser/i.test(elements.statusMessage.textContent)) elements.statusMessage.textContent = "";
       if (state.board && state.project) state.storageMode = state.project.place ? "project" : "draft";
       updateDraftControls();
@@ -7327,7 +7372,11 @@
     const column = state.quickAdd.columnId;
     const opener = state.quickAddOpener;
     if (restoreFocus && !keepPending && boardQuickAddPending?.columnId === column) {
-      boardQuickAddPending.cancelled = true;
+      if (state.quickAdd.submit && state.quickAdd.title.trim()) {
+        boardQuickAddPending.title = state.quickAdd.title;
+        boardQuickAddPending.submit = true;
+        boardQuickAddPending.focus = false;
+      } else boardQuickAddPending.cancelled = true;
     }
     state.quickAdd = null;
     state.quickAddNode?.remove();
@@ -9875,8 +9924,8 @@
         ? state.config.workspace.boardTitle : state.rootName || "Untitled project" : "LedgerBoard";
     setProjectName(boardSwitch?.preview ? "Untitled project" : projectName || "Untitled project");
     if (boardSwitch?.preview) elements.draftBoardTitle.textContent = "Untitled project";
-    elements.boardActionsToggle.setAttribute("aria-label",
-      `${elements.projectName.textContent}, project menu${elements.boardActionsToggle.hasAttribute("data-update-available") ? " (update available)" : ""}`);
+    const menuLabel = `${elements.projectName.textContent}, project menu${elements.boardActionsToggle.hasAttribute("data-update-available") ? " (update available)" : ""}`;
+    if (elements.boardActionsToggle.getAttribute("aria-label") !== menuLabel) elements.boardActionsToggle.setAttribute("aria-label", menuLabel);
     renderBoardMembers();
     document.title = standalone && state.currentView === "home"
       ? "LedgerBoard · Put the diagram on the ticket."
@@ -9889,10 +9938,14 @@
 
   function setProjectName(name) {
     // Replacing an identical text node can cancel a WebKit click between pointer down and up.
-    if (elements.projectName.textContent !== name) elements.projectName.textContent = name;
+    setText(elements.projectName, name);
     if (standalone && state.currentView !== "home" && (state.project || state.directoryFolderOpen || state.board)) {
       document.title = `LedgerBoard · ${name || "Untitled project"}`;
     }
+  }
+
+  function setText(node, value) {
+    if (node.textContent !== value) node.textContent = value;
   }
 
   function shadeColor(hex, amount) {
@@ -11460,6 +11513,7 @@
   function markDirty(target, { autosave = true, ticketMove = false } = {}) {
     state.autoSaveEligible = autosave;
     state.mergeAutoBlocked = false;
+    if (state.project) projectSaveIdentity();
     if (target === "board") {
       if (!state.dirtyBoard && !state.dirtyConfig) {
         state.autoSaveMove = ticketMove;
@@ -11800,7 +11854,7 @@
           ...(state.mergeConflicts.some(model.fieldQuestion) ? { questions: model.boardQuestions(Object.fromEntries(state.mergeConflicts.map((item) => [item.id, item]))) } : {}),
           ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions }, keepNewTickets: projectKeepsNewTickets() } : {}),
           ...(replaceInvalid ? { replaceInvalid: true } : {}),
-          ...(state.project ? { resolved, version: state.projectVersion, renames: state.projectRenames } : {}),
+          ...(state.project ? { resolved, version: state.projectVersion, renames: state.projectRenames, saveId: projectSaveIdentity() } : {}),
           recovery: state.storageRecovery || undefined,
         },
       };
@@ -11920,12 +11974,15 @@
       if (!newerProjectEdits) {
         applyProjectBoard(result, { force: true, renames: result.renames });
         state.projectRenames = null;
+        state.projectSaveId = null;
       } else {
         state.projectRenames = result.renames ?? null;
         state.boardSource = pending.request.nextBoardSource;
         if (pending.saveConfig) state.configSource = pending.request.nextConfigSource;
         state.historySource = result.historySource;
         state.historyEvents = model.parseHistory(result.historySource).events;
+        state.projectSaveId = null;
+        projectSaveIdentity();
       }
     }
 
@@ -12660,10 +12717,10 @@
   function updateSaveState(status, label, detail) {
     const icons = { idle: "•", pending: "•", saving: "", saved: "✓", error: "!" };
     elements.saveState.dataset.state = status;
-    elements.saveStateIcon.textContent = icons[status] ?? "•";
-    elements.saveStateLabel.textContent = state.mergeConflicts.length && ["pending", "saving", "saved"].includes(status)
-      ? mergeConflictLabel() : label;
-    elements.saveStateDetail.textContent = detail;
+    if (!elements.saveStateIcon.childElementCount) setText(elements.saveStateIcon, icons[status] ?? "•");
+    setText(elements.saveStateLabel, state.mergeConflicts.length && ["pending", "saving", "saved"].includes(status)
+      ? mergeConflictLabel() : label);
+    setText(elements.saveStateDetail, detail);
     elements.saveStateDetail.parentElement.hidden = Boolean(state.project);
     const conflict = state.mergeConflicts.length > 0 && ["pending", "saving"].includes(status);
     const special = status === "error" || conflict || label === "Review required" || label === "External change";
@@ -12676,16 +12733,16 @@
     else if (label === "Review required") phrase = "Review changes";
     else if (label === "External change") phrase = "Review external changes";
     else if (label === "Migration required" || label === "Recovery required") phrase = label === "Migration required" ? "Review repair" : "Recovery required";
-    elements.saveStatePhrase.textContent = phrase;
-    elements.saveStateAction.textContent = phrase;
+    setText(elements.saveStatePhrase, phrase);
+    setText(elements.saveStateAction, phrase);
     const field = state.mergeConflicts.some(model.fieldQuestion);
     if (field && ["pending", "saving", "saved"].includes(status)) {
       phrase = "Changed in both places";
-      elements.saveStatePhrase.textContent = phrase;
-      elements.saveStateAction.textContent = "Choose";
-      elements.saveStateAction.setAttribute("aria-label", "Choose which change to keep");
+      setText(elements.saveStatePhrase, phrase);
+      setText(elements.saveStateAction, "Choose");
+      if (elements.saveStateAction.getAttribute("aria-label") !== "Choose which change to keep") elements.saveStateAction.setAttribute("aria-label", "Choose which change to keep");
       elements.saveStateAction.dataset.short = "Choose";
-    } else elements.saveStateAction.removeAttribute("aria-label");
+    } else if (elements.saveStateAction.hasAttribute("aria-label")) elements.saveStateAction.removeAttribute("aria-label");
     elements.saveStatePhrase.hidden = field ? false : special;
     elements.saveStateAction.hidden = field ? false : !special;
     elements.saveState.title = detail;

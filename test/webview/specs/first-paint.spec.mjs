@@ -676,6 +676,46 @@ test('a remembered diagram has its own symbol before the Continue markup script 
   } finally { await fixture.close(); }
 });
 
+test('a real Continue press survives a matching project update between down and up', async ({ page }) => {
+  await startupGate(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serviceWorker', { value: undefined }));
+  const fixture = await split();
+  try {
+    await held(page, fixture);
+    fixture.release();
+    await page.locator('#startNewBoardButton').click();
+    await expect(page.locator('#draftBoardHeading')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe('Untitled project');
+    await page.locator('#startHomeLink').click();
+    await page.evaluate(() => window.sessionStorage.setItem('ledgerboard-test-hold-project', 'true'));
+    fixture.hold();
+    await held(page, fixture, '?press=1');
+    const link = page.locator('#startContinue');
+    await expect(link).toHaveText('Continue Untitled project');
+    await expect(link).toBeVisible();
+    fixture.release();
+    await expect.poll(() => page.evaluate(() => window.__startupGate.reached)).toBe(true);
+    await page.evaluate(() => {
+      const link = document.getElementById('startContinue');
+      window.__continueText = link.querySelector('span').firstChild;
+      window.__continueDown = null;
+      window.__continueClicks = 0;
+      link.addEventListener('pointerdown', (event) => { window.__continueDown = event.target.id; }, { once: true });
+      link.addEventListener('click', () => { window.__continueClicks++; });
+    });
+    const label = await link.locator('span').boundingBox();
+    await page.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => window.__startupGate.release());
+    await expect.poll(() => page.evaluate(() => window.__startupGate.ready)).toBe(true);
+    await page.mouse.up();
+    await expect(page.locator('#boardView')).toBeVisible();
+    expect(await page.evaluate(() => window.__continueDown)).toBe('startContinue');
+    expect(await page.evaluate(() => window.__continueClicks)).toBe(1);
+    expect(await page.evaluate(() => document.getElementById('startContinue').querySelector('span').firstChild === window.__continueText)).toBe(true);
+  } finally { await fixture.close(); }
+});
+
 for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1280, 'light'], [1280, 'dark']]) {
   test(`ticket details and the demo picture stay dressed through takeover at ${width}px in ${theme}`, async ({ page, browserName }, testInfo) => {
     test.skip(browserName !== 'chromium', 'The Chromium matrix covers both sizes and themes.');

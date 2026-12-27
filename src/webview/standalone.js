@@ -132,13 +132,12 @@
     const current = await store.pending(record.id);
     if (!current) return;
     if (pending.owner !== current.owner) { void recoverPending(record, { wait: true }); return; }
-    if (pending.boardSource !== current.boardSource || pending.configSource !== current.configSource) return;
+    if (pending.boardSource !== current.boardSource || pending.configSource !== current.configSource || pending.saveId !== current.saveId) return;
     const bundle = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
     const base = { boardSource: bundle[FILES.board], configSource: bundle[FILES.config], historySource: bundle[FILES.history] };
     await projectSyncHost().save(record.id, { base: current.base || base, nextBoardSource: current.boardSource,
       nextConfigSource: current.configSource, saveBoard: true, saveConfig: true, merge: true,
-      version: current.version, renames: current.renames });
-    await store.pending(record.id, null, { boardSource: current.boardSource, configSource: current.configSource });
+      version: current.version, renames: current.renames, saveId: current.saveId, baseSaveId: current.baseSaveId, owner: current.owner });
   }
 
   async function recoverPending(record, { wait = false } = {}) {
@@ -4257,7 +4256,7 @@
       case "projectSave": {
         if (!projectRecord || projectRecord.kind !== "board") throw new Error("This project is no longer open.");
         const operation = beginSaveOperation(message.requestId);
-        const planned = await projectSyncHost().save(projectRecord.id, message.request);
+        const planned = await projectSyncHost().save(projectRecord.id, { ...message.request, owner: pendingOwner || message.request.owner });
         if (!isCurrentSaveOperation(operation)) return;
         if (Number.isInteger(planned?.version)) projectRecord.version = planned.version;
         if (planned?.bundle?.configSource) {
