@@ -56,11 +56,12 @@ shortcuts leave typing, dialogs, and active edits alone.
 
 **Analytics** has an **Overview** and **Reports**. In Reports, select a number, bar or chart
 segment to see its current tickets. Chart arrows move between days and columns without adding a
-tab stop for every bar. The filters stay while the page is open; **More** downloads the numbers
-and controls whether people's names are shown (they are visible by default). A board started in
-the browser uses the computer's time zone; an existing board keeps the zone in its files.
-Reports show dates and activity in that zone. The quick guide explains how to link a diagram to
-a ticket and is also available from the project menu.
+tab stop for every bar. **By label** and **By person** show eight rows, with a button for the
+rest. The filters stay while the page is open; **More** downloads the numbers and controls
+whether people's names are shown (they are visible by default). A board started in the browser
+uses the computer's time zone; an existing board keeps the zone in its files. Reports show dates
+and activity in that zone. The quick guide explains how to link a diagram to a ticket and is
+also available from the project menu.
 
 **Save to folder** first explains that permission covers the folder and its subfolders. The
 separate **Choose folder** action opens the browser picker; choose a dedicated folder that contains

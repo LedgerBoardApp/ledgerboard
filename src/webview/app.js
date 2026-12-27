@@ -38,9 +38,12 @@
   const SAVE_WRITE_TIMEOUT_MS = 30_000;
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
-  const COLUMN_COLORS = Array.from({ length: 10 }, (_, index) => `var(--c-extra-${index})`);
+  // Keep custom symbols legible on the board lane without losing their hues.
+  const COLUMN_COLORS = Array.from({ length: 10 }, (_, index) => `color-mix(in oklab, var(--c-extra-${index}) 75%, var(--ink))`);
   const COLUMN_SYMBOLS = { inbox: "board-inbox", next: "board-next", doing: "board-doing", blocked: "board-blocked", done: "board-done" };
-  const DEFAULT_COLUMN_COLORS = { inbox: "var(--c-inbox)", next: "var(--c-next)", blocked: "var(--amber)", done: "var(--green)" };
+  const DEFAULT_COLUMN_COLORS = { inbox: "var(--status-slate)", next: "var(--status-slate)", blocked: "var(--status-review)", done: "var(--success)" };
+  const REPORT_COLUMN_COLORS = { inbox: "var(--c-inbox)", next: "var(--c-next)", blocked: "var(--amber)", done: "var(--green)" };
+  const ANALYTICS_BAR_LIMIT = 8;
   const EMPTY_COLUMN_COPY = { next: "Ready to start", doing: "Work in progress", blocked: "Waiting for review", done: "Completed work" };
   const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
   const MERGE_RETRY_LIMIT = 2;
@@ -462,8 +465,8 @@
       "metricCompletedLabel", "metricCompletedRange", "metricNetWork", "metricRework", "metricCycle",
       "metricForecast", "metricForecastDetail", "analyticsHealthSummary", "analyticsDefinitions",
       "statusTotal", "statusChart", "priorityChart", "throughputChart", "completedWorkTotal",
-      "entityChart", "cumulativeFlow",
-      "agingWork", "workload", "timeInStatus", "qualityChecks", "insights", "forecast",
+      "entityChart", "entityChartMore", "cumulativeFlow",
+      "agingWork", "workload", "workloadMore", "timeInStatus", "qualityChecks", "insights", "forecast",
       "recentActivity", "analyticsDrilldown", "analyticsDrilldownTitle",
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
@@ -7522,6 +7525,11 @@
     return DEFAULT_COLUMN_COLORS[columnId] || COLUMN_COLORS[Math.max(0, index) % COLUMN_COLORS.length];
   }
 
+  function reportsColumnColor(columnId, index) {
+    if (columnId === "doing") return state.config.appearance.accent;
+    return REPORT_COLUMN_COLORS[columnId] || COLUMN_COLORS[Math.max(0, index) % COLUMN_COLORS.length];
+  }
+
   function columnStatus(columnId, index) {
     return { icon: COLUMN_SYMBOLS[columnId] || "board-custom", color: columnColor(columnId, index) };
   }
@@ -9837,7 +9845,7 @@
       );
       segment.className = "status-segment";
       segment.dataset.status = column.id;
-      segment.style.setProperty("--status-color", columnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
+      segment.style.setProperty("--status-color", reportsColumnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
       segment.style.flex = `${count} 1 0`;
       segment.setAttribute("aria-label", `${column.label}: ${count} ${count === 1 ? "ticket" : "tickets"}`);
       track.append(segment);
@@ -9855,7 +9863,7 @@
       );
       item.className = "status-legend-item";
       item.tabIndex = -1;
-      item.style.setProperty("--legend-color", columnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
+      item.style.setProperty("--legend-color", reportsColumnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
       item.setAttribute("aria-label", `${column.label} ${count} ${count === 1 ? "ticket" : "tickets"}`);
       const swatch = document.createElement("i");
       const label = document.createElement("span");
@@ -9898,29 +9906,42 @@
   }
 
   function renderEntityChart(analytics) {
-    elements.entityChart.replaceChildren();
     const wip = analytics.wip;
     const entries = Object.entries(wip.labels)
       .sort((left, right) => right[1] - left[1] || getEntity(left[0]).name.localeCompare(getEntity(right[0]).name));
-    if (entries.length === 0) {
-      elements.entityChart.append(createAnalyticsEmpty("No open tickets have a label in these filters."));
-      setupAnalyticsChart(elements.entityChart, []);
-      return;
-    }
     const maximum = Math.max(1, ...entries.map(([, count]) => count));
-    entries.forEach(([area, count]) => {
-      const entity = getEntity(area);
-      elements.entityChart.append(createAnalyticsBar(
-        entity.name,
-        count,
-        maximum,
-        sampleColor(entity.color, entity.id),
-        wip.cards.filter((card) => card.area === area).map((card) => card.id),
-        { entity },
-      ));
+    renderAnalyticsBars(elements.entityChart, elements.entityChartMore, entries, {
+      empty: "No open tickets have a label in these filters.",
+      label: "Open tickets by label. Use up and down arrow keys.",
+      render: ([area, count]) => {
+        const entity = getEntity(area);
+        return createAnalyticsBar(
+          entity.name,
+          count,
+          maximum,
+          sampleColor(entity.color, entity.id),
+          wip.cards.filter((card) => card.area === area).map((card) => card.id),
+          { entity },
+        );
+      },
     });
-    setupAnalyticsChart(elements.entityChart, [...elements.entityChart.querySelectorAll("button")].map((button) => [button]), {
-      label: "Open tickets by label. Use up and down arrow keys.", vertical: true,
+  }
+
+  function renderAnalyticsBars(target, more, rows, options) {
+    target.replaceChildren();
+    const expanded = target.dataset.expanded === "true";
+    const visible = expanded ? rows : rows.slice(0, ANALYTICS_BAR_LIMIT);
+    if (!visible.length) target.append(createAnalyticsEmpty(options.empty));
+    else visible.forEach((row) => target.append(options.render(row)));
+    more.hidden = rows.length <= ANALYTICS_BAR_LIMIT;
+    more.textContent = expanded ? "Show fewer" : `Show all ${rows.length}`;
+    more.setAttribute("aria-expanded", String(expanded && !more.hidden));
+    more.onclick = () => {
+      target.dataset.expanded = String(!expanded);
+      renderAnalyticsBars(target, more, rows, options);
+    };
+    setupAnalyticsChart(target, [...target.querySelectorAll("button")].map((button) => [button]), {
+      label: options.label, vertical: true,
     });
   }
 
@@ -10119,7 +10140,7 @@
         action.dataset.value = String(count);
         action.dataset.column = column.id;
         action.style.flexGrow = String(count);
-        action.style.setProperty("--flow-color", columnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
+        action.style.setProperty("--flow-color", reportsColumnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
         action.setAttribute("aria-label", `${column.label}: ${count} on ${formatChartDate(row.date)}`);
         day.append(action);
       }
@@ -10212,30 +10233,25 @@
   }
 
   function renderWorkload(analytics) {
-    elements.workload.replaceChildren();
     const includeAssignees = elements.analyticsShowAssignees.checked;
     const rows = includeAssignees ? analytics.workload : aggregateHiddenWorkload(analytics.workload);
-    if (!rows.length) {
-      elements.workload.append(createAnalyticsEmpty("No open tickets match these filters."));
-      setupAnalyticsChart(elements.workload, []);
-      return;
-    }
     const maximum = Math.max(1, ...rows.map((item) => item.active));
-    rows.forEach((item) => {
-      const person = includeAssignees && item.assignee !== "unassigned" ? getPerson(item.assignee) : null;
-      const name = item.assignee === "unassigned" ? "No one yet" : includeAssignees ? person.name : "People";
-      const row = createAnalyticsBar(name, item.active, maximum, "var(--ink-3)", item.cardIds, { person });
-      row.title = `${name}: ${item.active} open, ${item.blocked} waiting, ${item.completed} finished`;
-      if (item.completed || item.blocked) {
-        const detail = document.createElement("span");
-        detail.className = "visually-hidden";
-        detail.textContent = `${item.blocked} waiting, ${item.completed} finished`;
-        row.append(detail);
-      }
-      elements.workload.append(row);
-    });
-    setupAnalyticsChart(elements.workload, [...elements.workload.querySelectorAll("button")].map((button) => [button]), {
-      label: "Open tickets by person. Use up and down arrow keys.", vertical: true,
+    renderAnalyticsBars(elements.workload, elements.workloadMore, rows, {
+      empty: "No open tickets match these filters.",
+      label: "Open tickets by person. Use up and down arrow keys.",
+      render: (item) => {
+        const person = includeAssignees && item.assignee !== "unassigned" ? getPerson(item.assignee) : null;
+        const name = item.assignee === "unassigned" ? "No one yet" : includeAssignees ? person.name : "People";
+        const row = createAnalyticsBar(name, item.active, maximum, "var(--ink-3)", item.cardIds, { person });
+        row.title = `${name}: ${item.active} open, ${item.blocked} waiting, ${item.completed} finished`;
+        if (item.completed || item.blocked) {
+          const detail = document.createElement("span");
+          detail.className = "visually-hidden";
+          detail.textContent = `${item.blocked} waiting, ${item.completed} finished`;
+          row.append(detail);
+        }
+        return row;
+      },
     });
   }
 

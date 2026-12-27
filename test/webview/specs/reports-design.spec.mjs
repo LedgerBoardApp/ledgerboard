@@ -8,6 +8,41 @@ async function reports(page) {
   await page.locator('#analyticsDetailedToggle').click();
 }
 
+async function columnPaints(page) {
+  return page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgb = (color) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const luminance = (color) => {
+      const [r, g, b] = rgb(color).map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const tokens = ['--status-slate', '--status-review', '--success'];
+    const probes = tokens.map((token) => {
+      const probe = document.createElement('span');
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      return probe;
+    });
+    const resolved = Object.fromEntries(tokens.map((token, index) => [token, rgb(getComputedStyle(probes[index]).color)]));
+    probes.forEach((probe) => probe.remove());
+    return [...document.querySelectorAll('.kanban-column .column-status')].map((icon) => {
+      const column = icon.closest('.kanban-column');
+      const foreground = getComputedStyle(icon).color;
+      const background = getComputedStyle(column).backgroundColor;
+      const [light, dark] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return { id: column.dataset.column, foreground: rgb(foreground), ratio: (light + 0.05) / (dark + 0.05), tokens: resolved };
+    });
+  });
+}
+
 test('reports opens at its heading and shows tickets in a right-hand panel', async ({ page }) => {
   await reports(page);
   const title = page.locator('#analyticsTitle');
@@ -466,6 +501,116 @@ test('the flow includes gaps inside its box and activity puts movement and time 
   await expect(detail.locator('time')).toHaveCount(1);
 });
 
+test('board symbols keep their former tones and every added column stays legible', async ({ page }) => {
+  await openBoard(page);
+  const configure = (customFirst) => page.evaluate((first) => {
+    const harness = window.ledgerboardHarness;
+    const model = window.LedgerBoardModel;
+    const config = model.parseConfig(harness.configSource());
+    const defaults = config.columns.filter((column) => !column.id.startsWith('extra-'));
+    const extras = Array.from({ length: 5 }, (_, index) => ({ id: `extra-${index + 1}`, name: `Extra ${index + 1}` }));
+    config.columns = first ? [...extras, ...defaults] : [...defaults, ...extras];
+    const board = model.reconfigureColumns(model.parseBoard(harness.boardSource()), config.columns);
+    harness.externalWrite({ boardSource: model.serializeBoard(board), configSource: model.serializeConfig(harness.configSource(), config) });
+  }, customFirst);
+  await configure(false);
+  await expect(page.locator('.kanban-column .column-status')).toHaveCount(10);
+  const expected = { inbox: '--status-slate', next: '--status-slate', blocked: '--status-review', done: '--success' };
+  for (const theme of ['light', 'dark']) {
+    const custom = new Set();
+    for (const customFirst of [false, true]) {
+      await configure(customFirst);
+      await expect(page.locator('.kanban-column').first()).toHaveAttribute('data-column', customFirst ? 'extra-1' : 'inbox');
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate((name) => {
+        document.body.classList.remove('vscode-light', 'vscode-dark');
+        document.body.classList.add(`vscode-${name}`);
+      }, theme);
+      const paints = await columnPaints(page);
+      for (const paint of paints) {
+        expect(paint.ratio, `${theme} ${paint.id}`).toBeGreaterThanOrEqual(3);
+        if (expected[paint.id]) expect(paint.foreground, `${theme} ${paint.id}`).toEqual(paint.tokens[expected[paint.id]]);
+        else if (paint.id.startsWith('extra-')) custom.add(paint.foreground.join(','));
+      }
+    }
+    expect(custom.size, theme).toBe(10);
+  }
+  await page.locator('#boardAnalyticsButton').click();
+  await page.locator('#analyticsDetailedToggle').click();
+  for (const id of ['inbox', 'next', 'blocked', 'done']) {
+    const segment = id === 'done'
+      ? page.locator('#cumulativeFlow .reports-flow-segment[data-column="done"]').first()
+      : page.locator(`#statusChart .status-segment[data-status="${id}"]`);
+    const report = await segment.evaluate((node) => getComputedStyle(node).backgroundColor);
+    const board = await page.locator(`.kanban-column[data-column="${id}"] .column-status`).evaluate((icon) => getComputedStyle(icon).color);
+    expect(report, id).not.toBe(board);
+  }
+  const inbox = await page.locator('#statusChart .status-segment[data-status="inbox"]').evaluate((node) => getComputedStyle(node).backgroundColor);
+  const next = await page.locator('#statusChart .status-segment[data-status="next"]').evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(inbox).not.toBe(next);
+});
+
+test('reports show eight labels and people before expanding without an inner scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await reports(page);
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    const model = window.LedgerBoardModel;
+    const config = model.parseConfig(harness.configSource());
+    const board = model.parseBoard(harness.boardSource());
+    config.people[0].name = 'Bartholomew Anderson';
+    config.people[1].name = 'Person Number Two';
+    config.people.push(...Array.from({ length: 8 }, (_, index) => ({ id: `person-${index + 1}`, name: `Person ${index + 1}`, color: '#7257b5' })));
+    config.entities.push(...Array.from({ length: 11 }, (_, index) => ({ id: `label-${index + 1}`, name: `Label ${index + 1}`, color: '#167d74' })));
+    const cards = board.columns.flatMap((column) => column.cards);
+    cards.forEach((card, index) => {
+      card.area = config.entities[index % config.entities.length].id;
+      card.detailValues.assignee = config.people[index % config.people.length].id;
+    });
+    for (let index = 0; index < 14; index++) {
+      const card = model.createCard(board, {
+        title: `List ticket ${index + 1}`, priority: 'P2', area: config.entities[index].id, columnId: 'inbox',
+        detailValues: { assignee: config.people[index % config.people.length].id },
+      });
+      board.columns[0].cards.push(card);
+    }
+    harness.externalWrite({ boardSource: model.serializeBoard(board), configSource: model.serializeConfig(harness.configSource(), config) });
+  });
+  const labels = page.locator('#entityChart');
+  const people = page.locator('#workload');
+  await expect(labels.locator('.analytics-bar-row')).toHaveCount(8);
+  await expect(people.locator('.analytics-bar-row')).toHaveCount(8);
+  await expect(page.locator('#entityChartMore')).toHaveText('Show all 14');
+  await expect(page.locator('#workloadMore')).toHaveText('Show all 12');
+  const name = people.getByText('Bartholomew Anderson', { exact: true });
+  expect(await name.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThanOrEqual(150);
+  for (const chart of [labels, people]) {
+    const size = await chart.evaluate((node) => ({ height: node.clientHeight, scroll: node.scrollHeight, overflow: getComputedStyle(node).overflowY }));
+    expect(size.scroll).toBeLessThanOrEqual(size.height + 1);
+    expect(size.overflow).toBe('visible');
+  }
+  await page.locator('#entityChartMore').click();
+  await expect(labels.locator('.analytics-bar-row')).toHaveCount(14);
+  await expect(page.locator('#entityChartMore')).toHaveText('Show fewer');
+  await expect(page.locator('#entityChartMore')).toBeFocused();
+  await page.locator('#workloadMore').click();
+  await expect(people.locator('.analytics-bar-row')).toHaveCount(12);
+  await expect(page.locator('#workloadMore')).toHaveText('Show fewer');
+  for (const chart of [labels, people]) {
+    expect(await chart.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+  }
+  await people.focus();
+  await page.keyboard.press('End');
+  await expect(people.locator('.analytics-bar-row').last()).toBeFocused();
+  await page.locator('#entityChartMore').click();
+  await expect(labels.locator('.analytics-bar-row')).toHaveCount(8);
+  await page.locator('#workloadMore').click();
+  await expect(people.locator('.analytics-bar-row')).toHaveCount(8);
+  await page.locator('#analyticsArea').selectOption('ledgerboard');
+  await expect(page.locator('#entityChartMore')).toBeHidden();
+  await expect(page.locator('#workloadMore')).toBeHidden();
+});
+
 test('reports stays usable with ten columns, thirty people, forty labels and a thousand tickets', async ({ page }) => {
   await reports(page);
   await page.evaluate(() => {
@@ -493,7 +638,11 @@ test('reports stays usable with ten columns, thirty people, forty labels and a t
     });
   });
   await expect(page.locator('#statusChart .status-legend-item')).toHaveCount(9);
+  await expect(page.locator('#entityChart .analytics-bar-row')).toHaveCount(8);
+  await expect(page.locator('#workload .analytics-bar-row')).toHaveCount(8);
+  await page.locator('#entityChartMore').click();
   await expect(page.locator('#entityChart .analytics-bar-row')).toHaveCount(40);
+  await page.locator('#workloadMore').click();
   await expect(page.locator('#workload .analytics-bar-row')).toHaveCount(31);
   await expect(page.locator('#analyticsStatus option')).toHaveCount(11);
   await expect(page.locator('#analyticsAssignee option')).toHaveCount(32);
