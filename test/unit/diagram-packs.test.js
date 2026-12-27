@@ -76,6 +76,7 @@ test('the built-in packs register every shape with complete, searchable metadata
   const registered = api.listPacks();
   assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'cloud-boundaries', 'services']);
   assert.deepEqual(registered, [...api.builtInShapePacks].map(pack => api.listPacks().find(entry => entry.id === pack.id)));
+  assert.equal(registered.find(pack => pack.id === 'basic').categories.find(category => category.id === 'containers').name, 'Boundaries');
   const all = registered.flatMap(pack => pack.shapes);
   assert.ok(all.filter(shape => shape.pack !== 'symbols').length >= 60, 'At least 60 general-purpose shapes ship');
   assert.equal(new Set(all.map(shape => shape.ref)).size, all.length, 'Shape refs are unique');

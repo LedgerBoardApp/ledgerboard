@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { blankFromDialog } from './studio-chrome-fixture.mjs';
 import {
   checkoutSource, clickObject, drawRectangle, editor, nudgeDown, objectPoint, openFromTree, openSeeded, openStudio, parse, posted,
   refreshTree, saveStatus, seed, selection, showDiagrams, showFolders, showInspector, showOnCanvas, studioState, treeItem, treePaths, treeSource, typeText,
@@ -106,6 +107,7 @@ test('a full editing session autosaves every committed edit and survives switchi
 
   // Create a diagram from the sidebar and keep the suggested name for now.
   await page.locator('#studioTreePanel [data-testid="tree-new-diagram"]').click();
+  await blankFromDialog(page);
   const titleInput = page.getByTestId('topbar-title-input');
   await expect(titleInput).toBeFocused();
   await titleInput.press('Escape');

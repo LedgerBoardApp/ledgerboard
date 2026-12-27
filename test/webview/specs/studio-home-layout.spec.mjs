@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
-import { diagramSource, homeOpen, menuCheckbox, menuItem, watchErrors } from './studio-chrome-fixture.mjs';
+import { quickAdd } from './helpers.mjs';
+import { diagramSource, homeOpen, menuCheckbox, menuItem, openDiagrams, openFromTree, watchErrors } from './studio-chrome-fixture.mjs';
 
 /** The web app with a chosen folder of diagrams, showing Home at `viewport`. */
 async function openWebHome(page, viewport, names = ['Checkout']) {
@@ -143,4 +144,117 @@ test.describe('Studio Home heading', () => {
     expect(problems).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  test('Folders leave New diagram in the search row down to 1000 pixels', async ({ page }) => {
+    const errors = await openWebHome(page, { width: 1280, height: 700 }, ['Checkout', 'Roadmap', 'Signup']);
+    const sidebar = page.locator('#studioHome [data-testid="home-folders"]');
+    if (await sidebar.getAttribute('aria-expanded') !== 'true') await sidebar.click();
+    for (const width of [1280, 1100, 1000]) {
+      await page.setViewportSize({ width, height: 700 });
+      await settled(page);
+      const layout = await page.evaluate(() => {
+        const search = document.querySelector('#studioHome .studio-home__search').getBoundingClientRect();
+        const add = document.querySelector('#studioHome [data-testid="home-new"]').getBoundingClientRect();
+        return { search: search.top, add: add.top, searchWidth: search.width, addWidth: add.width };
+      });
+      expect(Math.abs(layout.search - layout.add), `row at ${width}`).toBeLessThanOrEqual(1);
+      expect(layout.searchWidth, `search at ${width}`).toBeGreaterThan(0);
+      expect(layout.addWidth, `New at ${width}`).toBeGreaterThan(70);
+    }
+    expect(errors).toEqual([]);
+  });
+});
+
+test('Share keeps its word and a linked ticket name shrinks before becoming just its number', async ({ page }) => {
+  const errors = await openDiagrams(page, { viewport: { width: 1280, height: 700 },
+    seed: [{ path: 'Checkout.ledgerdraw', source: diagramSource('checkout', 'Checkout') }] });
+  await openFromTree(page, 'Checkout');
+  await page.getByTestId('topbar-link-tickets').click();
+  await page.locator('.studio-ticket-links').getByRole('checkbox', { name: /^AO-001:/ }).check();
+  await page.keyboard.press('Escape');
+  for (const width of [980, 800, 780, 640, 620, 600, 560]) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    await expect(page.getByTestId('topbar-share')).toHaveText('Share');
+    await expect(page.getByTestId('topbar-share').locator('span')).toBeVisible();
+    const chip = page.locator('.studio-topbar__ticket');
+    await expect(chip.locator('.studio-topbar__ticket-id')).toBeVisible();
+    if (width <= 780) await expect(chip.locator('.studio-topbar__ticket-title')).toBeHidden();
+    else await expect(chip.locator('.studio-topbar__ticket-title')).toHaveCSS('text-overflow', 'ellipsis');
+    if ([640, 620, 600].includes(width)) {
+      const layout = await page.evaluate(() => {
+        const link = document.querySelector('[data-testid="topbar-link-tickets"]').getBoundingClientRect();
+        const undo = document.querySelector('[data-testid="topbar-undo"]').getBoundingClientRect();
+        return { link: link.right, undo: undo.left };
+      });
+      expect(layout.link, 'Link to tickets stays left of Undo').toBeLessThanOrEqual(layout.undo);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('sample ticket and link controls leave Undo clear at 600 and 640 pixels', async ({ page }) => {
+  const errors = watchErrors(page);
+  for (const route of ['#flow', '#sample/diagram/site-map']) {
+    await page.goto(`/?standalone${route}`);
+    await expect(page.getByTestId('topbar-title')).toHaveText(route === '#flow' ? 'Launch flow' : 'Site map');
+    for (const width of [600, 640, 680, 760]) {
+      await page.setViewportSize({ width, height: 700 });
+      await settled(page);
+      const layout = await page.evaluate(() => {
+        const link = document.querySelector('[data-testid="topbar-link-tickets"]').getBoundingClientRect();
+        const undo = document.querySelector('[data-testid="topbar-undo"]').getBoundingClientRect();
+        const back = document.querySelector('.studio-topbar__sample-return');
+        return { link: link.right, undo: undo.left, back: back.scrollWidth - back.clientWidth };
+      });
+      expect(layout.link, `${route}: link stays left of Undo at ${width}`).toBeLessThanOrEqual(layout.undo);
+      expect(layout.back, `${route}: back keeps its whole word at ${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('the sample studio keeps every second-row control inside a 320-pixel window', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/?standalone#flow');
+  await expect(page.getByTestId('topbar-title')).toHaveText('Launch flow');
+  for (const width of [320, 360, 400, 560]) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    const layout = await page.evaluate(() => ({
+      end: document.querySelector('.studio-topbar__end').getBoundingClientRect().width,
+      controls: [...document.querySelectorAll('.studio-topbar__end button')].filter((button) => button.checkVisibility()).map((button) => {
+        const box = button.getBoundingClientRect();
+        return { name: button.getAttribute('aria-label') || button.textContent, left: box.left, right: box.right, width: box.width };
+      }),
+    }));
+    const outside = layout.controls.filter((control) => control.left < 0 || control.right > width);
+    expect(outside, `all controls stay inside at ${width}px: ${JSON.stringify(layout)}`).toEqual([]);
+    await expect(page.getByTestId('topbar-undo')).toBeInViewport({ ratio: 1 });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('renaming a ticket drawing keeps its name clear of the linked ticket at narrow widths', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'Plan the garden beds');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await page.getByRole('button', { name: 'Draw a new one' }).click();
+  const name = page.getByTestId('topbar-title-input');
+  await expect(name).toBeFocused();
+  for (const width of [600, 640, 680, 760, 800, 820]) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    const layout = await page.evaluate(() => {
+      const name = document.querySelector('[data-testid="topbar-title-input"]').getBoundingClientRect();
+      const ticket = document.querySelector('.studio-topbar__ticket').getBoundingClientRect();
+      return { name: name.right, ticket: ticket.left, width: name.width };
+    });
+    expect(layout.name, `name stays left of the linked ticket at ${width}`).toBeLessThanOrEqual(layout.ticket);
+    expect(layout.width, `name has room at ${width}`).toBeGreaterThan(35);
+  }
+  expect(errors).toEqual([]);
 });

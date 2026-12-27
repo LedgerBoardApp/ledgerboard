@@ -181,12 +181,12 @@ test.describe('platform shortcuts', () => {
     await expect(button('Ungroup (⇧⌘G)')).toBeEnabled();
 
     await inspectorTab(page, 'Outline');
-    await expect(inspector.getByRole('searchbox', { name: 'Filter objects' })).toHaveAttribute('aria-keyshortcuts', 'Meta+F');
+    await expect(inspector.getByRole('searchbox', { name: 'Find in the list' })).toHaveAttribute('aria-keyshortcuts', 'Meta+F');
     await expect(inspector.getByRole('listbox')).toHaveAttribute('aria-keyshortcuts', /Meta\+F$/);
     await expect(inspector.locator('.studio-insp-keys')).toContainText('⌫ remove');
     await inspector.getByRole('listbox').focus();
     await page.keyboard.press('Meta+f');
-    await expect(inspector.getByRole('searchbox', { name: 'Filter objects' })).toBeFocused();
+    await expect(inspector.getByRole('searchbox', { name: 'Find in the list' })).toBeFocused();
     expect(await shortcutText(page)).not.toMatch(/Ctrl|Control/);
     expect(errors).toEqual([]);
   });
@@ -205,7 +205,7 @@ test.describe('platform shortcuts', () => {
     await expect(inspector.locator('.studio-insp-label-hint')).toHaveText('Enter applies · Shift+Enter new line · Esc cancels');
     await expect(page.locator('#studioLibrarySearch')).toHaveAttribute('aria-keyshortcuts', '/ Control+K');
     await inspectorTab(page, 'Outline');
-    await expect(inspector.getByRole('searchbox', { name: 'Filter objects' })).toHaveAttribute('aria-keyshortcuts', 'Control+F');
+    await expect(inspector.getByRole('searchbox', { name: 'Find in the list' })).toHaveAttribute('aria-keyshortcuts', 'Control+F');
     expect(await shortcutText(page)).not.toMatch(/⌘|⌥|⇧|⌫/);
     expect(errors).toEqual([]);
   });

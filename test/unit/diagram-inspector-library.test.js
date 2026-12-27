@@ -70,6 +70,15 @@ test('a pack registered at runtime appears in sections, search and the signature
   assert.equal(librarySignature(), before);
 });
 
+test('the palette signature includes hidden packs without depending on their order', async () => {
+  const [{ librarySignature }, { listPacks }] = await load();
+  const packs = listPacks();
+  const visible = librarySignature(packs);
+  assert.equal(librarySignature(packs, []), visible);
+  assert.notEqual(librarySignature(packs, ['basic']), visible);
+  assert.equal(librarySignature(packs, ['basic', 'services']), librarySignature(packs, ['services', 'basic', 'basic']));
+});
+
 test('search results and recents resolve to library entries', async () => {
   const [{ libraryResults, libraryRecents, libraryEntryLabel }] = await load();
   assert.deepEqual(libraryResults('   '), []);

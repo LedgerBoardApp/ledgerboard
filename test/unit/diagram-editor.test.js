@@ -39,7 +39,7 @@ test('page edits keep stable connections on every page and undo a page removal',
   const original = checkoutDiagram();
   original.pages.p1.description = 'Page information';
   original.pages.p1.extensions = { 'org.example.notes': ['keep'] };
-  const added = api.addPageEdit(original, 'process');
+  const added = api.addPageEdit(original, 'launch-flow');
   let document = apply(api, original, added);
   assert.equal(added.pageId, 'p2');
   const history = api.createHistory();
@@ -50,7 +50,10 @@ test('page edits keep stable connections on every page and undo a page removal',
   assert.deepEqual(document.pageOrder, ['p2', 'p1']);
   const reopened = api.readDiagram(api.writeDiagram(document)).document;
   assert.deepEqual(reopened.pages.p1.objects.e, original.pages.p1.objects.e);
-  assert.deepEqual(reopened.pages.p2.objects.edge2, { kind: 'arrow', from: ['check', 'east'], to: ['done', 'west'], text: 'Yes' });
+  assert.deepEqual(reopened.pages.p2.objects['ready-launch'], {
+    kind: 'arrow', from: ['ready', 'east'], to: ['launch', 'west'], text: 'Yes', style: { strokeWidth: 2, fontSize: 14 },
+    extensions: { 'app.ledgerboard.routing': true },
+  });
   const removal = api.removePageEdit(reopened, 'p2');
   const removed = api.commitEdit(history, reopened, removal.operations);
   assert.equal(removal.pageId, 'p1');
@@ -218,10 +221,10 @@ test('routing considers large obstacles even when they span more than one local 
   assert.deepEqual(route({ from, to }, [from, to]), [from, to], 'A long connector with a clear path still renders');
 });
 
-test('templates remain editable, and multi-page SVG contains escaped page names in page order', async () => {
+test('starting points remain editable, and multi-page SVG contains escaped page names in page order', async () => {
   const api = await load();
-  let document = checkoutDiagram();
-  for (const [id, name] of Object.entries(api.diagramTemplates)) {
+  let document = { ...checkoutDiagram(), version: 2 };
+  for (const [id, name] of [['launch-flow', 'Flowchart'], ['sequence', 'Sequence'], ['hosting-on-azure', 'Web app on Azure']]) {
     const edit = api.addPageEdit(document, id);
     document = apply(api, document, edit);
     const page = document.pages[edit.pageId];
@@ -230,14 +233,15 @@ test('templates remain editable, and multi-page SVG contains escaped page names 
   }
   document = apply(api, document, api.renamePageEdit(document, 'p2', 'Decision <A>'));
   const all = api.allPagesSvg(document);
-  assert.equal((all.match(/<svg xmlns=/g) ?? []).length, 13);
-  for (const name of ['Overview', 'Decision &lt;A&gt;', 'Service map', 'Network sketch', 'Simple sequence', 'Low-fidelity wireframe',
-    'Flowchart with decisions', 'Swimlane process', 'Three-tier application', 'Network zones', 'Org chart', 'Decision tree']) {
+  assert.equal((all.match(/<svg xmlns=/g) ?? []).length, 5);
+  for (const name of ['Overview', 'Decision &lt;A&gt;', 'Sequence', 'Web app on Azure']) {
     assert.ok(all.includes(name), `SVG includes ${name}`);
   }
   assert.ok(all.indexOf('Overview') < all.indexOf('Decision &lt;A&gt;'));
-  assert.match(all, /<path d="M3 4h14v12H3z/);
-  assert.doesNotMatch(api.sceneSvg(document, 'p1'), /Decision|<path/);
+  assert.match(all, /<path d=/);
+  assert.match(all, /Email address/);
+  assert.match(all, /Public API/);
+  assert.doesNotMatch(api.sceneSvg(document, 'p1'), /Decision|Email address|Public API/);
   assert.doesNotMatch(all, /<script|href=|<foreignObject|<A>/i);
   assert.throws(() => api.diagramTemplatePage('toString'), /Unknown diagram template/);
   const symbol = api.symbolOptions('router');

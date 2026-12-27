@@ -85,10 +85,12 @@ export function cloudLibrarySections(provider, packs = listPacks()) {
 
 /**
  * A signature that changes whenever the registered packs change, so the panel knows when to rebuild:
- * pack ids, versions and shape counts in registration order.
+ * pack ids, versions and shape counts in registration order, plus the hidden palette preferences.
  */
-export function librarySignature(packs = listPacks()) {
-  return packs.map(pack => `${pack?.id}@${pack?.version}:${pack?.shapes?.length ?? 0}`).join('|');
+export function librarySignature(packs = listPacks(), hidden = []) {
+  const registered = packs.map(pack => `${pack?.id}@${pack?.version}:${pack?.shapes?.length ?? 0}`).join('|');
+  const omitted = [...new Set(hidden)].filter(id => typeof id === 'string').sort();
+  return omitted.length ? `${registered}|hidden:${omitted.join(',')}` : registered;
 }
 
 /**

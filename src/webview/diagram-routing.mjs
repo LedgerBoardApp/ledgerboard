@@ -10,6 +10,7 @@ import { containerFrame, containerName, containerOf, containerPaintOrder, hitsCo
 
 const routingNamespace = 'app.ledgerboard.routing';
 const clearance = 8;
+const routingClearances = [clearance, 4, 1];
 const searchMargin = 160;
 const gridObstacleLimit = 20;
 const checkLimit = 300_000;
@@ -95,10 +96,10 @@ function lead(point, end, toward, box, side, distance) {
   return [left, point[1]];
 }
 
-function roundedDistances(points, sides) {
+function roundedDistances(points, sides, maximum = roundedStub) {
   const from = sideVectors[sides[0]];
   const to = sideVectors[sides[1]];
-  let distance = roundedStub;
+  let distance = maximum;
   if (from && to && (from[0] === -to[0] && from[1] === -to[1])) {
     const axis = from[0] ? 0 : 1;
     const gap = (points.at(-1)[axis] - points[0][axis]) * from[axis];
@@ -191,12 +192,20 @@ export function createObstacleRouter(page) {
   const entries = Object.entries(page.objects).filter(([, object]) => isNode(object))
     .map(([id, object]) => {
       const [left, top, right, bottom] = nodeBounds(object);
-      return [id, [left - clearance, top - clearance, right + clearance, bottom + clearance].map(bounded)];
+      return [id, [left, top, right, bottom]];
     });
-  const obstacles = new Map(entries);
+  const obstacles = new Map();
+  function boxesFor(space) {
+    if (!obstacles.has(space)) {
+      obstacles.set(space, new Map(entries.map(([id, [left, top, right, bottom]]) =>
+        [id, [left - space, top - space, right + space, bottom + space].map(bounded)])));
+    }
+    return obstacles.get(space);
+  }
+  const wideEntries = [...boxesFor(clearance)];
   const buckets = new Map();
   const wide = [];
-  for (const entry of entries) {
+  for (const entry of wideEntries) {
     const keys = bucketArea(...entry[1]);
     if (!keys) {
       wide.push(entry);
@@ -228,29 +237,29 @@ export function createObstacleRouter(page) {
     }
     return true;
   }
-  function nearby(a, b, omit, frames) {
+  function nearby(a, b, omit, frames, space) {
     const left = Math.min(a[0], b[0]) - searchMargin;
     const top = Math.min(a[1], b[1]) - searchMargin;
     const right = Math.max(a[0], b[0]) + searchMargin;
     const bottom = Math.max(a[1], b[1]) + searchMargin;
     const keys = bucketArea(left, top, right, bottom);
-    const lists = keys ? [wide, ...keys.map(key => buckets.get(key)).filter(Boolean)] : [entries];
-    const boxes = new Set();
+    const lists = keys ? [wide, ...keys.map(key => buckets.get(key)).filter(Boolean)] : [wideEntries];
+    const boxes = new Map();
     for (const list of lists) {
       for (const [id, box] of list) {
         if (--remaining < 0) return null;
-        if (id !== omit && !frames.has(id) && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.add(box);
+        if (id !== omit && !frames.has(id) && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.set(id, boxesFor(space).get(id));
       }
     }
-    return [...boxes];
+    return [...boxes.values()];
   }
-  function stubClear(a, b, own, frames) {
+  function stubClear(a, b, own, frames, space) {
     if (samePoint(a, b)) return true;
-    const boxes = nearby(a, b, own, frames);
+    const boxes = nearby(a, b, own, frames, space);
     return boxes && clear(a, b, boxes);
   }
-  function leg(a, b, frames, sides, rounded) {
-    const boxes = nearby(a, b, undefined, frames);
+  function leg(a, b, frames, sides, rounded, space) {
+    const boxes = nearby(a, b, undefined, frames, space);
     if (!boxes) return null;
     if ((a[0] === b[0] || a[1] === b[1]) && clear(a, b, boxes)) return [a, b];
     if (samePoint(a, b)) return null;
@@ -278,19 +287,27 @@ export function createObstacleRouter(page) {
     const first = points[0];
     const last = points.at(-1);
     const frames = ancestors(object);
-    const distances = rounded ? roundedDistances(points, sides) : [];
-    const from = lead(first, object.from, points[1], obstacles.get(object.from[0]), sides[0], distances[0]);
-    const to = lead(last, object.to, points.at(-2), obstacles.get(object.to[0]), sides[1], distances[1]);
-    if (!stubClear(first, from, object.from[0], frames) || !stubClear(to, last, object.to[0], frames)) return null;
-    const anchors = [from, ...points.slice(1, -1), to];
-    const result = samePoint(first, from) ? [first] : [first, from];
-    for (let index = 1; index < anchors.length; index++) {
-      const path = leg(anchors[index - 1], anchors[index], frames, sides, rounded && anchors.length === 2);
-      if (!path) return null;
-      result.push(...path.slice(1));
+    const attempts = object.style?.routing === 'elbow' || rounded ? routingClearances : [clearance];
+    for (const space of attempts) {
+      if (remaining <= 0) break;
+      const distances = rounded ? roundedDistances(points, sides, Math.min(roundedStub, space * 3)) : [];
+      const boxes = boxesFor(space);
+      const from = lead(first, object.from, points[1], boxes.get(object.from[0]), sides[0], distances[0]);
+      const to = lead(last, object.to, points.at(-2), boxes.get(object.to[0]), sides[1], distances[1]);
+      if (!stubClear(first, from, object.from[0], frames, space) || !stubClear(to, last, object.to[0], frames, space)) continue;
+      const anchors = [from, ...points.slice(1, -1), to];
+      const result = samePoint(first, from) ? [first] : [first, from];
+      let found = true;
+      for (let index = 1; index < anchors.length; index++) {
+        const path = leg(anchors[index - 1], anchors[index], frames, sides, rounded && anchors.length === 2, space);
+        if (!path) { found = false; break; }
+        result.push(...path.slice(1));
+      }
+      if (!found) continue;
+      if (!samePoint(result.at(-1), last) || result.length < 2) result.push(last);
+      return result;
     }
-    if (!samePoint(result.at(-1), last) || result.length < 2) result.push(last);
-    return result;
+    return null;
   };
 }
 
@@ -700,6 +717,30 @@ function orthogonalPath(pins, sides, rounded = false) {
   return compact(result);
 }
 
+function boundaryPin(page, end) {
+  if (typeof end[0] !== 'string' || !Array.isArray(end[1]) || !isNode(page.objects[end[0]])
+    || containerFrame(page, end[0]) !== end[0]) return null;
+  const [x, y] = end[1];
+  const axis = (x === 0 || x === 1) && y > 0 && y < 1 ? 1 : (y === 0 || y === 1) && x > 0 && x < 1 ? 0 : -1;
+  return axis < 0 ? null : { axis, frame: page.objects[end[0]] };
+}
+
+function boundaryPath(page, object, points) {
+  if (points.length !== 4 || object.bends?.length || typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') return points;
+  const from = boundaryPin(page, object.from), to = boundaryPin(page, object.to);
+  if (!from && !to || from && to && from.axis !== to.axis) return points;
+  const { axis } = from ?? to;
+  const along = 1 - axis;
+  const first = points[0], last = points.at(-1);
+  const tolerance = Math.min(0.5, Math.max(from?.frame.box[axis + 2] ?? 0, to?.frame.box[axis + 2] ?? 0) * 0.0005 + 0.01);
+  if (Math.abs(first[axis] - last[axis]) > tolerance || Math.abs(first[along] - last[along]) < 1
+    || points[1][axis] !== first[axis] || points[2][axis] !== last[axis] || points[1][along] !== points[2][along]) return points;
+  // File anchors use 0.001 steps; join a sub-unit rounding difference along the boundary, not at the other shape.
+  const coordinate = from && to ? roundUnits((first[axis] + last[axis]) / 2) : (from ? last : first)[axis];
+  const at = point => point.map((value, index) => index === axis ? coordinate : value);
+  return [at(first), at(last)];
+}
+
 let elbowCache = new WeakMap();
 
 function elbowRoutes(scope) {
@@ -724,16 +765,18 @@ function elbowRoutes(scope) {
       }
       const points = route(object, pins, sides, rounded);
       // Legacy obstacle-routed connectors keep their v1 paths and fallback (straight lines through the
-      // pins); styled elbows drop collinear joints and fall back to an orthogonal path.
+      // pins); styled elbows drop collinear joints and use an ordinary orthogonal path if there is no room.
       const fallback = styled ? orthogonalPath(pins, sides, rounded) : pins;
-      routes.set(id, { points: points ? (styled ? compact(points) : points) : fallback, fallback: !points });
+      const next = points ? (styled ? compact(points) : points) : fallback;
+      routes.set(id, { points: styled ? boundaryPath(scope, object, next) : next,
+        fallback: !points && !styled, ...(!points && styled ? { unavailable: true } : {}) });
     }
     elbowCache.set(scope, routes);
   }
   return elbowCache.get(scope);
 }
 
-/** Obstacle routes of the page's visible elbow connectors: `id -> {points: [[x, y]...], fallback}`. */
+/** Obstacle routes of the page's visible elbow connectors: `id -> {points: [[x, y]...], fallback, unavailable?}`. */
 export function connectorRoutes(page) {
   return elbowRoutes(visibleDiagramPage(page));
 }
@@ -859,6 +902,7 @@ function buildGeometry(scope, id, object) {
   let path;
   let routed = false;
   let fallback = false;
+  let unavailable = false;
   let startControl;
   let endControl;
   if (routing === 'curve') {
@@ -868,7 +912,9 @@ function buildGeometry(scope, id, object) {
     startControl = segments[0][1];
     endControl = segments.at(-1)[2];
   } else if (routing === 'elbow') {
-    ({ points, fallback } = elbowRoutes(scope).get(id));
+    const route = elbowRoutes(scope).get(id);
+    ({ points, fallback } = route);
+    unavailable = route.unavailable === true;
     routed = true;
   }
   path ??= roundedConnectorPath(points, routing === 'elbow' ? object.style?.cornerRadius : 0);
@@ -882,7 +928,7 @@ function buildGeometry(scope, id, object) {
     start: freezePoint(start[0], start[1], headAngle(start, [startControl ?? points[1], ...points.slice(1)])),
     end: freezePoint(end[0], end[1], headAngle(end, [endControl ?? points.at(-2), ...points.slice(0, -1).reverse()])),
     label: freezePoint(label.x, label.y, label.angle),
-    routed, fallback,
+    routed, fallback, ...(unavailable ? { routeUnavailable: true } : {}),
   });
   pointArrays.set(geometry, { points, bounds: pointsBounds(points) });
   return geometry;
@@ -893,7 +939,8 @@ function buildGeometry(scope, id, object) {
  * routed, fallback}`. `points` is the polyline (curves flattened) for hit testing and bounds; `path` is
  * SVG path data (cubic segments for curves). `start`/`end` carry `angle`, the direction (radians) an
  * arrowhead at that end points; `label` is the label anchor with the path direction there. `routed`
- * marks elbow connectors and `fallback` that obstacle routing gave up. Null for unknown ids, objects
+ * marks elbow connectors and `fallback` warns for legacy obstacle routing; styled elbows expose
+ * `routeUnavailable` only when their ordinary path could not avoid a shape. Null for unknown ids, objects
  * that are not connectors and connectors whose nodes are missing. Connectors on hidden layers are
  * computed against the whole page.
  */
@@ -1305,6 +1352,7 @@ export function outlineEntries(page) {
     if (isConnector(object)) {
       entry.ends = [endLabel(objects, object.from), endLabel(objects, object.to)];
       if (routes.get(id)?.fallback) entry.routeFallback = true;
+      if (routes.get(id)?.unavailable) entry.routeCrosses = true;
     }
     return entry;
   });
@@ -1390,7 +1438,7 @@ export function outlineEntries(page) {
 export function describeEntry(entry) {
   const kind = entry.kindName ?? kindName(entry);
   const name = entry.label.startsWith(kind) ? entry.label : `${kind} ${entry.label}`;
-  if (entry.ends) return `${name}, from ${entry.ends[0]} to ${entry.ends[1]}${entry.routeFallback ? ', obstacle route unavailable' : ''}`;
+  if (entry.ends) return `${name}, from ${entry.ends[0]} to ${entry.ends[1]}${entry.routeFallback ? ', obstacle route unavailable' : entry.routeCrosses ? ', this line may cross a shape' : ''}`;
   if (!entry.connections.length) return name;
   const parts = entry.connections.map(connection => `${connection.direction} ${connection.other}${connection.label ? ` (${connection.label})` : ''}`);
   return `${name}, connected ${parts.join('; ')}`;

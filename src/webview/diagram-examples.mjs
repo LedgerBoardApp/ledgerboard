@@ -74,31 +74,41 @@ const hostAt = {
   monitor: [5.16, 1, 'Monitoring'], emails: [5.16, 2.36, 'Email designs'],
 };
 
-const fills = { white: '#ffffff', butter: '#ffe298', mint: '#b6efd9', sky: '#cfe2ff', peach: '#ffd3c1', lilac: '#ddd5ff' };
+const fills = { white: '#ffffff', butter: '#ffe298', mint: '#b6efd9', sky: '#cfe2ff', peach: '#ffd3c1', lilac: '#ddd5ff', ink: '#272437', none: 'none' };
 
-function flowNode(id, [x, y, width, height, shape, text, fill]) {
-  return [id, { kind: shape === 'pill' ? 'roundedRect' : shape === 'diamond' ? 'diamond' : 'rect',
+function flowNode(id, [x, y, width, height, shape, text, fill, extra = {}]) {
+  if (shape === 'text') {
+    return [id, { kind: 'text', box: [x - width / 2, y - height / 2, width, height], text,
+      style: { textColor: '#272437', fontSize: 16, ...extra } }];
+  }
+  if (shape === 'note') {
+    return [id, { kind: 'shape', shape: 'annotation.note', box: [x - width / 2, y - height / 2, width, height], text,
+      style: { fill: fills[fill], stroke: '#2c2941', strokeWidth: 2, textColor: '#272437', fontSize: 14, ...extra } }];
+  }
+  return [id, { kind: shape === 'pill' || shape === 'round' ? 'roundedRect' : shape === 'diamond' ? 'diamond' : 'rect',
     box: [x - width / 2, y - height / 2, width, height], text,
     style: { fill: fills[fill], stroke: '#2c2941', strokeWidth: 2, textColor: '#272437', fontSize: 16, fontWeight: 'bold',
-      ...(shape === 'pill' ? { cornerRadius: height / 2 } : shape === 'rect' ? { cornerRadius: 8 } : {}) } }];
+      ...(shape === 'pill' ? { cornerRadius: height / 2 } : shape === 'rect' ? { cornerRadius: 8 } : {}), ...extra } }];
 }
 
 function flow(name, nodes, edges) {
   return { name, objects: Object.fromEntries([
     ...Object.entries(nodes).map(([id, value]) => flowNode(id, value)),
-    ...edges.map(([from, to, label, options = {}]) => [`${from}-${to}`, {
-      kind: 'arrow', from: [from, port(options.as, 'east')], to: [to, port(options.bs, 'west')],
-      ...(label ? { text: label } : {}),
-      style: { strokeWidth: 2, arrowEnd: 'arrow',
-        routing: nodes[from][0] === nodes[to][0] || nodes[from][1] === nodes[to][1] ? 'straight' : 'elbow',
-        ...(nodes[from][0] !== nodes[to][0] && nodes[from][1] !== nodes[to][1] ? { cornerRadius: 8 } : {}),
-        ...(label ? { fontSize: 14, fontFamily: 'sans' } : {}) },
-    }]),
+    ...edges.map(([from, to, label, options]) => connect(from, to, label, options)),
   ]) };
 }
 
 function port(value, fallback) {
   return ({ l: 'west', r: 'east', t: 'north', b: 'south' })[value] ?? fallback;
+}
+
+function connect(from, to, text, { as = 'r', bs = 'l', ...style } = {}) {
+  return [`${Array.isArray(from) ? from[0] : from}-${Array.isArray(to) ? to[0] : to}`, {
+    kind: 'arrow', from: Array.isArray(from) ? from : [from, port(as, 'east')],
+    to: Array.isArray(to) ? to : [to, port(bs, 'west')], ...(text ? { text } : {}),
+    style: { strokeWidth: 2, arrowEnd: 'arrow', routing: 'elbow', cornerRadius: 8,
+      ...(text ? { fontSize: 14, fontFamily: 'sans' } : {}), ...style },
+  }];
 }
 
 const launch = () => flow('Launch flow', {
@@ -123,6 +133,86 @@ const site = () => flow('Site map', {
 }, [['home', 'features', '', { as: 'b', bs: 't' }], ['home', 'pricing', '', { as: 'b', bs: 't' }],
   ['home', 'help', '', { as: 'b', bs: 't' }], ['home', 'blog', '', { as: 'b', bs: 't' }],
   ['pricing', 'plans', '', { as: 'b', bs: 't' }], ['help', 'contact', '', { as: 'b', bs: 't' }]]);
+
+const swimlanes = () => {
+  const nodes = {
+    ask: [104, 76, 152, 48, 'pill', 'Ask for a refund', 'white'], reply: [474, 76, 136, 48, 'pill', 'Read the reply', 'white'],
+    money: [642, 76, 136, 48, 'pill', 'Money is back', 'mint'], check: [104, 216, 144, 48, 'rect', 'Check the order', 'sky'],
+    intime: [290, 216, 128, 88, 'diamond', 'In time?', 'butter'], explain: [474, 216, 124, 48, 'rect', 'Explain why', 'peach'],
+    tell: [642, 216, 124, 48, 'rect', 'Send a note', 'sky'], pay: [290, 356, 124, 48, 'rect', 'Pay it back', 'mint'],
+  };
+  const lane = (id, y, text, members) => [
+    [id, { kind: 'shape', shape: 'basic.frame', box: [0, y, 736, 128], text,
+      style: { fill: 'none', strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } }],
+    [`${id}-group`, { kind: 'group', members: [id, ...members], extensions: { 'app.ledgerboard.container': { frame: id, fit: false, pad: 20 } } }],
+  ];
+  return { name: 'Swimlanes', objects: Object.fromEntries([
+    ...lane('customer', 0, 'Customer', ['ask', 'reply', 'money']), ...lane('support', 140, 'Support', ['check', 'intime', 'explain', 'tell']),
+    ...lane('finance', 280, 'Finance', ['pay']), ...Object.entries(nodes).map(([id, value]) => flowNode(id, value)),
+    connect('ask', 'check', '', { as: 'b', bs: 't' }), connect('check', 'intime'), connect('intime', 'explain', 'No'),
+    connect('intime', 'pay', 'Yes', { as: 'b', bs: 't', labelPosition: 0.46 }), connect('explain', 'reply', '', { as: 't', bs: 'b' }),
+    connect('pay', 'tell', '', { as: 'r', bs: 'b' }), connect('tell', 'money', '', { as: 't', bs: 'b' }),
+  ]) };
+};
+
+const decisions = () => flow('Decision tree', {
+  root: [340, 62, 156, 104, 'diamond', 'Stops work?', 'butter'], left: [142, 192, 156, 104, 'diamond', 'Way around?', 'butter'],
+  right: [538, 192, 156, 104, 'diamond', 'Quick fix?', 'butter'], today: [40, 316, 132, 50, 'rect', 'Fix it today', 'peach'],
+  week: [244, 316, 140, 50, 'rect', 'Fix this week', 'sky'], next: [436, 316, 132, 50, 'rect', 'Do it next', 'mint'],
+  plan: [640, 316, 132, 50, 'rect', 'Plan it', 'lilac'],
+}, [['root', 'left', 'Yes', { as: 'l', bs: 't' }], ['root', 'right', 'No', { as: 'r', bs: 't' }],
+  ['left', 'today', 'No', { as: 'l', bs: 't' }], ['left', 'week', 'Yes', { as: 'r', bs: 't' }],
+  ['right', 'next', 'Yes', { as: 'l', bs: 't' }], ['right', 'plan', 'No', { as: 'r', bs: 't' }]]);
+
+const team = () => flow('Org chart', {
+  lead: [330, 44, 164, 48, 'rect', 'Product lead', 'butter'], design: [90, 150, 136, 48, 'rect', 'Design', 'white'],
+  build: [330, 150, 136, 48, 'rect', 'Engineering', 'white'], help: [570, 150, 136, 48, 'rect', 'Support', 'white'],
+  mia: [90, 252, 108, 44, 'pill', 'Mia', 'lilac'], alex: [262, 252, 108, 44, 'pill', 'Alex', 'lilac'],
+  sam: [398, 252, 108, 44, 'pill', 'Sam', 'lilac'], jo: [570, 252, 108, 44, 'pill', 'Jo', 'lilac'],
+}, [['lead', 'design'], ['lead', 'build'], ['lead', 'help'], ['design', 'mia'], ['build', 'alex'], ['build', 'sam'], ['help', 'jo']]
+  .map(([from, to]) => [from, to, '', { as: 'b', bs: 't', arrowEnd: 'none' }]));
+
+const sequence = () => {
+  const people = [['browser', 90, 'Browser', 'white'], ['api', 340, 'Sign-up API', 'sky'], ['mail', 590, 'Email sender', 'mint']];
+  const top = 26, height = 300;
+  const objects = [];
+  for (const [id, x] of people) {
+    objects.push([`${id}-line`, { kind: 'rect', box: [x - 5, top + 24, 10, height], text: '',
+      style: { fill: '#ddd5ff', stroke: '#8a86a0', strokeWidth: 1.5, cornerRadius: 5 } }]);
+  }
+  for (const [id, x, text, fill] of people) objects.push(flowNode(id, [x, top, 148, 48, 'rect', text, fill]));
+  for (const [id] of people) objects.push([`${id}-group`, { kind: 'group', members: [`${id}-line`, id] }]);
+  const at = y => Math.round((y - top - 24) / height * 1000) / 1000;
+  const say = (id, a, z, y, text, soft) => {
+    const right = people.findIndex(item => item[0] === z) > people.findIndex(item => item[0] === a);
+    return [id, { kind: 'arrow', from: [`${a}-line`, [right ? 1 : 0, at(y)]], to: [`${z}-line`, [right ? 0 : 1, at(y)]], text,
+      style: { strokeWidth: 2, arrowEnd: 'arrow', routing: 'elbow', cornerRadius: 8, fontSize: 14, fontFamily: 'sans',
+        ...(soft ? { dash: 'dashed', stroke: '#6b6780', strokeWidth: 1.6 } : {}) } }];
+  };
+  objects.push(say('m1', 'browser', 'api', 108, 'Email address'), say('m2', 'api', 'mail', 166, 'Welcome email'),
+    say('m3', 'mail', 'api', 224, 'On its way', true), say('m4', 'api', 'browser', 282, 'Thank you', true));
+  return { name: 'Sequence', objects: Object.fromEntries(objects) };
+};
+
+const screen = () => {
+  const left = { textAlign: 'left' };
+  const window = ['window', 'bar', 'dot1', 'dot2', 'dot3', 'title', 'email', 'password', 'go', 'forgot'];
+  const objects = [
+    flowNode('window', [230, 170, 460, 340, 'rect', '', 'white', { cornerRadius: 14 }]),
+    ['bar', { kind: 'line', from: [0, 42], to: [460, 42], style: { stroke: '#2c2941', strokeWidth: 2, routing: 'elbow', cornerRadius: 8 } }],
+    ...[22, 42, 62].map((x, i) => [`dot${i + 1}`, { kind: 'ellipse', box: [x - 5, 16, 10, 10], text: '',
+      style: { fill: [fills.peach, fills.butter, fills.mint][i], stroke: '#2c2941', strokeWidth: 1.5 } }]),
+    flowNode('title', [230, 84, 340, 34, 'text', 'Sign in', '', { fontSize: 24, fontWeight: 'bold' }]),
+    flowNode('email', [230, 138, 340, 44, 'rect', 'Email', 'white', { fontWeight: 'normal', textColor: '#6b6780', ...left }]),
+    flowNode('password', [230, 196, 340, 44, 'rect', 'Password', 'white', { fontWeight: 'normal', textColor: '#6b6780', ...left }]),
+    flowNode('go', [230, 256, 340, 46, 'rect', 'Continue', 'ink', { textColor: '#ffffff' }]),
+    flowNode('forgot', [230, 306, 340, 26, 'text', 'Forgot your password?', '', { fontSize: 14, textColor: '#5b3cc4' }]),
+    ['screen-group', { kind: 'group', members: window }],
+    flowNode('note', [606, 138, 170, 84, 'note', 'Works without an account too?', 'butter']),
+    connect('note', ['window', [1, 0.406]], '', { as: 'l', dash: 'dashed' }),
+  ];
+  return { name: 'Screen sketch', objects: Object.fromEntries(objects) };
+};
 
 function at(column, row) {
   return [Math.round(cell.x + column * cell.dx), Math.round(cell.y + row * cell.dy)];
@@ -193,8 +283,9 @@ function cloud(name, nodes, frames, edges) {
     const [left, top, right, bottom] = bounds.get(id);
     objects[id] = { kind: 'shape', shape: `cloud-boundaries.${frameShapes[style]}`, box: [left, top, Math.round((right - left) * 100) / 100, Math.round((bottom - top) * 100) / 100], text: label,
       style: { strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } };
-    objects[`${id}-group`] = { kind: 'group', members: [id, ...members.map(member => frames[member] ? `${member}-group` : member)],
-      extensions: { 'app.ledgerboard.container': { frame: id, pad: 20 } } };
+    objects[`${id}-group`] = { kind: 'group', members: [id, ...members.filter(member => frames[member]).map(member => `${member}-group`),
+      ...members.filter(member => !frames[member])],
+      extensions: { 'app.ledgerboard.container': { frame: id, fit: false, pad: 20 } } };
     positions.set(id, [(left + right) / 2, (top + bottom) / 2]);
   }
   for (const [from, to, label = '', options = {}] of edges) {
@@ -203,11 +294,10 @@ function cloud(name, nodes, frames, edges) {
     const across = Math.abs(a[0] - b[0]) >= Math.abs(a[1] - b[1]);
     const source = across ? (a[0] <= b[0] ? 'east' : 'west') : (a[1] <= b[1] ? 'south' : 'north');
     const target = ({ east: 'west', west: 'east', south: 'north', north: 'south' })[source];
-    const aligned = a[0] === b[0] || a[1] === b[1];
     const fromEnd = end(from, b, children.has(from) ? bounds : new Map(), source);
     const toEnd = end(to, a, children.has(to) ? bounds : new Map(), target);
     const bends = options.bends?.map(point => at(...point)) ?? [];
-    if (!aligned && options.before) {
+    if (a[0] !== b[0] && a[1] !== b[1] && options.before) {
       const start = cloudEnd(from, fromEnd, b, objects);
       const finish = cloudEnd(to, toEnd, a, objects);
       const boundary = bounds.get(options.before);
@@ -225,8 +315,7 @@ function cloud(name, nodes, frames, edges) {
       kind: 'arrow', from: fromEnd, to: toEnd,
       ...(label ? { text: label } : {}),
       ...(bends.length ? { bends } : {}),
-      style: { strokeWidth: options.soft ? 1.6 : 2, arrowEnd: 'arrow', routing: aligned ? 'straight' : 'elbow',
-        ...(!aligned ? { cornerRadius: 8 } : {}),
+      style: { strokeWidth: options.soft ? 1.6 : 2, arrowEnd: 'arrow', routing: 'elbow', cornerRadius: 8,
         ...(options.labelPosition !== undefined ? { labelPosition: options.labelPosition } : {}),
         ...(options.soft ? { dash: 'dashed', stroke: '#85808f' } : {}) },
     };
@@ -251,7 +340,12 @@ function hosting(key) {
 const examples = {
   'launch-flow': launch,
   'signup-flow': signup,
+  swimlanes,
+  'decision-tree': decisions,
+  sequence,
+  'org-chart': team,
   'site-map': site,
+  'screen-sketch': screen,
   'hosting-on-azure': () => hosting('azure'),
   'hosting-on-aws': () => hosting('aws'),
   'hosting-on-gcp': () => hosting('gcp'),
@@ -307,11 +401,73 @@ const examples = {
 };
 
 export const diagramStartingPoints = Object.freeze([
-  ['launch-flow', 'Flowchart'], ['site-map', 'Site map'], ['hosting-on-azure', 'Web app on Azure'],
+  ['launch-flow', 'Flowchart'], ['swimlanes', 'Swimlanes'], ['decision-tree', 'Decision tree'],
+  ['sequence', 'Sequence'], ['org-chart', 'Org chart'], ['site-map', 'Site map'], ['screen-sketch', 'Screen sketch'],
+  ['hosting-on-azure', 'Web app on Azure'],
   ['company-network', 'Hub and spoke network'], ['aks-baseline', 'AKS baseline'], ['chat-with-data', 'Chat with your documents'],
   ['hosting-on-aws', 'Web app on AWS'], ['three-tier', 'Three-tier web app'], ['newsletter-on-aws', 'Event-driven app'],
   ['hosting-on-gcp', 'Web app on Google Cloud'], ['signup-reporting', 'Data pipeline'],
 ].map(([id, name]) => Object.freeze({ id, name })));
+
+function legacyStartingObjects(objects) {
+  const styleKeys = new Set(['fill', 'stroke', 'strokeWidth', 'opacity', 'dash', 'fontSize', 'arrowhead']);
+  const edges = new Map();
+  const visiting = new Set();
+  const done = new Set();
+  for (const [id, object] of Object.entries(objects)) {
+    if (object.kind === 'arrow' && typeof object.from?.[0] === 'string' && typeof object.to?.[0] === 'string') {
+      if (!edges.has(object.from[0])) edges.set(object.from[0], []);
+      edges.get(object.from[0]).push([id, object.to[0]]);
+    }
+  }
+  const visit = (id) => {
+    if (done.has(id)) return;
+    visiting.add(id);
+    for (const [edge, target] of edges.get(id) ?? []) {
+      if (visiting.has(target)) {
+        objects[edge].kind = 'line';
+        objects[edge].style = { ...objects[edge].style, arrowhead: 'end' };
+      } else visit(target);
+    }
+    visiting.delete(id);
+    done.add(id);
+  };
+  for (const id of edges.keys()) visit(id);
+  const port = (end) => {
+    if (!Array.isArray(end[1])) return end;
+    const [x, y] = end[1];
+    const side = x === 0 ? 'west' : x === 1 ? 'east' : y === 0 ? 'north' : y === 1 ? 'south' : 'center';
+    return [end[0], side];
+  };
+  for (const object of Object.values(objects)) {
+    const style = object.style ?? {};
+    if (object.kind === 'shape') {
+      object.kind = 'rect';
+      delete object.shape;
+    }
+    if (object.kind === 'rect' && style.cornerRadius > 0) object.kind = 'roundedRect';
+    if (object.kind === 'arrow' || object.kind === 'line') {
+      object.from = port(object.from);
+      object.to = port(object.to);
+      if (style.routing === 'elbow') object.extensions = { ...object.extensions, 'app.ledgerboard.routing': true };
+      if (style.arrowEnd === 'none') style.arrowhead = 'none';
+      else if (style.arrowEnd && object.kind === 'line') style.arrowhead = 'end';
+    }
+    if (object.style) {
+      object.style = Object.fromEntries(Object.entries(style).filter(([key]) => styleKeys.has(key)));
+      if (!Object.keys(object.style).length) delete object.style;
+    }
+  }
+}
+
+export function diagramStartingPage(id, { version = 2 } = {}) {
+  if (id === 'blank') return { name: 'Page 1', objects: {}, order: [] };
+  const choice = diagramStartingPoints.find(item => item.id === id);
+  if (!choice) throw new Error('Unknown diagram template or starting point');
+  const { objects, order = Object.keys(objects) } = exampleObjects(id);
+  if (version === 1) legacyStartingObjects(objects);
+  return { name: choice.name, objects, order };
+}
 
 export function exampleIds() {
   return Object.keys(examples);

@@ -225,7 +225,7 @@
     moreButton.setAttribute("aria-haspopup", "menu");
     moreButton.setAttribute("aria-expanded", "false");
     const shortcutsButton = iconButton("bar-keyboard", "Keyboard shortcuts", { testid: "topbar-shortcuts", shortcut: "?" });
-    const inspectorToggle = iconButton("bar-inspector", "Toggle inspector", { id: "studioInspectorToggle", testid: "topbar-inspector", shortcut: `${modKey()}⇧\\` });
+    const inspectorToggle = iconButton("bar-inspector", "Show or hide Format", { id: "studioInspectorToggle", testid: "topbar-inspector", shortcut: `${modKey()}⇧\\` });
     inspectorToggle.setAttribute("aria-controls", "studioInspector");
     const newButton = iconButton("plus", "New diagram", { testid: "topbar-new", className: "studio-topbar__new" });
     const newMenu = iconButton("chevron-down", "New diagram menu", { testid: "topbar-new-menu", className: "studio-topbar__new-menu studio-new-menu" });
@@ -543,8 +543,8 @@
       sidebarToggle.setAttribute("aria-label", sidebarOpen ? "Hide sidebar" : "Show sidebar");
       sidebarToggle.title = `${sidebarOpen ? "Hide" : "Show"} sidebar (${modKey()}\\)`;
       inspectorToggle.setAttribute("aria-expanded", inspectorOpen ? "true" : "false");
-      inspectorToggle.setAttribute("aria-label", inspectorOpen ? "Hide inspector" : "Show inspector");
-      inspectorToggle.title = `${inspectorOpen ? "Hide" : "Show"} inspector (${modKey()}⇧\\)`;
+      inspectorToggle.setAttribute("aria-label", inspectorOpen ? "Hide Format" : "Show Format");
+      inspectorToggle.title = `${inspectorOpen ? "Hide" : "Show"} Format (${modKey()}⇧\\)`;
     }
 
     function zoomItems() {
@@ -586,7 +586,7 @@
         { label: "Show sidebar", icon: "bar-sidebar", shortcut: `${modKey()}\\`, checked: layout?.sidebarOpen?.() ?? true, onSelect: () => layout?.toggleSidebar?.() },
       );
       if (state().open) {
-        items.push({ label: "Show inspector", icon: "bar-inspector", shortcut: `${modKey()}⇧\\`, checked: layout?.inspectorOpen?.() ?? true, onSelect: () => layout?.toggleInspector?.() });
+        items.push({ label: "Show Format", icon: "bar-inspector", shortcut: `${modKey()}⇧\\`, checked: layout?.inspectorOpen?.() ?? true, onSelect: () => layout?.toggleInspector?.() });
       }
       return items;
     }
@@ -626,7 +626,7 @@
     function proposalItems() {
       const items = [
         { label: "Import Mermaid…", icon: "bar-import", disabled: !available("mermaidImport", "importMermaid"), onSelect: run("importMermaid") },
-        { label: "Paste a proposal…", icon: "bar-proposal", disabled: !available("pasteProposal", "pasteProposal"), onSelect: run("pasteProposal") },
+        { label: "Paste changes (JSON)…", icon: "bar-proposal", disabled: !available("pasteProposal", "pasteProposal"), onSelect: run("pasteProposal") },
       ];
       if (!ctx.standalone && available("model", "proposeWithModel")) {
         items.push({ label: "Propose with VS Code…", icon: "bar-sparkle", onSelect: run("proposeWithModel") });
@@ -752,18 +752,16 @@
         ...panelItems(),
         { separator: true },
         { label: "New diagram", icon: "plus", onSelect: () => newButton.click() },
-        { label: "New from template…", icon: "bar-proposal", onSelect: () => void studio.templates?.newFromTemplate({
-          store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
-        }) },
       ];
       if (file.sample) return [
         ...common,
         { label: "Rename", icon: "tree-rename", shortcut: "F2", onSelect: () => beginRename() },
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), onSelect: () => store?.emit?.("auto-layout") },
         { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), onSelect: () => store?.tidy?.() },
-        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), onSelect: () => store?.cleanConnectors?.() },
-        { separator: true },
-        { label: ctx.sample?.backLabel?.().startsWith("Back to diagrams") ? "Back to diagrams" : "Back to ticket", icon: "tree-ticket", onSelect: sampleBack },
+        { label: "Tidy up lines", icon: "canvas-clean", shortcut: combo("mod+alt+e"), onSelect: () => store?.cleanConnectors?.() },
+        ...(ctx.sample?.backLabel?.().startsWith("Back to diagrams") ? [] : [
+          { separator: true }, { label: "Back to ticket", icon: "tree-ticket", onSelect: sampleBack },
+        ]),
       ];
       const inFolder = Boolean(file.path && directory);
       const items = [
@@ -772,8 +770,8 @@
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: Boolean(file.readOnly),
           onSelect: () => store?.emit?.("auto-layout") },
         { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), disabled: Boolean(file.readOnly), onSelect: () => store?.tidy?.() },
-        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: Boolean(file.readOnly), onSelect: () => store?.cleanConnectors?.() },
-        { label: "Use facing ports", icon: "canvas-connect", checked: current.settings?.facingPorts === true, disabled: Boolean(file.readOnly),
+        { label: "Tidy up lines", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: Boolean(file.readOnly), onSelect: () => store?.cleanConnectors?.() },
+        { label: "Attach lines to the nearest side", icon: "canvas-connect", checked: current.settings?.facingPorts === true, disabled: Boolean(file.readOnly),
           onSelect: () => store?.setSettings?.({ facingPorts: current.settings?.facingPorts !== true }) },
       ];
       if (inFolder) {
@@ -835,11 +833,13 @@
     shareButton.addEventListener("click", () => openMenu(shareButton, shareItems(), "Export and share"));
     moreButton.addEventListener("click", () => openMenu(moreButton, moreItems(), "More actions"));
     shortcutsButton.addEventListener("click", () => store?.emit?.("show-shortcuts"));
-    newButton.addEventListener("click", () => void (ctx.newDiagram ? ctx.newDiagram() : directory?.newDiagram?.()));
+    newButton.addEventListener("click", () => void studio.templates?.newFromStart?.({
+      store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
+    }));
     studio.templates?.bindMenu?.(newButton, newMenu, {
       align: "end",
-      blank: () => newButton.click(),
-      template: () => void studio.templates.newFromTemplate({
+      blank: () => (ctx.newDiagram ?? directory?.newDiagram)?.({ folder: studio.templates.currentFolder(directory, store, { open: true }) }),
+      template: () => void studio.templates.newFromStart({
         store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
       }),
     });

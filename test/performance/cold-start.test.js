@@ -22,7 +22,7 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   const deferred = scripts(template);
   assert.ok(deferred.some(({ name }) => name === 'diagram-tree-rules'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-modules'));
-  for (const name of ['model', 'packs', 'builtins', 'catalog', 'geometry', 'routing', 'render']) {
+  for (const name of ['model', 'packs', 'builtins', 'geometry', 'catalog', 'routing', 'render']) {
     const chunk = deferred.find((entry) => entry.name === `diagram-thumbnails-${name}`);
     assert.ok(chunk, `Pictures must load their ${name} chunk separately.`);
     assert.ok(Buffer.byteLength(chunk.source) < 110_000, `The ${name} picture chunk must stay below 110000 bytes.`);

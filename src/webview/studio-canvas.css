@@ -910,7 +910,10 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
   min-width: 0;
   min-height: 28px;
   padding: 2px 6px;
+  appearance: none;
 }
+
+.studio .studio-find-input::-webkit-search-cancel-button { appearance: none; }
 
 .studio-find-count {
   flex: none;
@@ -946,12 +949,20 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
 
 .studio-find-case {
   margin: 0;
+  accent-color: var(--focus);
 }
 
 .studio .studio-find-scope {
   min-height: 24px;
-  padding: 0 4px;
+  padding: 0 6px;
   font-size: 12px;
+  width: auto;
+  min-width: 74px;
+}
+
+.studio-find-scope,
+.studio-layout-options select {
+  appearance: auto;
 }
 
 .studio-minimap {
@@ -1110,7 +1121,7 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
   right: 16px;
   display: grid;
   gap: 10px;
-  width: min(330px, calc(100% - 32px));
+  width: min(380px, calc(100% - 32px));
   padding: 14px;
   color: var(--ink);
   background: var(--surface);
@@ -1126,7 +1137,7 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
 
 .studio-layout-options {
   display: grid;
-  grid-template-columns: 1fr 1.25fr 1fr;
+  grid-template-columns: 1fr 1.4fr 1fr;
   gap: 6px;
 }
 
@@ -1140,8 +1151,24 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
 
 .studio-layout-options select {
   min-width: 0;
-  padding: 4px;
+  min-height: 32px;
+  padding: 4px 6px 4px 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
   font-size: 12px;
+}
+
+@media (max-width: 400px) {
+  .studio-layout-options {
+    grid-template-columns: 1fr;
+  }
+
+  .studio-layout-options label {
+    grid-template-columns: 64px 1fr;
+    align-items: center;
+  }
 }
 
 .studio-layout-check {

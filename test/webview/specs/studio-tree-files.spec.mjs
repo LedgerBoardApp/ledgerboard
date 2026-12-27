@@ -4,7 +4,7 @@ import {
   authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder,
 } from '../../fixtures/diagram-folder-fixture.mjs';
 import {
-  diagramSource, dialog, homeBlank, hostPaths, hostSource, libraryEntries, menuCheckbox, menuItem, openDiagrams, openFromTree as openTree, openPath,
+  blankFromDialog, diagramSource, dialog, homeBlank, hostPaths, hostSource, libraryEntries, menuCheckbox, menuItem, openDiagrams, openFromTree as openTree, openPath,
   parseDiagram, tree, treeItem, treeNames,
 } from './studio-chrome-fixture.mjs';
 
@@ -58,6 +58,7 @@ test.describe('Studio diagram tree', () => {
   test('creates diagrams and folders from the header and renames them in place', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     await tree(page).locator('[data-testid="tree-new-diagram"]').click();
+    await blankFromDialog(page);
     const title = page.locator('[data-testid="topbar-title-input"]');
     await expect(title).toBeFocused();
     await expect(title).toHaveValue('Untitled diagram');
@@ -337,6 +338,7 @@ test.describe('Studio diagram tree states', () => {
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state')).toHaveText('No diagrams yetDiagrams you create appear here.');
     await tree(page).locator('[data-testid="tree-new-diagram"]').click();
+    await blankFromDialog(page);
     await expect.poll(() => hostPaths(page)).toEqual(['Untitled diagram.ledgerdraw']);
     await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
     expect(errors).toEqual([]);

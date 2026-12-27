@@ -10,7 +10,7 @@ type Result = { ok: true; source: string } |
   { ok: false; code: 'invalid' | 'unavailable' | 'quota' | 'error'; message: string };
 const unavailable: Result = {
   ok: false, code: 'unavailable',
-  message: 'No VS Code Copilot model is available. Check model access in VS Code, retry, or use Paste a proposal.',
+  message: 'No VS Code Copilot model is available. Check model access in VS Code, retry, or use Paste changes (JSON).',
 };
 
 function failure(error: unknown): Result {
@@ -19,12 +19,12 @@ function failure(error: unknown): Result {
     if (error.code === 'Blocked') {
       return {
         ok: false, code: 'quota',
-        message: 'VS Code blocked this model request. Check your quota or access, retry later, or use Paste a proposal.',
+        message: 'VS Code blocked this model request. Check your quota or access, retry later, or use Paste changes (JSON).',
       };
     }
   }
   // Provider errors can contain request data; never log or forward them.
-  return { ok: false, code: 'error', message: 'The VS Code model request failed. Retry or use Paste a proposal.' };
+  return { ok: false, code: 'error', message: 'The VS Code model request failed. Retry or use Paste changes (JSON).' };
 }
 
 export class DiagramModelRequests implements vscode.Disposable {

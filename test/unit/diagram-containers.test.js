@@ -54,7 +54,7 @@ test('a pack container inserts an empty, fixed group and a frame behind it', asy
   assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: false, pad: 24 });
   assert.deepEqual(pageOf(after).objects[group.members[0]].box, [50, 10, 300, 180]);
   assert.equal(pageOf(after).order[0], group.members[0]);
-  assert.equal(api.containerName(pageOf(after), id), 'Container');
+  assert.equal(api.containerName(pageOf(after), id), 'Boundary');
 });
 
 test('every Azure boundary inserts as an empty, named, fixed container', async () => {
@@ -335,8 +335,8 @@ test('membership notices distinguish joins, departures, moves between containers
   assert.equal(api.containerMembershipNotice(undefined, before, []), undefined);
   assert.equal(api.containerMembershipNotice(before, undefined, []), undefined);
   assert.equal(api.containerMembershipNotice(before, before, []), undefined);
-  assert.equal(api.containerMembershipNotice(before, pageOf(joined), ['c']), 'Joined container Zone.');
-  assert.equal(api.containerMembershipNotice(pageOf(joined), before, ['c']), 'Removed from container Zone.');
+  assert.equal(api.containerMembershipNotice(before, pageOf(joined), ['c']), 'Joined boundary Zone.');
+  assert.equal(api.containerMembershipNotice(pageOf(joined), before, ['c']), 'Removed from boundary Zone.');
   assert.equal(api.containerMembershipNotice(before, before, ['c']), undefined);
   const other = structuredClone(document);
   const page = pageOf(other);
@@ -344,7 +344,7 @@ test('membership notices distinguish joins, departures, moves between containers
   page.objects.of = { kind: 'shape', shape: 'basic.frame', box: [600, 80, 100, 100] };
   page.order.push('other', 'of');
   const moved = apply(api, other, api.moveIntoContainerEdit(other, 'p1', ['a'], 'other'));
-  assert.equal(api.containerMembershipNotice(page, pageOf(moved), ['a']), 'Moved from container Zone to container Other.');
+  assert.equal(api.containerMembershipNotice(page, pageOf(moved), ['a']), 'Moved from boundary Zone to boundary Other.');
   const ordinary = structuredClone(document);
   ordinary.pages.p1.objects.g = { kind: 'group', members: ['c'] };
   ordinary.pages.p1.order.push('g');
@@ -412,7 +412,7 @@ test('container rotation and label edits target the frame without scaling member
   assert.equal(pageOf(label).objects.frame.text, 'Renamed');
   assert.equal(api.containerName(pageOf(label), 'outer'), 'Renamed');
   assert.deepEqual(api.inspectorGeometry(pageOf(document), ['outer']), { x: 0, y: 0, width: 400, height: 300, rotation: 0, single: true });
-  assert.equal(api.inspectorSummary(pageOf(document), ['outer']).title, 'Container');
+  assert.equal(api.inspectorSummary(pageOf(document), ['outer']).title, 'Boundary');
   assert.equal(api.containerFitBox(pageOf(document), 'missing'), null);
 });
 

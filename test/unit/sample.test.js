@@ -148,7 +148,8 @@ test('the sample, landing and starters share every approved drawing and aligned 
   const render = await import('../../src/webview/diagram-render.mjs');
   const geometry = await import('../../src/webview/diagram-geometry.mjs');
   const D = { ...transaction, ...examples, ...packs, ...basic, ...render, ...geometry };
-  assert.deepEqual(examples.exampleIds(), ['launch-flow', 'signup-flow', 'site-map', 'hosting-on-azure', 'hosting-on-aws',
+  assert.deepEqual(examples.exampleIds(), ['launch-flow', 'signup-flow', 'swimlanes', 'decision-tree', 'sequence', 'org-chart',
+    'site-map', 'screen-sketch', 'hosting-on-azure', 'hosting-on-aws',
     'hosting-on-gcp', 'signup-reporting', 'newsletter-on-aws', 'company-network', 'aks-baseline', 'chat-with-data', 'three-tier']);
   for (const id of ['missing', 'toString']) {
     assert.equal(examples.exampleTitle(id), undefined);

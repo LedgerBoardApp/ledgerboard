@@ -33,7 +33,7 @@ test.describe('Studio canvas containers', () => {
     const [shape] = await selection(page);
     expect((await members(page)).includes(shape)).toBe(true);
     expect((await studioObject(page, shape)).kind).toBe('rect');
-    await expect(page.locator('#studioAnnouncer')).toContainText('Joined container Zone.');
+    await expect(page.locator('#studioAnnouncer')).toContainText('Joined boundary Zone.');
 
     await dragLibrary(page, 'basic.frame', 'Frame', [160, 120]);
     await expect.poll(async () => (await members(page)).length).toBe(5);
@@ -56,12 +56,12 @@ test.describe('Studio canvas containers', () => {
 
     await dragWorld(page, [620, 130], [100, 120]);
     await expect.poll(() => members(page)).toEqual(['frame', 'a', 'b', 'c']);
-    await expect(page.locator('#studioAnnouncer')).toHaveText('Joined container Zone.');
+    await expect(page.locator('#studioAnnouncer')).toHaveText('Joined boundary Zone.');
     await expect.poll(() => frame(page)).toEqual([26, 24, 298, 220]);
 
     await dragWorld(page, [100, 120], [820, 130]);
     await expect.poll(() => members(page)).toEqual(['frame', 'a', 'b']);
-    await expect(page.locator('#studioAnnouncer')).toHaveText('Removed from container Zone.');
+    await expect(page.locator('#studioAnnouncer')).toHaveText('Removed from boundary Zone.');
     await page.keyboard.press('Control+z');
     await expect.poll(() => members(page)).toEqual(['frame', 'a', 'b', 'c']);
     await expect.poll(async () => (await studioObject(page, 'c')).box).toEqual([80, 100, 80, 60]);
@@ -75,15 +75,15 @@ test.describe('Studio canvas containers', () => {
     await focusCanvas(page);
     await page.evaluate(() => window.__studio.setSelection(['c']));
     await page.keyboard.press('Control+Alt+m');
-    const picker = page.getByRole('menu', { name: 'Move into container' });
+    const picker = page.getByRole('menu', { name: 'Move into a boundary' });
     await expect(picker).toBeVisible();
     await expect(picker.getByRole('menuitem', { name: 'Zone' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect.poll(() => members(page)).toEqual(['frame', 'a', 'b', 'c']);
-    await expect(page.locator('#studioAnnouncer')).toHaveText('Moved into container Zone.');
+    await expect(page.locator('#studioAnnouncer')).toHaveText('Moved into boundary Zone.');
     await page.keyboard.press('Control+Alt+u');
     await expect.poll(() => members(page)).toEqual(['frame', 'a', 'b']);
-    await expect(page.locator('#studioAnnouncer')).toHaveText('Removed from container.');
+    await expect(page.locator('#studioAnnouncer')).toHaveText('Removed from boundary.');
 
     await page.evaluate(() => window.__studio.setSelection(['a', 'b']));
     await page.keyboard.press('Control+Alt+g');

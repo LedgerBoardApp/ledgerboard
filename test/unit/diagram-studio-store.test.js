@@ -460,9 +460,9 @@ test('new diagrams are blank, templated, read from text or a reviewed document, 
   const linked = studioNewDocument({ id: 'd2', stem: 'Linked', ticket: 'AO-007' });
   assert.deepEqual(linked.tickets, ['AO-007']);
 
-  const templated = studioNewDocument({ id: 'd3', stem: 'Flow', template: 'process' });
+  const templated = studioNewDocument({ id: 'd3', stem: 'Flow', template: 'launch-flow' });
   assert.ok(templated.pages.p1.order.length > 0);
-  assert.equal(templated.pages.p1.name, 'Process flow');
+  assert.equal(templated.pages.p1.name, 'Flowchart');
 
   const fromText = studioNewDocument({ id: 'ignored', stem: 'From text', source: `${JSON.stringify(checkoutDiagram())}\n`, ticket: 'AO-002' });
   assert.equal(fromText.version, 2);
@@ -479,7 +479,7 @@ test('new diagrams are blank, templated, read from text or a reviewed document, 
   assert.deepEqual(fromDocument.tickets, ['AO-002', 'AO-009']);
 
   const unchanged = createDiagram({ id: 'd4', title: 'Same' });
-  assert.equal(studioNewDocument({ stem: 'Same', document: unchanged, template: 'process' }), unchanged,
+  assert.equal(studioNewDocument({ stem: 'Same', document: unchanged, template: 'launch-flow' }), unchanged,
     'a template applies only to blank diagrams');
   assert.equal(writeDiagram(studioNewDocument({ stem: 'Same', document: unchanged, ticket: 'AO-007' })),
     writeDiagram({ ...unchanged, tickets: ['AO-007'] }));

@@ -1125,6 +1125,7 @@
     elements.sampleFilesButton.hidden = !active;
     const ownLabel = own ? `Back to ${sampleProjectName()}` : "Start my own";
     setText(elements.sampleStartOwnButton, ownLabel);
+    elements.sampleStartOwnButton.dataset.own = String(own);
     if (elements.sampleStartOwnButton.getAttribute("aria-label") !== ownLabel) elements.sampleStartOwnButton.setAttribute("aria-label", ownLabel);
     elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
       ? "Interactive preview · No files are read or saved. Changes last until you reload."

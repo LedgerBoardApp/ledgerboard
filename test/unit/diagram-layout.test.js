@@ -216,7 +216,7 @@ test('locked, hidden and unconnected shapes stay fixed and are obstacles; nothin
   assert.equal(api.layoutEdit(isolated, 'p1', [], { leaveUnconnected: true }).reason, 'unconnected');
 });
 
-test('a fixed-size container keeps its frame while nested contents fit and a locked child prevents moving its parent', async () => {
+test('Auto layout fits a fixed-size frame when it lays out its contents, but a locked neighbour keeps it put', async () => {
   const api = await load();
   const document = containerDiagram();
   const page = document.pages.p1;
@@ -225,7 +225,8 @@ test('a fixed-size container keeps its frame while nested contents fit and a loc
   page.objects.b.box = [220, 160, 80, 60];
   const fixed = api.layoutEdit(document, 'p1', ['outer']);
   const next = applied(api, document, fixed).pages.p1;
-  assert.deepEqual(next.objects.frame, page.objects.frame);
+  assert.deepEqual(next.objects.frame.box, api.containerFitBox(next, 'outer'));
+  assert.equal(next.objects.outer.extensions['app.ledgerboard.container'].fit, false);
   assert.notDeepEqual(next.objects.a.box, page.objects.a.box);
   assert.equal(next.objects.outer.members.includes('frame'), true);
   page.objects.b.locked = true;
@@ -233,6 +234,29 @@ test('a fixed-size container keeps its frame while nested contents fit and a loc
   const box = applied(api, document, locked).pages.p1.objects;
   assert.deepEqual(box.b, page.objects.b);
   assert.deepEqual(box.frame, page.objects.frame);
+});
+
+test('Auto layout fits laid-out fixed boundaries inside out without changing their setting', async () => {
+  const api = await load();
+  const document = containerDiagram();
+  const page = document.pages.p1;
+  page.objects.outer.extensions['app.ledgerboard.container'].fit = false;
+  page.objects.inner = { kind: 'group', members: ['innerFrame', 'i', 'j'], extensions: {
+    'app.ledgerboard.container': { frame: 'innerFrame', fit: false, pad: 12 },
+  } };
+  page.objects.innerFrame = { kind: 'shape', shape: 'basic.frame', box: [200, 100, 160, 140] };
+  page.objects.i = { kind: 'rect', box: [215, 125, 50, 30] };
+  page.objects.j = { kind: 'rect', box: [270, 180, 50, 30] };
+  page.objects.outer.members.push('inner');
+  page.order.push('inner', 'innerFrame', 'i', 'j');
+  const edit = api.layoutEdit(document, 'p1', ['outer']);
+  const after = applied(api, document, edit).pages.p1;
+  assert.ok(edit.operations.some(operation => operation.id === 'innerFrame'), 'the inner fixed frame is laid out');
+  assert.ok(edit.operations.some(operation => operation.id === 'frame'), 'the outer fixed frame follows its contents');
+  assert.deepEqual(after.objects.innerFrame.box, api.containerFitBox(after, 'inner'));
+  assert.deepEqual(after.objects.frame.box, api.containerFitBox(after, 'outer'));
+  assert.equal(after.objects.inner.extensions['app.ledgerboard.container'].fit, false);
+  assert.equal(after.objects.outer.extensions['app.ledgerboard.container'].fit, false);
 });
 
 test('an explicitly selected empty, locked or hidden container reports why nothing can move', async () => {

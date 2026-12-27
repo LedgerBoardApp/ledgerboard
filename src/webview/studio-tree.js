@@ -1509,8 +1509,7 @@
         { separator: true },
         { label: standalone ? "Delete…" : "Move to trash…", icon: "tree-trash", danger: true, shortcut: isMac() ? "⌘⌫" : "Del", onSelect: () => void confirmDelete(row) },
       ] : [
-        { label: "New diagram here", icon: "tree-new-diagram", onSelect: () => void directory.newDiagram({ folder: row.path, ticket: directory.state.filter.ticketId || undefined }) },
-        { label: "New from template", icon: "home-sparkle", onSelect: () => void studio.templates?.newFromTemplate?.({
+        { label: "New diagram here", icon: "tree-new-diagram", onSelect: () => void studio.templates?.newFromStart?.({
           store, directory, folder: row.path, ticket: directory.state.filter.ticketId || undefined, announce,
         }) },
         { label: "New folder here", icon: "tree-new-folder", onSelect: () => void directory.newFolder({ parent: row.path }) },
@@ -1526,8 +1525,7 @@
     function emptyAreaMenu(point) {
       if (!ui?.menu || !directory.state.rootAvailable) return;
       ui.menu([
-        { label: "New diagram", icon: "tree-new-diagram", onSelect: () => void directory.newDiagram({ ticket: directory.state.filter.ticketId || undefined }) },
-        { label: "New from template", icon: "home-sparkle", onSelect: () => void studio.templates?.newFromTemplate?.({ store, directory, folder: "", announce }) },
+        { label: "New diagram", icon: "tree-new-diagram", onSelect: () => void studio.templates?.newFromStart?.({ store, directory, folder: "", announce }) },
         { label: "New folder", icon: "tree-new-folder", onSelect: () => void directory.newFolder({ parent: "" }) },
         { separator: true },
         { label: "Refresh", icon: "tree-refresh", onSelect: () => void directory.refresh() },
@@ -1760,14 +1758,15 @@
       void directory.move(source.path, "");
     });
 
-    newDiagramButton.addEventListener("click", () => void directory.newDiagram({
+    const newOptions = () => ({
       folder: createFolder(),
       ticket: directory.state.filter.ticketId || undefined,
       name: directory.state.filter.ticketId && tickets.find?.(directory.state.filter.ticketId) ? `${directory.state.filter.ticketId} diagram` : undefined,
-    }));
+    });
+    newDiagramButton.addEventListener("click", () => void studio.templates?.newFromStart?.({ store, directory, ...newOptions(), announce }));
     studio.templates?.bindMenu?.(newDiagramButton, newDiagramMenu, {
-      blank: () => newDiagramButton.click(),
-      template: () => void studio.templates.newFromTemplate({ store, directory, folder: createFolder(), announce }),
+      blank: () => void directory.newDiagram(newOptions()),
+      template: () => void studio.templates.newFromStart({ store, directory, ...newOptions(), announce }),
     });
     newFolderButton.addEventListener("click", () => void directory.newFolder({ parent: createFolder() }));
     refreshButton.addEventListener("click", () => {

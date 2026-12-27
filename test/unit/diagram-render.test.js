@@ -433,19 +433,16 @@ test('pack fill rules reach clean icon and sketched fills without changing fixed
   assert.equal(paths.at(-1).attrs.stroke, '#abcdef');
 });
 
-test('version 2 symbols and templates use pack shapes and keep their icons', async () => {
-  const { renderPage, renderObject, symbolOptions, diagramTemplatePage, diagramSymbols } = await load();
+test('version 2 symbols use pack shapes and keep their icons', async () => {
+  const { renderPage, renderObject, symbolOptions, diagramSymbols } = await load();
   const options = symbolOptions('router', { version: 2 });
   assert.deepEqual(options, { kind: 'shape', shape: 'symbols.router', text: 'Router' });
   const icon = renderObject(page({ r: { ...options, box: [0, 0, 140, 60] } }), 'r').children[0].children.find(path => path.attrs.transform);
   assert.equal(icon.attrs.d, diagramSymbols.router.path);
-  const network = diagramTemplatePage('network', { version: 2 });
-  assert.equal(network.objects.gateway.kind, 'shape');
-  assert.equal(network.objects.office.kind, 'rect');
+  const network = page({ gateway: { ...options, box: [0, 0, 140, 60] }, office: { kind: 'rect', box: [200, 0, 140, 60] } });
   const paths = renderPage(network).flatMap(record => all(record, node => node.tag === 'path').map(node => node.attrs.d));
   assert.ok(paths.includes(diagramSymbols.router.path));
-  assert.deepEqual(Object.keys(diagramTemplatePage('network').objects), Object.keys(network.objects), 'both versions build the same objects');
-  assert.equal(diagramTemplatePage('network').objects.gateway.kind, diagramSymbols.router.kind);
+  assert.equal(symbolOptions('router').kind, diagramSymbols.router.kind);
 });
 
 test('glyphs take readable ink on a filled body, as labels do', async () => {
@@ -655,6 +652,38 @@ test('connector labels sit on a halo in the background colour', async () => {
   const multi = renderObject(connected({ kind: 'line', text: 'two\nlines' }), 'e', { measure: fixedWidth });
   assert.deepEqual(multi.children[1].attrs.height, String(2 * 16.8 + 8));
   assert.equal(multi.children[2].attrs.fill, lightTheme.text);
+});
+
+test('connector label halos use the smallest containing boundary fill, then the page', async () => {
+  const { renderObject, sceneSvg, forcedTheme, lightTheme } = await load();
+  const boundary = (id, box, fill, members) => [
+    [id, { kind: 'shape', shape: 'basic.frame', box, style: { fill } }],
+    [`${id}-group`, { kind: 'group', members: [id, ...members], extensions: { 'app.ledgerboard.container': { frame: id } } }],
+  ];
+  const drawing = page(Object.fromEntries([
+    ...boundary('outer', [0, 0, 600, 300], '#aabbcc', ['inner-group']),
+    ...boundary('inner', [120, 20, 360, 260], '#ddeeff', ['a', 'b']),
+    ['a', { kind: 'rect', box: [160, 90, 60, 40] }], ['b', { kind: 'rect', box: [350, 90, 60, 40] }],
+    ['e', { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: 'copies' }],
+  ]));
+  const theme = { ...lightTheme, labelBackground: 'var(--studio-canvas-paper)' };
+  const halo = (scene, options) => haloOf(renderObject(scene, 'e', options)).attrs.fill;
+  assert.equal(halo(drawing, { theme }), '#ddeeff');
+  assert.equal(halo(drawing, { theme: forcedTheme }), 'Canvas');
+  const svg = sceneSvg(documentOf(drawing), 'p1');
+  assert.match(svg, /fill="#ddeeff" stroke="none" data-label-halo="true"/);
+  const transparent = structuredClone(drawing);
+  transparent.objects.inner.style.fill = 'none';
+  assert.equal(halo(transparent, { theme }), '#aabbcc', 'a transparent boundary leaves the enclosing fill visible');
+  transparent.objects.outer.style.fill = 'none';
+  assert.equal(halo(transparent, { theme }), 'var(--studio-canvas-paper)');
+  assert.equal(halo(transparent, {}), lightTheme.background);
+  const { exampleDiagram } = await import('../../src/webview/diagram-examples.mjs');
+  for (const id of ['hosting-on-azure', 'hosting-on-aws', 'hosting-on-gcp']) {
+    const cloud = exampleDiagram(id).pages.p1;
+    const cloudTheme = { ...theme, boundaryFill: 'var(--card)' };
+    assert.equal(haloOf(renderObject(cloud, 'accounts-replica', { theme: cloudTheme })).attrs.fill, 'var(--card)', id);
+  }
 });
 
 const longLabel = 'Validates the payment token and forwards the approved order';
@@ -1177,17 +1206,17 @@ test('forced colours replace literal pack strokes and keep literal pack fills', 
   assert.deepEqual(paint({}), ['#336699', '#ff0000']);
 });
 
-test('an unroutable elbow connector is marked as a fallback', async () => {
+test('an unroutable styled elbow is solid and only a legacy connector keeps its warning', async () => {
   const { renderObject } = await load();
   const blocked = page({
     wall: { kind: 'rect', box: [-30000, 25, 60000, 30] },
-    e: { kind: 'line', from: [1000, 40], to: [1800, 100], style: { routing: 'elbow' } },
+    e: { kind: 'line', from: [1000, 40], to: [1800, 100], style: { routing: 'elbow', stroke: '#aa0000', strokeWidth: 3 } },
   });
   const current = renderObject(blocked, 'e');
-  assert.equal(current.attrs['data-route-fallback'], 'true');
-  assert.deepEqual(current.children[0], { tag: 'title', text: 'Obstacle route unavailable; showing the authored path' });
-  assert.deepEqual([current.children[1].attrs.x, current.children[1].attrs.y, current.children[1].children[0].text], ['1400', '118', '!']);
-  assert.equal(current.children[2].attrs['stroke-dasharray'], '3 6');
+  assert.equal(current.attrs['data-route-fallback'], undefined);
+  assert.deepEqual(current.children.map(child => child.tag), ['polyline']);
+  assert.deepEqual([current.children[0].attrs.stroke, current.children[0].attrs['stroke-width']], ['#aa0000', '3']);
+  assert.equal(current.children[0].attrs['stroke-dasharray'], undefined);
   const legacy = renderObject(blocked, 'e', { version: 1, interactive: true });
   assert.equal(legacy.attrs['data-route-fallback'], 'true');
   assert.deepEqual(legacy.children.map(child => child.tag), ['polyline', 'title', 'text', 'polyline']);

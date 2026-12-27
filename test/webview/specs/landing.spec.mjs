@@ -195,6 +195,33 @@ test('the landing page is the site entry and shares its heading, actions and ali
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://ledgerboard.app/diagram/');
 });
 
+test('landing pictures place every symbol in its complete, centred viewBox in both themes', async ({ page }) => {
+  for (const width of [390, 768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const color of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: color });
+      await open(page);
+      const pictures = await page.locator('#startHome svg[data-landing-art]').evaluateAll((svgs) => svgs.map((svg) => ({
+        id: svg.dataset.landingArt,
+        viewBox: svg.getAttribute('viewBox'),
+        uses: [...svg.querySelectorAll('use')].map((use) => {
+          const symbol = document.getElementById(use.getAttribute('href').slice(1));
+          return { symbol: symbol?.getAttribute('viewBox'), x: use.getAttribute('x'), y: use.getAttribute('y'),
+            width: use.getAttribute('width'), height: use.getAttribute('height'), records: symbol?.children.length };
+        }),
+      })));
+      expect(pictures.length).toBeGreaterThan(10);
+      for (const { id, viewBox, uses } of pictures) {
+        const [x, y, width, height] = viewBox.split(' ');
+        for (const use of uses) {
+          expect(use, `${id} at ${width}px ${color}`).toMatchObject({ symbol: viewBox, x, y, width, height });
+          expect(use.records, `${id} has drawing records`).toBeGreaterThan(0);
+        }
+      }
+    }
+  }
+});
+
 test('the first picture uses real cards and links and moves by pointer and keyboard without fighting the visitor', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -466,6 +493,65 @@ test('a cloud service can be moved with a real mouse drag', async ({ page }) => 
   await page.mouse.up();
   await expect.poll(() => shape.evaluate((node) => node.getBoundingClientRect().x)).toBeGreaterThan(before + 15);
   expect(errors).toEqual([]);
+});
+
+test('all four live landing drawings keep rounded right angles when a shape moves with the keyboard', async ({ page }) => {
+  await open(page);
+  const canvas = page.locator('#landingCanvas');
+  for (const [tab, shape, edge] of [['azure', 'api', 'gateway-api'], ['aws', 'api', 'gateway-api'],
+    ['gcp', 'api', 'gateway-api'], ['flow', 'ok', 'ok-hello']]) {
+    await page.locator(`[data-landing-cloud="${tab}"]`).click();
+    const node = canvas.locator(`[data-object-id="${shape}"]`);
+    await expect(node).toHaveAttribute('tabindex', '0');
+    await node.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await expect(node).toHaveAttribute('data-selected', 'true');
+    const path = canvas.locator(`[data-object-id="${edge}"] path.diagram-hit`);
+    await expect(path).toHaveAttribute('d', /Q/);
+    const points = await path.evaluate((element) => {
+      const commands = element.getAttribute('d').match(/[MLQ]|-?[\d.]+/g);
+      const pairs = [];
+      for (let index = 0; index < commands.length; index += 1) {
+        if (/[MLQ]/.test(commands[index])) {
+          const end = commands[index] === 'Q' ? index + 3 : index + 1;
+          pairs.push([commands[index], Number(commands[end]), Number(commands[end + 1])]);
+          index = end + 1;
+        }
+      }
+      return pairs;
+    });
+    expect(points.some(([command]) => command === 'Q'), `${tab} has rounded corners`).toBe(true);
+    for (let index = 1; index < points.length; index += 1) {
+      const previous = points[index - 1];
+      const current = points[index];
+      if (current[0] !== 'L') continue;
+      expect(previous[1] === current[1] || previous[2] === current[2], `${tab} has only horizontal or vertical straight sections`).toBe(true);
+    }
+  }
+});
+
+test('touch moves a live cloud shape without turning its lines diagonal', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Real touch dispatch is supplied by Chromium.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  const canvas = page.locator('#landingCanvas');
+  const shape = canvas.locator('[data-object-id="api"]');
+  await expect(shape).toHaveAttribute('tabindex', '0');
+  await canvas.scrollIntoViewIfNeeded();
+  const target = shape.locator(':scope > rect[pointer-events="all"]');
+  await expect(target).toBeVisible();
+  const box = await target.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const x = box.x + 8;
+  const y = box.y + 8;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 28, y: y + 18 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await expect(shape).toHaveAttribute('data-selected', 'true');
+  await expect(canvas.locator('[data-object-id="gateway-api"] path.diagram-hit')).toHaveAttribute('d', /Q/);
 });
 
 test('the first-screen note starts under the first button and commas have no extra gap', async ({ page }) => {

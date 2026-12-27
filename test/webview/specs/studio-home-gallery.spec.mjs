@@ -178,7 +178,7 @@ test.describe('Studio Home gallery', () => {
     await expect(home(page).locator('[data-testid="home-new-tile"]')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
     await expect(page.locator('#diagramsView').getByText(/saves?\b.*\b(as you|automatically)/i)).toHaveCount(0);
-    await expect(home(page).locator('.studio-start-card')).toHaveCount(12);
+    await expect(home(page).locator('.studio-start-card')).toHaveCount(17);
     await homeBlank(page);
     await expect.poll(() => hostPaths(page)).toEqual(['Untitled diagram.ledgerdraw']);
     await expect(home(page)).toBeHidden();

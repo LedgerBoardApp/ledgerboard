@@ -43,7 +43,7 @@ export function containerFrame(page, id) {
 export function containerName(page, id) {
   const group = page.objects[containerId(page, id)];
   const frame = page.objects[containerOf(group)?.frame];
-  return [frame?.text, group?.name, frame?.name].find(value => typeof value === 'string' && value.trim())?.trim() || 'Container';
+  return [frame?.text, group?.name, frame?.name].find(value => typeof value === 'string' && value.trim())?.trim() || 'Boundary';
 }
 
 /** The screen-reader notice for a selection whose direct container changed in a committed edit. */
@@ -58,9 +58,9 @@ export function containerMembershipNotice(before, after, ids = []) {
     if (from === to) continue;
     const left = containerOf(before.objects[from]);
     const joined = containerOf(after.objects[to]);
-    if (left && joined) return `Moved from container ${containerName(before, from)} to container ${containerName(after, to)}.`;
-    if (joined) return `Joined container ${containerName(after, to)}.`;
-    if (left) return `Removed from container ${containerName(before, from)}.`;
+    if (left && joined) return `Moved from boundary ${containerName(before, from)} to boundary ${containerName(after, to)}.`;
+    if (joined) return `Joined boundary ${containerName(after, to)}.`;
+    if (left) return `Removed from boundary ${containerName(before, from)}.`;
   }
   return undefined;
 }

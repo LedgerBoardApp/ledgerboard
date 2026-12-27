@@ -52,6 +52,16 @@ function pictureLabel(records, id) {
   return all(node(records, id), 'text').flatMap((record) => record.children.map((child) => child.text)).join(' ');
 }
 
+test('the small Swimlanes picture keeps its lane names and short decisions', async () => {
+  const api = await load();
+  const source = api.writeDiagram(api.exampleDiagram('swimlanes'));
+  for (const dark of [false, true]) {
+    const picture = api.describeThumbnail(source, dark);
+    for (const [id, text] of [['customer', 'Customer'], ['support', 'Support'], ['finance', 'Finance'],
+      ['intime-explain', 'No'], ['intime-pay', 'Yes']]) assert.equal(pictureLabel(picture.records, id), text, `${id} stays readable`);
+  }
+});
+
 test('small pictures keep a visible service label clear of its icon', async () => {
   const api = await load();
   const objects = {

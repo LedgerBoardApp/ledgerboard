@@ -20,7 +20,7 @@ function diagram() {
   return doc;
 }
 
-const find = (page) => page.getByRole('searchbox', { name: 'Find in diagram' });
+const find = (page) => page.getByRole('searchbox', { name: 'Find in this diagram' });
 const count = (page) => page.getByTestId('canvas-find-count');
 const mini = (page) => page.locator('#studioMinimapCanvas');
 
@@ -63,6 +63,7 @@ async function centreOn(page, world) {
 test('canvas find searches across pages, marks hits, announces the count and keeps the selection on Escape', async ({ page }) => {
   const errors = await openCanvas(page, { doc: diagram() });
   await openFind(page);
+  await expect(page.getByRole('combobox', { name: 'Find scope' })).toHaveCSS('appearance', 'auto');
   await find(page).fill('Key Vault');
   await expect(count(page)).toHaveText('1 of 3');
   await expect(count(page)).toHaveAttribute('aria-live', 'polite');
@@ -125,7 +126,7 @@ test('find scopes, case, locked objects and empty results work without intercept
   await inspectorTab(page, 'Outline');
   await page.locator('#studioInspector [role="listbox"]').focus();
   await page.keyboard.press('Control+f');
-  await expect(page.getByRole('searchbox', { name: 'Filter objects' })).toBeFocused();
+  await expect(page.getByRole('searchbox', { name: 'Find in the list' })).toBeFocused();
   await expect(find(page)).toBeHidden();
   expect(errors).toEqual([]);
 });

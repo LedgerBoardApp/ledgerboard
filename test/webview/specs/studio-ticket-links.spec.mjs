@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  diagramSource, hostPaths, hostSource, menuItem, openPath, parseDiagram, tree, treeItem, treeNames, watchErrors,
+  diagramSource, hostPaths, hostSource, menuItem, openDiagrams, openFromTree, openPath, parseDiagram, tree, treeItem, treeNames, watchErrors,
 } from './studio-chrome-fixture.mjs';
 
 function home(page) {
@@ -90,6 +90,19 @@ test.describe('Studio ticket links', () => {
     await treeItem(page, 'Checkout').click();
     await page.locator('[data-testid="topbar-tickets"] [data-ticket="AO-002"]').click();
     await expect(page.locator('#cardDialog')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('ticket numbers stay on one line in the link list', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Checkout.ledgerdraw', source: diagramSource('checkout', 'Checkout') }] });
+    await openFromTree(page, 'Checkout');
+    await page.getByTestId('topbar-link-tickets').click();
+    const list = page.locator('.studio-ticket-links');
+    await expect(list.getByText('Which tickets should show it?', { exact: true })).toBeVisible();
+    const number = list.locator('.studio-ticket-number').filter({ hasText: 'AO-001' });
+    await expect(number).toHaveCSS('white-space', 'nowrap');
+    expect(await number.evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth, lines: element.getClientRects().length })))
+      .toMatchObject({ lines: 1 });
     expect(errors).toEqual([]);
   });
 

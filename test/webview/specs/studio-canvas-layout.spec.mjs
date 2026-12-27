@@ -23,17 +23,21 @@ test('the Arrange, context and command surfaces open a keyboard-accessible previ
   await showArrange(page);
   const button = page.locator('[data-control="arrange:layout"]');
   await expect(button).toBeVisible();
+  const opener = await button.elementHandle();
   await button.focus();
   await page.keyboard.press('Enter');
   await expect(panel(page)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Layout' })).toBeFocused();
-  await expect(status(page)).toContainText('2 objects move');
+  for (const name of ['Layout', 'Direction', 'Spacing']) await expect(page.getByRole('combobox', { name })).toHaveCSS('appearance', 'auto');
+  await expect(status(page)).toContainText('2 shapes move');
   expect(await canUndo(page)).toBe(false);
   expect((await studioObject(page, 'a')).box).toEqual(document.pages.p1.objects.a.box);
   const preview = await page.evaluate(() => window.__studio.getState().preview.objects.a.box);
   expect(preview).not.toEqual(document.pages.p1.objects.a.box);
   expect(await page.evaluate(() => window.__studio.getState().preview.objects.ab.from)).toEqual(['a', 'auto']);
   await expect.poll(() => page.locator('#studioScene [data-object-id="a"] rect').first().getAttribute('x')).toBe(String(preview[0]));
+  await page.evaluate(() => window.__studio.setSettings({ grid: false }));
+  await expect.poll(() => opener.evaluate(node => node.isConnected)).toBe(false);
   await cancel(page).focus();
   await page.keyboard.press('Enter');
   await expect(panel(page)).toBeHidden();
@@ -55,6 +59,31 @@ test('the Arrange, context and command surfaces open a keyboard-accessible previ
   expect(errors).toEqual([]);
 });
 
+test('Auto layout fields show their full words and native arrows at every width', async ({ page }) => {
+  await openCanvas(page, { doc: simpleDiagram(), view: HOME_VIEW, selection: ['a', 'b'] });
+  await focusCanvas(page);
+  await page.keyboard.press('Control+Alt+l');
+  await expect(panel(page)).toBeVisible();
+  for (const width of [1440, 600, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [name, value] of [['Layout', 'layered'], ['Direction', 'down'], ['Spacing', 'normal']]) {
+      const field = page.getByRole('combobox', { name, exact: true });
+      await expect(field).toHaveValue(value);
+      await expect(field).toHaveCSS('appearance', 'auto');
+      const room = await field.evaluate((select) => {
+        const style = getComputedStyle(select);
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const text = select.selectedOptions[0].textContent;
+        return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+          - context.measureText(text).width;
+      });
+      expect(room, `${name} at ${width}px has room for the native arrow`).toBeGreaterThanOrEqual(16);
+    }
+  }
+});
+
 test('changing options redraws the preview; Apply is one undo transaction and Escape leaves bytes untouched', async ({ page }) => {
   const document = simpleDiagram();
   const before = writeDiagram(document);
@@ -64,11 +93,11 @@ test('changing options redraws the preview; Apply is one undo transaction and Es
   await focusCanvas(page);
   await page.keyboard.press('Control+Alt+l');
   await expect(panel(page)).toBeVisible();
-  await expect(status(page)).toContainText('2 objects move');
+  await expect(status(page)).toContainText('2 shapes move');
   await page.getByRole('combobox', { name: 'Layout' }).selectOption('grid');
   await expect(page.getByRole('combobox', { name: 'Direction' })).toBeDisabled();
   await page.getByRole('combobox', { name: 'Spacing' }).selectOption('spacious');
-  await page.getByRole('checkbox', { name: 'Re-route connectors' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Redraw the lines' }).uncheck();
   await page.getByRole('checkbox', { name: 'Leave unconnected shapes where they are' }).check();
   const preview = await boxes(page);
   expect(preview).toEqual(Object.fromEntries(Object.entries(document.pages.p1.objects).filter(([, object]) => object.box).map(([id, object]) => [id, object.box])));
@@ -105,13 +134,13 @@ test('a real file never autosaves a preview or cancel, and the top-bar command o
   await expect.poll(() => treeSource(page, 'Layout.ledgerdraw')).toBe(before);
   await chooseFromMenu(page, 'topbar-more', 'Auto layout…');
   await expect(panel(page)).toBeVisible();
-  await expect(status(page)).toContainText('2 objects move');
+  await expect(status(page)).toContainText('2 shapes move');
   expect(await treeSource(page, 'Layout.ledgerdraw')).toBe(before);
   await cancel(page).click();
   await expect(panel(page)).toBeHidden();
   expect(await treeSource(page, 'Layout.ledgerdraw')).toBe(before);
   await chooseFromMenu(page, 'topbar-more', 'Auto layout…');
-  await expect(status(page)).toContainText('2 objects move');
+  await expect(status(page)).toContainText('2 shapes move');
   await apply(page).click();
   await expect.poll(async () => (await treeSource(page, 'Layout.ledgerdraw')) !== before).toBe(true);
   await page.keyboard.press('Control+z');
@@ -190,7 +219,7 @@ test('the 1,999-object preview paints visible proposals and remains cancellable 
   await setView(page, HOME_VIEW);
   await focusCanvas(page);
   await page.keyboard.press('Control+Alt+l');
-  await expect(status(page)).toContainText('999 objects move');
+  await expect(status(page)).toContainText('999 shapes move');
   await expect.poll(() => page.evaluate(() => window.__studio.getState().preview?.objects.n999.box[1])).toBe(99900);
   await expect(page.locator('#studioScene [data-object-id="n0"]')).toBeVisible();
   await expect(page.locator('#studioScene [data-object-id="n1"]')).toBeVisible();

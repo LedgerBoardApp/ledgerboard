@@ -174,7 +174,7 @@ test.describe('Studio canvas keyboard', () => {
     await focusCanvas(page);
     await page.keyboard.press('Control+a');
     await expect.poll(async () => (await selection(page)).sort()).toEqual(['a', 'ab', 'b', 'c']);
-    await expect(page.locator('#studioAnnouncer')).toHaveText('4 objects selected.');
+    await expect(page.locator('#studioAnnouncer')).toHaveText('4 shapes selected.');
 
     await page.evaluate(() => window.__studio.setSelection(['a', 'c']));
     await page.keyboard.press('Control+g');
@@ -277,6 +277,7 @@ test.describe('Studio canvas keyboard', () => {
     const sheet = page.locator('dialog.studio-shortcuts');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
+    await expect(sheet).toContainText('These work while you are on the drawing. Everything the mouse does also works from the Outline and Format panels.');
     for (const label of ['Select', 'Rectangle', 'Arrow', 'Undo', 'Group / ungroup', 'Fit everything']) {
       await expect(sheet.locator('.studio-shortcuts-label', { hasText: label }).first()).toBeVisible();
     }
@@ -285,8 +286,8 @@ test.describe('Studio canvas keyboard', () => {
     await expect(keysOf('Move by 10')).toHaveText('ShiftArrows');
     await expect(keysOf('Add a connected shape')).toHaveText('AltShiftArrows');
     await expect(keysOf('Turn snapping off while dragging')).toHaveText('CtrlDrag');
-    await expect(keysOf('Cancel the text edit')).toHaveText('Esc');
-    await expect(keysOf('Commit the text edit')).toHaveText('Enter/Tab');
+    await expect(keysOf('Cancel the text edit')).toHaveCount(0);
+    await expect(keysOf('Finish the text')).toHaveText('Enter/Tab/Esc');
     const groups = await sheet.locator('.studio-shortcuts-group').evaluateAll((sections) => sections.map((section) => ({
       title: section.querySelector('h3').textContent,
       keys: [...section.querySelectorAll('dd')].map((dd) => dd.textContent),

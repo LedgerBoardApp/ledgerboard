@@ -755,10 +755,8 @@
       }
       const tree = byId("studioTreePanel");
       const library = byId("studioLibraryPanel");
-      const note = byId("studioSampleTreeNote");
       if (tree) tree.hidden = current !== "diagrams";
       if (library) library.hidden = current !== "shapes";
-      if (note) note.hidden = !sample?.active() || current !== "diagrams";
       renderSampleTree();
     }
 
@@ -1103,7 +1101,10 @@
       if (sample?.active()) return;
       navigation += 1;
       resolving = false;
-      if (view !== "diagrams") documentRoute = null;
+      if (view === "diagrams") {
+        const { id, gallery } = editor?.current?.() ?? {};
+        documentRoute = gallery ? routeOf(id) : null;
+      }
       if (standalone) writeLocation(view, { anchor });
     }
 
@@ -1123,25 +1124,38 @@
      */
     async function openRoute(target, turn, index) {
       if (!directory) return "missing";
-      await refreshNow();
+      let refreshed = directory.state.status !== "ready";
+      if (refreshed) await refreshNow();
       if (turn !== navigation) return "stale";
       const state = directory.state;
       if (state.status !== "ready") {
         toast(state.error || "The diagram folder could not be read. Open a file from the gallery.", "warning");
         return "failed";
       }
-      const files = (model.studioTreeFiles?.(state.tree) ?? []).map((node) => node.file);
-      const metadata = state.truncated ? new Map() : await directory.readMetadata(files);
+      const lookup = async () => {
+        const files = (model.studioTreeFiles?.(state.tree) ?? []).map((node) => node.file);
+        const metadata = state.truncated ? new Map() : await directory.readMetadata(files);
+        return model.resolveDiagramRoute?.(files.map((file) => {
+          const found = metadata.get(file.fileId);
+          return { ...file, metadata: found?.readable ? { id: found.id } : undefined };
+        }), target, state.truncated) ?? null;
+      };
+      let found = await lookup();
       if (turn !== navigation) return "stale";
       if (editor.hasUnsavedWork?.()) {
         restoreLocation(index);
         return "kept";
       }
-      const entries = files.map((file) => {
-        const found = metadata.get(file.fileId);
-        return { ...file, metadata: found?.readable ? { id: found.id } : undefined };
-      });
-      const found = model.resolveDiagramRoute?.(entries, target, state.truncated) ?? null;
+      if (!found && !refreshed) {
+        await refreshNow();
+        if (turn !== navigation) return "stale";
+        if (state.status !== "ready") {
+          toast(state.error || "The diagram folder could not be read. Open a file from the gallery.", "warning");
+          return "failed";
+        }
+        found = await lookup();
+        if (turn !== navigation) return "stale";
+      }
       if (!found) return "missing";
       const result = await editor.openEntry?.(found);
       if (turn !== navigation) return "stale";
@@ -1202,7 +1216,6 @@
           return;
         }
         showView?.(initialView(), { fromLocation: true });
-        if (!diagramPath) documentRoute = null;
         if (diagramPath && hash && !ENTRY_HASHES.has(hash) && !target) {
           toast("This diagram address is not valid. Open a file from the gallery.", "warning");
         }

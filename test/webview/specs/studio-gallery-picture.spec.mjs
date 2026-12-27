@@ -282,19 +282,17 @@ test('the gallery hides unreadable words in own drawings and still hides them af
   expect(errors).toEqual([]);
 });
 
-test('New opens editable starting pictures, keeps generic templates and gives each copy a fresh ID', async ({ page }) => {
+test('New opens one grid of editable starting pictures and gives each copy a fresh ID', async ({ page }) => {
   const errors = await openDiagrams(page, { seed: libraryEntries(), sidebar: false });
   const trigger = home(page).getByRole('button', { name: 'New diagram', exact: true });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
   await expect(dialog.getByRole('button', { name: 'Empty page', exact: true })).toBeFocused();
-  await expect(dialog.locator('.studio-start-card')).toHaveCount(12);
+  await expect(dialog.locator('.studio-start-card')).toHaveCount(17);
   await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
-  await expect(dialog.getByText('More templates', { exact: true })).toBeVisible();
-  await expect(dialog.locator('.studio-start-templates')).not.toHaveAttribute('open', '');
-  await dialog.getByText('More templates', { exact: true }).click();
-  await expect(dialog.locator('.studio-start-templates')).toHaveAttribute('open', '');
-  await expect(dialog.getByRole('searchbox')).toBeVisible();
+  await expect(dialog.getByText('More templates', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('searchbox')).toHaveCount(0);
+  await expect(dialog.locator('.studio-start-grid + *')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(trigger).toBeFocused();
   await trigger.click();
@@ -334,6 +332,26 @@ test('Back shows the gallery and focuses the same picture; Forward reopens it', 
   await page.goForward();
   await expect(page.getByTestId('topbar-title')).toHaveText('Hosting');
   await expect(page.locator('#studioCanvas')).toBeVisible();
+  await expect(page).toHaveURL(/\/diagram\/#d=hosting$/);
+});
+
+test('Board and Diagrams keep the open drawing in the address and in browser history', async ({ page }) => {
+  await installDiagramFolder(page);
+  await page.goto('/pwa/diagram/');
+  await seedDiagramFolder(page, [{ path: 'Hosting.ledgerdraw', source: diagramSource('hosting', 'Hosting') }]);
+  await homeOpen(page, 'Open a project', '#projectPlaceComputer');
+  await home(page).getByRole('button', { name: /^Hosting(?: |$)/ }).click();
+  await expect(page).toHaveURL(/\/diagram\/#d=hosting$/);
+  await page.locator('#boardTab, #startBoardLink').locator('visible=true').first().click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await page.locator('#diagramsTab, #startDiagramsLink').locator('visible=true').first().click();
+  await expect(page.getByTestId('topbar-title')).toHaveText('Hosting');
+  await expect(page).toHaveURL(/\/diagram\/#d=hosting$/);
+  await page.reload();
+  await expect(page.getByTestId('topbar-title')).toHaveText('Hosting');
+  await page.locator('#boardTab, #startBoardLink').locator('visible=true').first().click();
+  await page.goBack();
+  await expect(page.getByTestId('topbar-title')).toHaveText('Hosting');
   await expect(page).toHaveURL(/\/diagram\/#d=hosting$/);
 });
 

@@ -109,6 +109,10 @@ export async function homeOpen(page, name, place) {
 
 export async function homeBlank(page) {
   await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+  await blankFromDialog(page);
+}
+
+export async function blankFromDialog(page) {
   await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
 }
 

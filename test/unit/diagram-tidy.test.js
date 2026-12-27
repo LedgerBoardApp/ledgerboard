@@ -9,6 +9,7 @@ const modules = Promise.all([
   import('../../src/webview/diagram-geometry.mjs'),
   import('../../src/webview/diagram-codec.mjs'),
   import('../../src/webview/diagram-containers.mjs'),
+  import('../../src/webview/diagram-examples.mjs'),
 ]);
 const load = async () => Object.assign({}, ...await modules);
 const layer = 'app.ledgerboard.layers';
@@ -72,6 +73,73 @@ test('tidy clusters near left, right and centre edges with a bounded tolerance a
   const aligned = applied(api, centres, api.tidyEdit(centres, 'p1', [], { snap: false })).pages.p1.objects;
   assert.equal(aligned.a.box[0] + 50, aligned.b.box[0] + 43);
   assert.deepEqual(aligned.c.box, centres.pages.p1.objects.c.box);
+});
+
+test('tidy preserves a shared centre and straight lines in ready-made drawings', async () => {
+  const api = await load();
+  const row = scene({
+    a: node([40, 60, 80, 40]), b: node([200, 32, 80, 96]), c: node([360, 60, 80, 40]),
+    ab: edge(['a', 'east'], ['b', 'west'], { style: { routing: 'elbow' } }),
+    bc: edge(['b', 'east'], ['c', 'west'], { style: { routing: 'elbow' } }),
+  });
+  assert.deepEqual(api.tidyEdit(row, 'p1', [], { snap: true, gridSize: 20 }).operations, []);
+  for (const id of api.exampleIds()) {
+    const drawing = api.exampleDiagram(id);
+    const before = drawing.pages.p1;
+    const edit = api.tidyEdit(drawing, 'p1', [], { snap: true, gridSize: 20 });
+    const after = applied(api, drawing, edit).pages.p1;
+    for (const [key, object] of Object.entries(before.objects)) {
+      if (!api.isConnector(object)) continue;
+      const first = api.connectorGeometry(before, key);
+      const next = api.connectorGeometry(after, key);
+      if (first?.points.length === 2) assert.equal(next?.points.length, 2, `${id}: ${key} stays straight`);
+    }
+    if (id === 'hosting-on-azure') {
+      const bounds = after.objects.signin.box;
+      for (const key of ['pages', 'net', 'app']) {
+        const other = after.objects[key].box;
+        assert.equal(Math.min(bounds[0] + bounds[2], other[0] + other[2]) - Math.max(bounds[0], other[0]) > 2
+          && Math.min(bounds[1] + bounds[3], other[1] + other[3]) - Math.max(bounds[1], other[1]) > 2, false,
+        `Sign-in does not cover ${key}`);
+      }
+    }
+  }
+});
+
+test('tidy does not equalise across an intervening boundary', async () => {
+  const api = await load();
+  const drawing = scene({
+    a: node([0, 0, 80, 40]), b: node([320, 0, 80, 40]), c: node([600, 0, 80, 40]),
+    frame: { kind: 'shape', shape: 'basic.frame', box: [180, -20, 80, 120], style: { fill: 'none' } },
+    child: node([190, 50, 30, 20]),
+    zone: { kind: 'group', members: ['frame', 'child'], extensions: { 'app.ledgerboard.container': { frame: 'frame', fit: false } } },
+  });
+  const edit = api.tidyEdit(drawing, 'p1', ['a', 'b', 'c'], { snap: false });
+  assert.deepEqual(applied(api, drawing, edit).pages.p1.objects.b.box, [320, 0, 80, 40]);
+});
+
+test('tidy lets a straight line follow a nearby shape from a boundary edge', async () => {
+  const api = await load();
+  const drawing = api.exampleDiagram('hosting-on-azure');
+  const page = drawing.pages.p1;
+  for (const [id, shift] of [['secrets', 3], ['monitor', -3]]) {
+    page.objects[id].box[1] += shift;
+  }
+  const edit = api.tidyEdit(drawing, 'p1', [], { snap: true, gridSize: 20 });
+  const after = applied(api, drawing, edit).pages.p1;
+  for (const id of ['net-secrets', 'net-monitor']) {
+    assert.equal(api.connectorGeometry(after, id).points.length, 2, `${id} stays straight after nearby snapping`);
+    assert.deepEqual(after.objects[id].from, page.objects[id].from, `${id} needs no pin change when snapping restores alignment`);
+  }
+
+  const grown = api.exampleDiagram('hosting-on-azure');
+  grown.pages.p1.objects.api.box[1] += 25;
+  const growEdit = api.tidyEdit(grown, 'p1', [], { snap: true, gridSize: 20 });
+  const grownPage = applied(api, grown, growEdit).pages.p1;
+  assert.ok(grownPage.objects.net.box[3] > grown.pages.p1.objects.net.box[3], 'tidy grows the fixed boundary from its contents');
+  assert.deepEqual(grownPage.objects.secrets.box, grown.pages.p1.objects.secrets.box, 'the opposite shape is not moved');
+  assert.notDeepEqual(grownPage.objects['net-secrets'].from, grown.pages.p1.objects['net-secrets'].from, 'the pin follows the unchanged shape when its boundary grows');
+  assert.equal(api.connectorGeometry(grownPage, 'net-secrets').points.length, 2, 'the line stays straight despite rounding the boundary fraction');
 });
 
 test('tidy resolves overlaps with the smallest pushes, keeping relative order and fixed objects still', async () => {
@@ -451,6 +519,28 @@ test('tidy settles interacting alignments, gaps, overlaps and grid snapping in o
     assert.deepEqual(api.tidyEdit(after, 'p1', [], options).operations, [], `trial ${trial} must settle in one command`);
     assert.deepEqual(api.tidyEdit(document, 'p1', [], options), edit, `trial ${trial} must be deterministic`);
   }
+});
+
+test('tidy shares a counted work budget across attempts and keeps the best completed result', async () => {
+  const api = await load();
+  const objects = {};
+  for (let index = 0; index < 60; index++) {
+    objects[`n${index}`] = node([(index * 73) % 800, (index * 137) % 650, 80 + index % 4 * 20, 40 + index % 3 * 20]);
+  }
+  const crowded = scene(objects);
+  let checks = 0;
+  const limit = 5000;
+  api.tidyEdit(crowded, 'p1', [], { snap: true, gridSize: 20, work: () => ++checks <= limit });
+  assert.equal(checks, limit + 1, 'one budget is shared by every attempt and stops the command');
+
+  const pair = scene({ a: node([0, 0, 100, 60]), b: node([90, 0, 100, 60]) });
+  const full = api.tidyEdit(pair, 'p1', [], { snap: false });
+  let pairChecks = 0;
+  const bounded = api.tidyEdit(pair, 'p1', [], { snap: false, work: () => ++pairChecks <= 10 });
+  assert.equal(pairChecks, 11, 'the smaller drawing also stops at its own limit');
+  assert.deepEqual(bounded, full, 'a completed improvement is retained');
+  assert.deepEqual(api.tidyEdit(pair, 'p1', [], { snap: false, work: () => false }).operations, [], 'an exhausted command keeps the original drawing');
+  assert.throws(() => api.tidyEdit(pair, 'p1', [], { work: 10 }), /work budget must be a function/);
 });
 
 test('clean handles vertical and reversed routes, partial shared bends and a selected lane among several', async () => {

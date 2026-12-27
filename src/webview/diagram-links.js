@@ -320,6 +320,8 @@
     const minimum = (id) => {
       const object = page.objects[id];
       if (cloudBoundary(object) || connected(object)) return 7;
+      if (object?.kind === "shape" && object.shape === "basic.frame" && object.text) return 3;
+      if (["arrow", "line"].includes(object?.kind) && object.text?.trim().length <= 3) return 3;
       return iconOf(id) ? 5 : 4;
     };
     const minimums = new Map();

@@ -469,7 +469,7 @@ test.describe('settings view', () => {
       await page.locator('#configAccent').dispatchEvent('input');
       await closeSettings(page);
       const button = page.locator('#addCardButton');
-      const contrast = await button.evaluate((element) => {
+      const contrast = () => button.evaluate((element) => {
         const style = getComputedStyle(element);
         const page = getComputedStyle(document.body);
         const canvas = document.createElement('canvas');
@@ -492,8 +492,8 @@ test.describe('settings view', () => {
           text: (Math.max(background, text) + 0.05) / (Math.min(background, text) + 0.05),
         };
       });
-      expect(contrast.page).toBeGreaterThanOrEqual(3);
-      expect(contrast.text).toBeGreaterThanOrEqual(4.5);
+      await expect.poll(async () => (await contrast()).page).toBeGreaterThanOrEqual(3);
+      await expect.poll(async () => (await contrast()).text).toBeGreaterThanOrEqual(4.5);
       await openSettings(page);
     }
   });
