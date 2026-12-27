@@ -114,6 +114,13 @@
       dispatch({
         type: "loadError",
         message: error.message,
+        code: error.code,
+        fileName: error.fileName,
+        line: error.line,
+        ticketId: error.ticketId,
+        boardSource: sources.boardSource,
+        configSource: sources.configSource,
+        historySource: sources.historySource,
         canNormalize: Boolean(error.canNormalize),
       });
     }

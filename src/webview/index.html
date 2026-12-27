@@ -228,10 +228,12 @@
               <div class="welcome-signal" aria-hidden="true">
                 <span></span><span></span><span></span><span></span><span></span>
               </div>
-              <h2 id="welcomeTitle">Open a project</h2>
+              <h2 id="welcomeTitle" tabindex="-1">Open a project</h2>
               <p id="welcomeCopy">Start a new board or open an existing one.</p>
+              <pre id="welcomeLine" hidden><i></i><span></span></pre>
               <div class="welcome-opening">
                 <div class="welcome-actions">
+                  <button class="primary-button large-button" id="welcomeRetryButton" type="button" hidden>Try again</button>
                   <button class="primary-button large-button" id="welcomeNewBoardButton" type="button" hidden>
                     <svg class="draft-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New board
                   </button>
@@ -271,6 +273,8 @@
                   </ol>
                 </section>
               </div>
+              <details id="welcomeDetails" hidden><summary>Details</summary><p></p></details>
+              <a class="welcome-help" id="welcomeHelp" href="https://github.com/LedgerBoardApp/ledgerboard/blob/main/BOARD-STANDARDS.md" target="_blank" rel="noopener noreferrer" hidden>How the file is built</a>
               <div class="welcome-dropzone" id="welcomeDropzone" role="button" tabindex="0" hidden>
                 <strong>Drop BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md</strong>
                 <span>Files stay in this tab until you export the complete bundle.</span>

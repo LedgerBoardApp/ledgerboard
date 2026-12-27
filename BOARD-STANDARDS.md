@@ -214,19 +214,19 @@ Correct adjacent cards:
 
 ```markdown
 - [ ] AO-001 — First ticket · P1 · area:client-a
-  - **Description:** First description.
+    - **Description:** First description.
 
 - [ ] AO-002 — Second ticket · P2 · area:client-a
-  - **Description:** Second description.
+    - **Description:** Second description.
 ```
 
 Incorrect: no blank physical line between cards:
 
 ```markdown
 - [ ] AO-001 — First ticket · P1 · area:client-a
-  - **Description:** First description.
+    - **Description:** First description.
 - [ ] AO-002 — Second ticket · P2 · area:client-a
-  - **Description:** Second description.
+    - **Description:** Second description.
 ```
 
 LedgerBoard reports both card IDs and the second card's line. Run **LedgerBoard: Normalize BOARD.md

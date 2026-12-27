@@ -196,6 +196,7 @@ export class BoardPanel implements vscode.Disposable {
     requestId?: string;
     external?: boolean;
     fileNames?: StorageBundleFile[];
+    fileName?: string;
     fileId?: string;
     expectedSource?: string;
     source?: string;
@@ -330,6 +331,13 @@ export class BoardPanel implements vscode.Disposable {
         case 'selectBoard':
           await vscode.commands.executeCommand('ledgerBoard.openBoard');
           break;
+        case 'openBoardFile': {
+          const repository = this.repository || this.requestedRepository;
+          if (!repository) {await vscode.commands.executeCommand('ledgerBoard.openBoard'); break;}
+          const name = ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'].includes(String(message.fileName)) ? String(message.fileName) : 'BOARD.md';
+          await vscode.window.showTextDocument(vscode.Uri.joinPath(repository.root, name));
+          break;
+        }
         case 'normalize':
           await vscode.commands.executeCommand('ledgerBoard.normalizeBoard');
           break;
@@ -707,6 +715,11 @@ export class BoardPanel implements vscode.Disposable {
     await this.postBoardMessage({
       type: 'loadError',
       message: errorMessage(error),
+      code: error && typeof error === 'object' && 'code' in error ? error.code : null,
+      fileName: error && typeof error === 'object' && 'fileName' in error ? error.fileName : null,
+      folderName: this.requestedRepository?.name || this.repository?.name || null,
+      line: errorLine(error),
+      ticketId: error && typeof error === 'object' && 'ticketId' in error ? error.ticketId : null,
       canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
     });
   }

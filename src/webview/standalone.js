@@ -33,6 +33,7 @@
   ]);
   let directoryHandle = null;
   let normalizationDirectory = null;
+  let lastBoardDirectory = null;
   let importedBundle = null;
   let draftBundle = null;
   let providerAdapter = null;
@@ -735,7 +736,15 @@
   }
 
   async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle, deferOnSample = false, rememberRecent = true } = {}) {
-    const loaded = await readBundle(directory);
+    let loaded;
+    try { loaded = await readBundle(directory); }
+    catch (error) {
+      if (directory) {
+        if (!error.folderName) error.folderName = directory.name;
+        if (error.name === "NotFoundError" && !error.fileName) error.code = "folder-not-found";
+      }
+      throw error;
+    }
     if (!loaded) return false;
     if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
     if (deferOnSample && sampleEntry()) return false;
@@ -751,6 +760,10 @@
       if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) {
         normalizationDirectory = directory;
       }
+      if (directory) error.folderName = directory.name;
+      error.boardSource = loaded.bundle.boardSource;
+      error.configSource = loaded.bundle.configSource;
+      error.historySource = loaded.bundle.historySource;
       throw error;
     }
     if (replacing && providerAdapter) {
@@ -847,6 +860,7 @@
     if (attempt !== connectionAttempt) return;
     const board = await projectFolderFile(selected, FILES.board);
     if (board) {
+      lastBoardDirectory = selected;
       const changed = !await sameDirectory(selected, directoryHandle || diagramDirectory) || Boolean(projectRecord);
       const previous = projectRecord;
       if (changed) {
@@ -855,6 +869,10 @@
           window.LedgerBoardModel.validateBundleSources(loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource);
         } catch (error) {
           if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) normalizationDirectory = selected;
+          error.folderName = selected.name;
+          error.boardSource = loaded.bundle.boardSource;
+          error.configSource = loaded.bundle.configSource;
+          error.historySource = loaded.bundle.historySource;
           throw error;
         }
         await clearActiveProject({ keepRecent: true, clear: true, notify: false });
@@ -4194,7 +4212,8 @@
           return;
         }
         if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
-        await load();
+        if (lastBoardDirectory && !directoryHandle) await load(lastBoardDirectory, null, true);
+        else await load();
         return;
       case "normalize":
         await normalize();
@@ -4429,7 +4448,7 @@
           return;
         }
         if (openingDirectory && error instanceof DOMException && error.name === "NotAllowedError") {
-          error = new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
+          error = Object.assign(new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again."), { code: "permission" });
         }
         if (saveFailure) finishSaveOperation(message.requestId);
         if (saveFailure && error?.recovery) {
@@ -4451,6 +4470,14 @@
           : {
             message: errorMessage(error),
             ...structuredFailure,
+            code: error?.code || (error?.name === "NotFoundError" ? "folder-not-found" : null),
+            fileName: error?.fileName || null,
+            folderName: error?.folderName || null,
+            line: errorLine(error),
+            ticketId: error?.ticketId || null,
+            boardSource: error?.boardSource || null,
+            configSource: error?.configSource || null,
+            historySource: error?.historySource || null,
             canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
           };
         dispatch({

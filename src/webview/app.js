@@ -82,6 +82,154 @@
   let projectGithubIssue = null;
   let projectRemovedEmpty = false;
   let appConfirmation = null;
+  let boardTroubleState = null;
+  let boardOpeningTimer = null;
+  const overlayHistory = createOverlayHistory();
+
+  function createOverlayHistory() {
+    const key = "ledgerboardOverlay";
+    const session = String(performance.timeOrigin);
+    let sequence = 0;
+    let stack = [];
+    let cleanup = null;
+    let scheduled = false;
+    let popping = false;
+    let routes = [];
+    const nativeShow = HTMLDialogElement.prototype.show;
+    const nativeModal = HTMLDialogElement.prototype.showModal;
+    const nativeClose = HTMLDialogElement.prototype.close;
+
+    function marker(state) {
+      return state?.[key]?.session === session ? state[key] : null;
+    }
+
+    function push(record) {
+      if (stack.includes(record)) return;
+      stack.push(record);
+      const next = { ...(history.state && typeof history.state === "object" ? history.state : {}),
+        [key]: { session, id: record.id, depth: stack.length } };
+      history.pushState(next, "");
+    }
+
+    function drain() {
+      for (const route of routes.splice(0)) route();
+    }
+
+    function schedule() {
+      if (scheduled || cleanup) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        if (cleanup || popping) return;
+        let count = 0;
+        while (stack.length && stack.at(-1).closed) { stack.pop(); count += 1; }
+        if (count) {
+          cleanup = { count };
+          history.go(-count);
+        } else drain();
+      });
+    }
+
+    function record(element) {
+      if (!element.id || element === elements.cardDialog && !state.board || element.closest("[hidden]")) return;
+      if (stack.some((item) => item.element === element && !item.closed)) return;
+      if (cleanup) {
+        routes.push(() => record(element));
+        return;
+      }
+      const item = { element, id: `${session}:${++sequence}`, closed: false };
+      if (stack.some((entry) => entry.closed)) {
+        routes.push(() => record(element));
+        schedule();
+        return;
+      }
+      push(item);
+    }
+
+    function close(element) {
+      const item = stack.find((entry) => entry.element === element && !entry.closed);
+      if (!item) return;
+      item.closed = true;
+      if (!popping) schedule();
+    }
+
+    function closeFromHistory(element) {
+      if (element === elements.cardDialog) { closeCardDialog({ restore: true }); return; }
+      if (element === elements.settingsView) { closeSettings(); return; }
+      const cancel = new Event("cancel", { cancelable: true });
+      if (element.dispatchEvent(cancel) && element.open) nativeClose.call(element);
+    }
+
+    function pop(event) {
+      if (cleanup) {
+        cleanup = null;
+        drain();
+        return true;
+      }
+      const target = marker(event.state);
+      if (target && !stack.length) {
+        const base = { ...event.state };
+        delete base[key];
+        history.replaceState(base, "");
+        return true;
+      }
+      const index = target ? stack.findIndex((item) => item.id === target.id && !item.closed) : -1;
+      if (index === stack.length - 1) return false;
+      if (stack.length && stack.some((item) => !item.closed) && (!target || index >= 0)) {
+        const removed = stack.splice(index + 1).reverse();
+        popping = true;
+        try { for (const item of removed) if (item.element.open) closeFromHistory(item.element); }
+        finally { popping = false; }
+        drain();
+        return true;
+      }
+      return false;
+    }
+
+    function clear(except = null) {
+      for (const item of [...stack].reverse()) {
+        if (!item.closed && item.element !== except && item.element.open) {
+          if (item.element === elements.cardDialog) closeCardDialog({ restore: false });
+          else if (item.element === elements.settingsView) closeSettings();
+          else nativeClose.call(item.element);
+        }
+      }
+    }
+
+    function route(callback) {
+      if (cleanup || scheduled) routes.push(callback);
+      else callback();
+    }
+
+    function install() {
+      if (history.state?.[key] && !marker(history.state)) {
+        const depth = history.state[key].depth;
+        const base = { ...history.state };
+        delete base[key];
+        history.replaceState(base, "");
+        if (Number.isInteger(depth) && depth > 0) history.go(-depth);
+      }
+      function opened(method) {
+        return function (...args) {
+          const was = this.open;
+          const result = method.apply(this, args);
+          if (!was && this.open) record(this);
+          return result;
+        };
+      }
+      function closed(...args) {
+        const was = this.open;
+        const result = nativeClose.apply(this, args);
+        if (was) close(this);
+        return result;
+      }
+      HTMLDialogElement.prototype.show = opened(nativeShow);
+      HTMLDialogElement.prototype.showModal = opened(nativeModal);
+      HTMLDialogElement.prototype.close = closed;
+      for (const dialog of document.querySelectorAll("dialog[open]")) record(dialog);
+    }
+    return { install, pop, clear, route };
+  }
   let initialDirectoryKnown = false;
   let entryChooserPending = false;
   let entryContinueRequested = false;
@@ -471,7 +619,7 @@
       "recentActivity", "analyticsDrilldown", "analyticsDrilldownTitle",
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
-      "welcomeTitle", "welcomeCopy",
+      "welcomeTitle", "welcomeCopy", "welcomeRetryButton", "welcomeLine", "welcomeDetails", "welcomeHelp",
       "welcomeConnectButton", "welcomeNewBoardButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
       "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
       "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
@@ -511,6 +659,7 @@
   }
 
   function initialize() {
+    overlayHistory.install();
     if (standalone) {
       window.LedgerBoardDiagramAssets.loadLanding();
       startScreen = window.LedgerBoardStart.create({
@@ -589,7 +738,7 @@
       });
       navigation.start();
     }
-    window.addEventListener("popstate", followStandaloneLocation);
+    window.addEventListener("popstate", (event) => { if (!overlayHistory.pop(event)) followStandaloneLocation(); });
     window.addEventListener("hashchange", followStandaloneLocation);
     configureHostCopy();
     if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true, diagramId: navigation.sampleDiagramId() });
@@ -950,7 +1099,12 @@
   function bindEvents() {
     observeBoardToolbar();
     elements.connectButton.addEventListener("click", connectRepository);
-    elements.welcomeConnectButton.addEventListener("click", connectRepository);
+    elements.welcomeConnectButton.addEventListener("click", () => {
+      if (elements.welcomePanel.dataset.state === "error") {
+        if (standalone) void connectRepository({ folder: true });
+        else vscode.postMessage({ type: "openBoardFile", fileName: boardTroubleState?.failure?.fileName || "BOARD.md" });
+      } else void connectRepository();
+    });
     elements.newBoardButton.addEventListener("click", () => {
       if (sampleActive()) leaveSample();
       requestNewBoard();
@@ -1325,6 +1479,7 @@
       else showMobileSearch();
     });
     elements.folderRecoveryChooseButton.addEventListener("click", () => connectRepository({ folder: true }));
+    elements.welcomeRetryButton.addEventListener("click", retryBoardOpen);
     elements.folderRecoveryKeepButton.addEventListener("click", () => {
       elements.folderRecoveryPanel.hidden = true;
       focusBoardAction(elements.connectButton);
@@ -4808,6 +4963,12 @@
       document.createTextNode("."),
     );
     elements.welcomeConnectButton.textContent = "Open a project";
+    elements.welcomeConnectButton.className = "primary-button large-button";
+    elements.welcomeRetryButton.hidden = true;
+    elements.welcomeDetails.hidden = true;
+    elements.welcomeLine.hidden = true;
+    elements.welcomeHelp.hidden = true;
+    boardTroubleState = null;
     elements.welcomeNewBoardButton.hidden = !standalone;
     entryChooserPending = false;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
@@ -5014,7 +5175,7 @@
       elements.boardActionsToggle.disabled = false;
       boardQuickAddPending = null;
       if (boardSwitch) finishBoardSwitch({ restore: true });
-      showLoadError(message.message, message.canNormalize, opening);
+      showLoadError(message.message, message.canNormalize, opening, message);
     } else if (message.type === "boardOpened") {
       boardOpening = false;
       elements.boardActionsToggle.disabled = false;
@@ -5240,6 +5401,10 @@
     elements.welcomeConnectButton.hidden = false;
     elements.welcomeConnectButton.disabled = false;
     elements.welcomeConnectButton.textContent = "Open a project";
+    if (elements.welcomePanel.dataset.state === "error") {
+      elements.welcomeConnectButton.textContent = standalone ? "Choose another folder" : "Open BOARD.md";
+      return;
+    }
     elements.openSavedBoardButton.hidden = Boolean(state.board) || !hasSavedBoard;
     elements.openSavedBoardButton.textContent = message.permission === "granted"
       ? "Open previous board"
@@ -5268,6 +5433,10 @@
   function showInitialEmpty() {
     if (!standalone || state.board || entryChooserPending || elements.welcomePanel.dataset.state === "error") return;
     if (!elements.folderRecoveryPanel.hidden) return;
+    if (!state.directoryOpening) {
+      if (boardOpeningTimer !== null) window.clearTimeout(boardOpeningTimer);
+      boardOpeningTimer = null;
+    }
     delete elements.welcomePanel.dataset.recovery;
     elements.welcomePanel.hidden = !state.directoryOpening && !directoryNeedsPermission() && state.directoryCanChoose;
     elements.welcomePanel.dataset.state = directoryNeedsPermission() ? "permission" : "ready";
@@ -5276,7 +5445,18 @@
     elements.welcomeTitle.textContent = directoryNeedsPermission() ? "This folder needs permission again." : "Opening your previous project…";
     elements.welcomeCopy.textContent = directoryNeedsPermission()
       ? "Choose Reauthorize previous board to review the browser prompt, or open another project."
-      : "Choose another folder or start a new project while it opens.";
+      : "";
+    if (state.directoryOpening && boardOpeningTimer === null) {
+      elements.welcomePanel.hidden = true;
+      boardOpeningTimer = window.setTimeout(() => {
+        boardOpeningTimer = null;
+        if (!state.directoryOpening || state.board || elements.welcomePanel.dataset.state === "error") return;
+        elements.welcomePanel.hidden = false;
+        const name = state.directoryFolderName || entry?.recent() || "your project";
+        elements.welcomeTitle.textContent = `Opening ${name}…`;
+        elements.welcomeTitle.focus({ preventScroll: true });
+      }, 1_100);
+    }
     elements.welcomeNewBoardButton.hidden = true;
     renderBoard();
     placeWorkspaceControls();
@@ -5507,6 +5687,15 @@
 
   function showFolderRecovery(message) {
     state.directoryOpening = false;
+    if (!state.board) {
+      const missing = message.files.filter((file) => !file.found);
+      const file = missing[0]?.name || "BOARD.md";
+      const failure = { code: "missing-bundle-file", fileName: file, folderName: message.folderName, message: `${file} is missing.`, folderFiles: message.files };
+      if (missing.length === 0) return;
+      showLoadError(failure.message, false, false, failure);
+      elements.folderRecoveryPanel.hidden = true;
+      return;
+    }
     const empty = message.files.every((file) => !file.found);
     const title = empty ? "No LedgerBoard files found" : "This board folder is incomplete";
     elements.folderRecoveryTitle.textContent = title;
@@ -5536,7 +5725,7 @@
     }
   }
 
-  function showLoadError(message, canNormalize = false, opening = false) {
+  function showLoadError(message, canNormalize = false, opening = false, failure = {}) {
     elements.folderRecoveryPanel.hidden = true;
     state.externalReloadPending = null;
     state.externalChange = null;
@@ -5547,6 +5736,14 @@
       focusBoardAction(elements.connectButton);
       return;
     }
+    if (boardOpeningTimer !== null) window.clearTimeout(boardOpeningTimer);
+    boardOpeningTimer = null;
+    state.directoryOpening = false;
+    boardTroubleState = { message, canNormalize, opening, failure };
+    const trouble = model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
+      configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
+    if (failure.folderName) state.directoryFolderName = failure.folderName;
+    if (failure.folderName || state.directoryFolderName) setProjectName(failure.folderName || state.directoryFolderName);
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: false });
     state.board = null;
@@ -5572,25 +5769,69 @@
     elements.aboutStorageDetails.hidden = true;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "error";
-    elements.welcomeTitle.textContent = "This board could not be loaded.";
-    elements.welcomeCopy.textContent = message || "The Markdown bundle is invalid.";
-    elements.welcomeConnectButton.textContent = "Choose another board";
-    elements.welcomeNewBoardButton.hidden = !standalone;
+    elements.welcomeTitle.textContent = trouble.title;
+    elements.welcomeCopy.textContent = trouble.copy;
+    elements.welcomeLine.hidden = !trouble.line || trouble.text === null;
+    elements.welcomeLine.querySelector("i").textContent = trouble.line || "";
+    elements.welcomeLine.querySelector("span").textContent = trouble.text || "";
+    elements.welcomeDetails.hidden = !message || message === trouble.copy;
+    elements.welcomeDetails.open = false;
+    elements.welcomeDetails.querySelector("p").textContent = message || "";
+    elements.welcomeHelp.hidden = !trouble.help;
+    const permission = failure.code === "permission" || /notallowed|reauthori/i.test(message || "");
+    const missingFolder = /folder|directory/i.test(message || "") && /notfound|not found|cannot be found/i.test(message || "");
+    elements.welcomeRetryButton.hidden = false;
+    elements.welcomeRetryButton.textContent = permission && state.directoryFolderName ? `Open ${state.directoryFolderName}` : "Try again";
+    elements.welcomeRetryButton.className = permission || missingFolder ? "secondary-button large-button" : "primary-button large-button";
+    elements.welcomeConnectButton.textContent = standalone ? missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
+    elements.welcomeConnectButton.className = permission || missingFolder ? "primary-button large-button" : "secondary-button large-button";
+    elements.welcomeConnectButton.hidden = false;
+    elements.welcomeNewBoardButton.hidden = true;
+    elements.openSavedBoardButton.hidden = true;
+    elements.welcomeSampleButton.hidden = true;
+    elements.welcomeOneDriveButton.hidden = true;
+    elements.welcomeGitHubButton.hidden = true;
+    elements.connectGoogleDriveButton.hidden = true;
+    elements.fallbackImportActions.hidden = true;
+    elements.welcomeDropzone.hidden = true;
+    elements.folderPermissionGuide.hidden = true;
+    elements.welcomeAboutButton.hidden = true;
+    elements.browserNote.hidden = true;
+    elements.directoryPermissionNote.hidden = true;
     elements.welcomeNormalizeButton.hidden = !canNormalize;
     elements.welcomeRepairButton.hidden = standalone;
     elements.repairButton.hidden = standalone;
-    elements.browserNote.textContent = standalone
-      ? opening ? "Choose New board to try again, or open another project." : "Correct the reported Markdown issue or open the bundle in the VS Code extension for a backed-up repair plan."
-      : "Review a safe repair plan before changing files, or fix the reported Markdown issue manually.";
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = true;
     if (state.currentView !== "diagrams") setView("board");
+    placeWorkspaceControls();
     updateStats();
     updateDirtyState();
-    updateSaveState("error", "Load blocked", message || "Invalid Markdown bundle");
-    setStatus(message || "The Markdown bundle is invalid.", "warning");
-    showToast(message || "The Markdown bundle is invalid.", "error");
+    updateSaveState("idle", "", "");
+    elements.saveState.hidden = true;
+    setStatus("");
     entry?.ready();
+    if (state.currentView !== "diagrams") (permission || missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
+  }
+
+  function retryBoardOpen() {
+    if (boardTroubleState?.failure?.code === "missing-bundle-file" && state.directoryHasSavedBoard) {
+      void openSavedRepository();
+      return;
+    }
+    if (standalone && state.directoryHasSavedBoard && !state.board) {
+      void openSavedRepository();
+      return;
+    }
+    if (standalone && !state.board) {
+      vscode.postMessage({ type: "reload" });
+      return;
+    }
+    if (!standalone) {
+      vscode.postMessage({ type: "reload" });
+      return;
+    }
+    reloadRepository();
   }
 
   /**
@@ -9425,6 +9666,7 @@
     }
     const previous = state.currentView;
     if (previous !== view && elements.cardDialog.open && !closeCardDialog({ restore: false })) return;
+    if (previous !== view && !fromLocation) overlayHistory.clear(view === "settings" || previous === "settings" ? elements.settingsView : null);
     const boardTabTicket = tab && view === "board" && previous === "diagrams" ? diagramReturnTicket : null;
     if (tab && view === "board" && previous === "diagrams") {
       diagramReturnTicket = null;
@@ -9518,10 +9760,12 @@
         }
       }
     }
-    if (!fromLocation) {
+    if (!fromLocation && view !== "settings") {
       if (!sampleActive()) {
-        if (diagramGallery) diagramGallery.updateView(view, { anchor });
-        else navigation.write(view === "home" && anchor !== undefined ? anchor || "home" : view);
+        overlayHistory.route(() => {
+          if (diagramGallery) diagramGallery.updateView(view, { anchor });
+          else navigation.write(view === "home" && anchor !== undefined ? anchor || "home" : view);
+        });
       }
     }
     updateSampleFooter();
