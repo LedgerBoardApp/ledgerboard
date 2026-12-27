@@ -427,7 +427,7 @@
       setView("diagrams");
       const D = root.LedgerBoardDiagram;
       const document = copy(sampleApi.diagram(D, id));
-      void newDiagram({ name: title, document: { ...document, id: `d${root.crypto.randomUUID()}`, tickets: [] } });
+      void newDiagram({ name: title, template: id, document: { ...document, id: `d${root.crypto.randomUUID()}`, tickets: [] } });
     }
 
     function paintTemplates() {

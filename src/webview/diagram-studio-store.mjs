@@ -624,7 +624,7 @@ export function studioNewDocument({ id, stem, ticket, template, source, document
   next ??= createDiagram({ id, title: stem });
   if (next.version === 1) next = upgradeDocument(next);
   const operations = [];
-  if (blank && template) {
+  if (blank && template && template !== 'blank') {
     operations.push({ op: 'putPage', id: next.pageOrder[0], page: diagramTemplatePage(template, { version: 2 }) });
   }
   const tickets = [...next.tickets];

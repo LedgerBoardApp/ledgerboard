@@ -219,7 +219,7 @@
 
   function loadThumbnails() {
     if (root.LedgerBoardDiagram?.renderPage) return root.LedgerBoardDiagram;
-    for (const name of ["model", "packs", "builtins", "catalog", "geometry", "routing", "render"]) activate(thumbnailScript(`diagram-thumbnails-${name}`));
+    for (const name of ["model", "packs", "builtins", "geometry", "catalog", "routing", "render"]) activate(thumbnailScript(`diagram-thumbnails-${name}`));
     return root.LedgerBoardDiagram;
   }
 
@@ -231,7 +231,7 @@
     if (root.LedgerBoardDiagram?.renderPage) return root.LedgerBoardDiagram;
     if (!thumbnailLoading) {
       thumbnailLoading = (async () => {
-        for (const name of ["model", "packs", "builtins", "catalog", "geometry", "routing", "render"]) {
+        for (const name of ["model", "packs", "builtins", "geometry", "catalog", "routing", "render"]) {
           if (name !== "model") await breathe();
           activate(thumbnailScript(`diagram-thumbnails-${name}`));
         }

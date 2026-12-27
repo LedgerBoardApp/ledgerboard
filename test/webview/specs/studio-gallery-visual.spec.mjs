@@ -39,7 +39,7 @@ test('the gallery and its menus match in both themes and on a phone', async ({ p
     await page.keyboard.press('Escape');
     await home.getByRole('button', { name: 'New diagram', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
-    await expect(dialog.locator('.studio-start-card')).toHaveCount(12);
+    await expect(dialog.locator('.studio-start-card')).toHaveCount(17);
     await shot(page, null, `new-${dark ? 'dark' : 'light'}`);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   }
@@ -65,7 +65,7 @@ test('the empty page and New diagram dialog match in both themes and on a phone'
     await shot(page, null, `empty-${dark ? 'dark' : 'light'}`);
     await home.getByRole('button', { name: 'New diagram', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
-    await expect(dialog.locator('.studio-start-card')).toHaveCount(12);
+    await expect(dialog.locator('.studio-start-card')).toHaveCount(17);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await page.setViewportSize({ width: 390, height: 844 });

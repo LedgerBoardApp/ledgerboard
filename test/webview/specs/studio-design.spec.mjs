@@ -387,7 +387,7 @@ test('Share gives away the picture and More holds imports and proposals', async 
   await page.getByTestId('topbar-more').click();
   await expect(menuItem(page, 'Find…')).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Import Mermaid…' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Paste changes (JSON)…' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Print', exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

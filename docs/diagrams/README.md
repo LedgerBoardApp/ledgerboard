@@ -14,8 +14,8 @@ easy to review, diff and merge in Git.
 - **Folders and Home.** The folder tree in the sidebar and the Home gallery both show every diagram
   in `diagrams/` and its subfolders. Create, rename, move, duplicate and delete diagrams and folders
   from either.
-- **Reference templates.** Start from an editable flowchart, process, architecture or organization
-  example, or add it as a page in an open diagram. The gallery previews local, built-in templates
+- **Starting points.** Start from an editable flowchart, architecture or organization drawing,
+  or add it as a page in an open diagram. The grid previews local, built-in starting points
   without installing packs or contacting a service.
 - **Autosave.** The Studio saves automatically as you work: every change is written to its file
   shortly after you make it, and the save status chip in the top bar shows whether everything is
@@ -47,7 +47,7 @@ Related references:
 - [Using the Studio](#using-the-studio)
   - [Open the Studio](#open-the-studio)
   - [Manage diagrams and folders](#manage-diagrams-and-folders)
-  - [New from template](#new-from-template)
+  - [Starting points](#starting-points)
   - [Draw](#draw)
   - [Add shapes from the library](#add-shapes-from-the-library)
   - [Install and manage shape packs](#install-and-manage-shape-packs)
@@ -141,7 +141,7 @@ a row, a card or empty space for its menu.
 
 | To | Do this |
 |---|---|
-| Create a diagram | Choose **New diagram** on Home to pick an empty page or a starting point; the tree and top bar also offer **New diagram** and a template menu. Choose **New here** in a folder heading or **New diagram here** in its menu. A blank diagram opens with its name ready to type. |
+| Create a diagram | Choose **New diagram** on Home, in the tree or in the top bar to pick an empty page or a starting point. Choose **New here** in a folder heading or **New diagram here** in its menu. A blank diagram opens with its name ready to type. |
 | Create a folder | Open **Folders** and choose **New folder**, or choose **New folder here** in a folder's menu, then type its name. |
 | Rename | Press <kbd>F2</kbd> or choose **Rename**. For the open diagram, you can also click its name in the top bar. |
 | Duplicate | Press <kbd>Ctrl</kbd>+<kbd>D</kbd> in the tree or on a Home card, or choose **Duplicate**. |
@@ -168,27 +168,22 @@ Home's **Open** menu or **More actions** > **Open a file…** opens a diagram fr
 edits save back to that file. **Save a copy as…** writes the diagram to a new file you choose, and
 later changes save to the copy. **Close diagram** returns to Home.
 
-### New from template
+### Starting points
 
-Choose **New diagram** on Home to open the starting-point gallery. It offers an empty page and
-eleven editable starting points: flowchart, site map, web app on Azure, hub and spoke network, AKS
-baseline, chat with your documents, web app on AWS, three-tier web app, event-driven app, web app
-on Google Cloud and data pipeline. Existing templates remain below **More templates**. The tree
-and top bar also have **New from template** in their arrow menu; the same action is in a folder's
-menu. Search by name, category or keyword in the template gallery and choose a card to create and
-open a diagram in the current folder. It is titled after the starting point; if that name is taken,
-the usual `2`, `3` suffix rules apply. The new drawing has its own ID and is independent of the
-reference.
+Choose **New diagram** on Home, in the tree or in the top bar to open one grid of starting points.
+It offers **Empty page**, **Flowchart**, **Swimlanes**, **Decision tree**, **Sequence**, **Org chart**,
+**Site map**, **Screen sketch**, **Web app on Azure**, **Hub and spoke network**, **AKS baseline**,
+**Chat with your documents**, **Web app on AWS**, **Three-tier web app**, **Event-driven app**,
+**Web app on Google Cloud** and **Data pipeline**. Choose a picture to create and open a diagram
+in the current folder. It is titled after the starting point; if that name is taken, the usual
+`2`, `3` suffix rules apply. The new drawing has its own ID and is independent of the reference.
+The grid is local and does not fetch templates.
 
-The five starters are **Process flow**, **Service map**, **Network sketch**, **Simple sequence** and
-**Low-fidelity wireframe**. The reference examples are **Flowchart with decisions**, **Swimlane
-process**, **Three-tier application**, **Network zones**, **Org chart** and **Decision tree**. They
-use built-in shapes and containers; Azure and AWS icon packs are not required. You can edit every
-object, and the examples already have tidy geometry. To use an example in an open diagram, choose
-**Add template page** beside the page tabs or in a tab's menu. It adds and selects a new page; undo
-removes it without changing the other pages.
-
-The gallery is local: it does not fetch templates or offer user-defined or pack-supplied templates.
+The starting points are editable. The cloud drawings have right-angled connectors with rounded
+corners that stay tidy as you move the services. Sequence, Swimlanes and Screen sketch keep their
+parts together. In an open diagram choose **Add template page** beside the page tabs or in a tab's
+menu. It opens the same grid as **New page** and adds and selects a new page; undo removes it
+without changing the other pages. Files made from earlier templates still open as before.
 
 ### Draw
 
@@ -311,8 +306,8 @@ uses only group frames and basic shapes and opens without downloaded icons.
 Double-click a shape or connector, or select it and press <kbd>Enter</kbd> or <kbd>F2</kbd>, to edit
 its text. <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. <kbd>Enter</kbd>, <kbd>Tab</kbd> or
 clicking elsewhere keeps the text, and <kbd>Ctrl</kbd>+<kbd>S</kbd> keeps it and saves.
-<kbd>Esc</kbd> cancels the edit and leaves the text as it was; a new text object cancelled this way
-is not added. A text object left empty is removed. Text font, size, style, alignment and colour are
+<kbd>Esc</kbd> also keeps the text; <kbd>Ctrl</kbd>+<kbd>Z</kbd> restores what was there before.
+A text object left empty is removed. Text font, size, style, alignment and colour are
 in **Format** > **Text**.
 
 Text and labels can have up to 4,096 characters. Typing or pasting past the limit is refused, never
@@ -914,7 +909,7 @@ In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through 
 |---|---|
 | <kbd>Shift</kbd>+<kbd>Enter</kbd> | New line |
 | <kbd>Enter</kbd>, <kbd>Tab</kbd> | Finish editing and keep the text |
-| <kbd>Esc</kbd> | Cancel the edit and leave the text as it was |
+| <kbd>Esc</kbd> | Finish the text and keep it |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Keep the text and save |
 
 **Mouse**
@@ -980,14 +975,13 @@ duplicates it, and <kbd>Shift</kbd>+<kbd>F10</kbd> or <kbd>ContextMenu</kbd> ope
 Home is showing, <kbd>Enter</kbd> or <kbd>Space</kbd> on a library shape starts a new diagram with
 that shape.
 
-**Reference template gallery**
+**Starting points**
 
 | Where | Keys | Action |
 |---|---|---|
-| New diagram button | <kbd>↓</kbd>, <kbd>Shift</kbd>+<kbd>F10</kbd>, <kbd>ContextMenu</kbd> | Open its menu; choose **New from template** |
-| Gallery search | <kbd>↓</kbd>, <kbd>↑</kbd>; <kbd>Esc</kbd> | Focus the first or last result; clear a search, or close when empty |
-| Gallery cards | <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>, <kbd>↓</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> | Move between cards; first or last |
-| Gallery cards | <kbd>Enter</kbd>, <kbd>Space</kbd>; <kbd>Esc</kbd> | Choose a template; close without choosing |
+| New diagram button | <kbd>↓</kbd>, <kbd>Shift</kbd>+<kbd>F10</kbd>, <kbd>ContextMenu</kbd> | Open its menu; choose **Starting points** |
+| Cards | <kbd>←</kbd>, <kbd>→</kbd>, <kbd>↑</kbd>, <kbd>↓</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> | Move between cards; first or last |
+| Cards | <kbd>Enter</kbd>, <kbd>Space</kbd>; <kbd>Esc</kbd> | Choose a drawing; close without choosing |
 
 **Shapes library and quick create**
 
@@ -1303,7 +1297,7 @@ security policy admits no module URLs. `diagram-editor.js` defines
 which returns `show`, `save`, `openFile`, `openProposalReview`, `request`, `confirmDiscard`,
 `createNew`, `current`, `handleHostMessage`, `hasUnsavedWork`, `hasOpenGesture`, `updateSafety`
 and `isOpen`. `openProposalReview(proposal,
-{protectedIds})` opens the same local review as **Paste a proposal…**. Its result tells the caller
+{protectedIds})` opens the same local review as **Paste changes (JSON)…**. Its result tells the caller
 whether it prepared a preview; it never applies or saves the proposal.
 
 `diagram-mermaid.mjs` provides `parseMermaid(source)` → `{graph,diagnostics}`; diagnostics contain

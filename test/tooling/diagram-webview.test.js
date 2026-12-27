@@ -72,6 +72,16 @@ test('the bundle refuses out-of-order imports and duplicate export names', () =>
   assert.throws(() => bundleModules(['diagram-document.mjs', 'diagram-document.mjs'], 'X'), /both export/);
 });
 
+test('picture loading follows the generated bundle order including the starting point dependency', () => {
+  const loader = fs.readFileSync(repositoryPath('src', 'webview', 'diagram-loader.js'), 'utf8');
+  const order = THUMBNAIL_MODULES.map(([name]) => name.replace('diagram-thumbnails-', ''));
+  const lists = [...loader.matchAll(/for \(const name of (\["model"[^\]]+\])\)/g)]
+    .map((match) => JSON.parse(match[1]));
+  assert.equal(lists.length, 2);
+  assert.deepEqual(lists, [order, order]);
+  assert.ok(order.indexOf('geometry') < order.indexOf('catalog'));
+});
+
 test('the shipped webview loads the diagram modules before the editor and the app, under the unchanged policy', () => {
   const html = buildWebviewHtml();
   assert.equal(policyOf(html), VS_CODE_POLICY);
@@ -136,8 +146,8 @@ test('the template gallery is bundled after the shared UI and Home, before the S
   assert.ok(html.indexOf('data-ledgerboard-module="studio-ui"') < html.indexOf('data-ledgerboard-module="studio-templates"'));
   assert.ok(html.indexOf('data-ledgerboard-module="studio-home"') < html.indexOf('data-ledgerboard-module="studio-templates"'));
   assert.ok(html.indexOf('data-ledgerboard-module="studio-templates"') < html.indexOf('function defineDiagramGallery'));
-  assert.match(gallery, /diagramTemplateCatalog/);
-  assert.match(gallery, /renderPage/);
+  assert.match(gallery, /diagramStartingPoints/);
+  assert.match(gallery, /describeThumbnail/);
   assert.doesNotMatch(gallery, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(/);
   assert.doesNotMatch(gallery, /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML|\beval\s*\(/);
 });

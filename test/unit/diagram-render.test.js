@@ -433,19 +433,16 @@ test('pack fill rules reach clean icon and sketched fills without changing fixed
   assert.equal(paths.at(-1).attrs.stroke, '#abcdef');
 });
 
-test('version 2 symbols and templates use pack shapes and keep their icons', async () => {
-  const { renderPage, renderObject, symbolOptions, diagramTemplatePage, diagramSymbols } = await load();
+test('version 2 symbols use pack shapes and keep their icons', async () => {
+  const { renderPage, renderObject, symbolOptions, diagramSymbols } = await load();
   const options = symbolOptions('router', { version: 2 });
   assert.deepEqual(options, { kind: 'shape', shape: 'symbols.router', text: 'Router' });
   const icon = renderObject(page({ r: { ...options, box: [0, 0, 140, 60] } }), 'r').children[0].children.find(path => path.attrs.transform);
   assert.equal(icon.attrs.d, diagramSymbols.router.path);
-  const network = diagramTemplatePage('network', { version: 2 });
-  assert.equal(network.objects.gateway.kind, 'shape');
-  assert.equal(network.objects.office.kind, 'rect');
+  const network = page({ gateway: { ...options, box: [0, 0, 140, 60] }, office: { kind: 'rect', box: [200, 0, 140, 60] } });
   const paths = renderPage(network).flatMap(record => all(record, node => node.tag === 'path').map(node => node.attrs.d));
   assert.ok(paths.includes(diagramSymbols.router.path));
-  assert.deepEqual(Object.keys(diagramTemplatePage('network').objects), Object.keys(network.objects), 'both versions build the same objects');
-  assert.equal(diagramTemplatePage('network').objects.gateway.kind, diagramSymbols.router.kind);
+  assert.equal(symbolOptions('router').kind, diagramSymbols.router.kind);
 });
 
 test('glyphs take readable ink on a filled body, as labels do', async () => {

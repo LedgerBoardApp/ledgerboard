@@ -260,6 +260,28 @@ test('the sample button returns to the real project and keeps its tickets as the
   await expect(page.locator('#saveStateLabel')).toHaveText('Gone when this tab closes');
 });
 
+test('the sample own-project button says My project on phones without covering Diagrams', async ({ page }) => {
+  await realDraft(page);
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#diagramsTab, #startDiagramsLink').locator('visible=true').first().click();
+  const own = page.locator('#sampleStartOwnButton');
+  const diagrams = page.locator('#startDiagramsLink');
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(own).toHaveAttribute('aria-label', 'Back to my project');
+    await expect(own).toBeVisible();
+    await expect(diagrams).toBeVisible();
+    const layout = await page.evaluate(() => ({
+      copy: getComputedStyle(document.querySelector('#sampleStartOwnButton'), '::after').content,
+      own: document.querySelector('#sampleStartOwnButton').getBoundingClientRect().left,
+      diagrams: document.querySelector('#startDiagramsLink').getBoundingClientRect().right,
+    }));
+    expect(layout.copy).toContain('My project');
+    expect(layout.diagrams, `Diagrams at ${width}`).toBeLessThanOrEqual(layout.own);
+  }
+});
+
 for (const route of ['direct', 'start', 'same tab', 'second tab', 'ticket', 'drawing']) {
   test(`the sample restores a remembered browser project from ${route}`, async ({ page }) => {
     await page.goto('/?standalone');

@@ -29,7 +29,7 @@
     { id: "outline", label: "Outline" },
     { id: "layers", label: "Layers" },
   ]);
-  const STATE_KEYS = Object.freeze(["open", "document", "page", "pageId", "selection", "defaults", "settings", "file", "activeLayer"]);
+  const STATE_KEYS = Object.freeze(["open", "document", "page", "pageId", "selection", "defaults", "settings", "file", "save", "activeLayer"]);
   // Fields that hold a document value as text, where Ctrl+Z means the document once nothing is left to apply.
   const HISTORY_FIELDS = "textarea[data-control], input[data-control]:is(:not([type]), [type='text'], [type='number'], [type='search'])";
   const mounts = new WeakMap();
@@ -85,6 +85,7 @@
     let pending = false;
     let gesture = null;
     let renaming = null;
+    let rebuilding = false;
     // Pointer presses include fields: leaving one can redraw before the next click; Space holds buttons.
     const press = root.LedgerBoardPress.guard(container, flushPending, { pointerSelector: "*" });
     cleanups.push(() => press.destroy());
@@ -172,6 +173,7 @@
       const scroll = panel.scrollTop;
       const state = store.getState();
       renderFocus = focused;
+      rebuilding = true;
       try {
         clear(panel);
         if (tab === "format") renderFormat(panel, state);
@@ -180,6 +182,8 @@
       } catch (error) {
         root.console?.error(error);
         clear(panel).append(emptyState("lib-error", "The inspector could not show this selection.", "Select something else to continue."));
+      } finally {
+        rebuilding = false;
       }
       panel.scrollTop = scroll;
       for (const group of panel.querySelectorAll("[data-roving]")) initRoving(group);
@@ -301,8 +305,19 @@
     // while the same thing is selected. A draft the store refuses (too long) stays until it is fixed or
     // cancelled, and keeps the diagram's unsaved state.
     const drafts = new Map();
+    const invalids = new Set();
     const NO_HANDLE = Object.freeze({ set() {}, clear() {} });
     let scope = "";
+
+    const invalidKey = (control, fieldScope = scope) => `${control}|${fieldScope}`;
+    function markInvalid(input, control, fieldScope = scope) {
+      invalids.add(invalidKey(control, fieldScope));
+      input.setAttribute("aria-invalid", "true");
+    }
+    function clearInvalid(input, control, fieldScope = scope) {
+      invalids.delete(invalidKey(control, fieldScope));
+      input.removeAttribute("aria-invalid");
+    }
 
     function settleDraft(record) {
       record.handle.clear();
@@ -336,8 +351,10 @@
      */
     function trackDraft(input, { control, label, applied, commit, host = input, hint = `${id}-draft-hint`, onChange }) {
       const key = `${control}|${scope}`;
+      const fieldScope = scope;
       const base = (input.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((token) => token && token !== hint);
       let record = drafts.get(key) ?? null;
+      if (invalids.has(key)) input.setAttribute("aria-invalid", "true");
       const mark = (dirty) => {
         if (dirty) input.dataset.dirty = "true";
         else delete input.dataset.dirty;
@@ -361,6 +378,7 @@
         mark(true);
       }
       input.addEventListener("input", () => {
+        clearInvalid(input, control, fieldScope);
         if (input.value === applied) {
           if (record) settleDraft(record);
           else mark(false);
@@ -378,6 +396,11 @@
       });
       return {
         commit: () => (record ? commitDraft(record) : { ok: true, reason: "unchanged" }),
+        leave() {
+          const wasInvalid = invalids.has(key);
+          if (wasInvalid && input.isConnected && !rebuilding) clearInvalid(input, control, fieldScope);
+          return record ? commitDraft(record) : { ok: true, reason: "unchanged" };
+        },
         revert() {
           input.value = applied;
           if (record) settleDraft(record);
@@ -394,6 +417,7 @@
 
     /** Drops every draft without applying it: the store has discarded pending input (a load or close). */
     function forgetDrafts() {
+      invalids.clear();
       if (!drafts.size) return;
       const records = [...drafts.values()];
       drafts.clear();
@@ -599,6 +623,7 @@
      */
     function numberField({ control, label, value, unit = "", min, max, decimals = 0, step = 1, disabled, prefix, commit, preview, cancel, title }) {
       const shown = format(value, decimals);
+      const fieldScope = scope;
       const input = el("input", {
         class: "studio-insp-number-input", type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: "false",
         value: shown, placeholder: isMixed(value) ? "Mixed" : "", "aria-label": label, title: title ?? label,
@@ -613,11 +638,11 @@
           const next = m.inspectorParseNumber(text, { min, max, decimals });
           if (next === null) {
             input.value = shown;
-            input.setAttribute("aria-invalid", "true");
+            markInvalid(input, control, fieldScope);
             announce(`${label}: enter a number.`);
             return { ok: true, reason: "invalid" };
           }
-          input.removeAttribute("aria-invalid");
+          clearInvalid(input, control, fieldScope);
           if (next === value) {
             input.value = format(next, decimals);
             return { ok: false, reason: "unchanged" };
@@ -633,7 +658,6 @@
         else commit(next);
         flushPending();
       };
-      input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -645,7 +669,7 @@
           event.stopPropagation();
           if (scrubbing !== null) cancel?.();
           scrubbing = null;
-          input.removeAttribute("aria-invalid");
+          clearInvalid(input, control, fieldScope);
           draft.revert();
           flushPending();
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -666,7 +690,7 @@
       });
       input.addEventListener("blur", () => {
         if (scrubbing !== null) endScrub();
-        else draft.commit();
+        else draft.leave();
       });
       host.append(...[prefix ? el("span", { class: "studio-insp-number-prefix", "aria-hidden": "true" }, prefix) : null, input,
         unit ? el("span", { class: "studio-insp-number-unit", "aria-hidden": "true" }, unit) : null].filter(Boolean));
@@ -730,6 +754,7 @@
 
     function colourField(binding, key, label) {
       const value = binding.values[key];
+      const fieldScope = scope;
       const disabled = binding.disabled;
       const rows = swatchRows(key);
       const known = new Set(rows.flat().map((entry) => entry.value));
@@ -757,16 +782,15 @@
           const colour = m.inspectorParseColour(text);
           if (!colour) {
             hexInput.value = shownHex;
-            if (hexInput.value || hexInput.placeholder) hexInput.setAttribute("aria-invalid", "true");
+            markInvalid(hexInput, `${key}:hex`, fieldScope);
             announce(`${label}: enter a hex colour such as 1c7ed6.`);
             return { ok: true, reason: "invalid" };
           }
-          hexInput.removeAttribute("aria-invalid");
+          clearInvalid(hexInput, `${key}:hex`, fieldScope);
           if (colour === value) return { ok: false, reason: "unchanged" };
           return binding.apply(key, colour) ?? { ok: true };
         },
       });
-      hexInput.addEventListener("input", () => hexInput.removeAttribute("aria-invalid"));
       hexInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -774,11 +798,11 @@
         } else if (event.key === "Escape" && draft.dirty) {
           event.preventDefault();
           event.stopPropagation();
-          hexInput.removeAttribute("aria-invalid");
+          clearInvalid(hexInput, `${key}:hex`, fieldScope);
           draft.revert();
         }
       });
-      hexInput.addEventListener("blur", () => draft.commit());
+      hexInput.addEventListener("blur", () => draft.leave());
       const customRow = el("div", { class: "studio-insp-custom" },
         el("span", { class: `studio-insp-picker-wrap${custom ? " is-custom" : ""}` }, picker), hexWrap);
       // The custom colour sits beside the label, so each colour is a heading and its swatches.

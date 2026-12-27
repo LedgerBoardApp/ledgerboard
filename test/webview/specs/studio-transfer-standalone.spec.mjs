@@ -233,7 +233,7 @@ test.describe('Studio in the web app', () => {
     expect(await page.evaluate(() => ({ ...window.LedgerBoardStudio.editor.transfers.available })))
       .toMatchObject({ model: false, tidy: false, proposal: true, pasteProposal: true });
     await page.getByTestId('topbar-more').click();
-    await expect(page.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeEnabled();
+    await expect(page.getByRole('menuitem', { name: 'Paste changes (JSON)…' })).toBeEnabled();
     await expect(page.getByRole('menuitem', { name: /Propose with VS Code/ })).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: 'Tidy with Copilot…' })).toHaveCount(0);
     await page.keyboard.press('Escape');

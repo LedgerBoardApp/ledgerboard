@@ -626,7 +626,7 @@
     function proposalItems() {
       const items = [
         { label: "Import Mermaid…", icon: "bar-import", disabled: !available("mermaidImport", "importMermaid"), onSelect: run("importMermaid") },
-        { label: "Paste a proposal…", icon: "bar-proposal", disabled: !available("pasteProposal", "pasteProposal"), onSelect: run("pasteProposal") },
+        { label: "Paste changes (JSON)…", icon: "bar-proposal", disabled: !available("pasteProposal", "pasteProposal"), onSelect: run("pasteProposal") },
       ];
       if (!ctx.standalone && available("model", "proposeWithModel")) {
         items.push({ label: "Propose with VS Code…", icon: "bar-sparkle", onSelect: run("proposeWithModel") });
@@ -752,9 +752,6 @@
         ...panelItems(),
         { separator: true },
         { label: "New diagram", icon: "plus", onSelect: () => newButton.click() },
-        { label: "New from template…", icon: "bar-proposal", onSelect: () => void studio.templates?.newFromTemplate({
-          store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
-        }) },
       ];
       if (file.sample) return [
         ...common,
@@ -762,8 +759,9 @@
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), onSelect: () => store?.emit?.("auto-layout") },
         { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), onSelect: () => store?.tidy?.() },
         { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), onSelect: () => store?.cleanConnectors?.() },
-        { separator: true },
-        { label: ctx.sample?.backLabel?.().startsWith("Back to diagrams") ? "Back to diagrams" : "Back to ticket", icon: "tree-ticket", onSelect: sampleBack },
+        ...(ctx.sample?.backLabel?.().startsWith("Back to diagrams") ? [] : [
+          { separator: true }, { label: "Back to ticket", icon: "tree-ticket", onSelect: sampleBack },
+        ]),
       ];
       const inFolder = Boolean(file.path && directory);
       const items = [
@@ -835,11 +833,13 @@
     shareButton.addEventListener("click", () => openMenu(shareButton, shareItems(), "Export and share"));
     moreButton.addEventListener("click", () => openMenu(moreButton, moreItems(), "More actions"));
     shortcutsButton.addEventListener("click", () => store?.emit?.("show-shortcuts"));
-    newButton.addEventListener("click", () => void (ctx.newDiagram ? ctx.newDiagram() : directory?.newDiagram?.()));
+    newButton.addEventListener("click", () => void studio.templates?.newFromStart?.({
+      store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
+    }));
     studio.templates?.bindMenu?.(newButton, newMenu, {
       align: "end",
-      blank: () => newButton.click(),
-      template: () => void studio.templates.newFromTemplate({
+      blank: () => (ctx.newDiagram ?? directory?.newDiagram)?.({ folder: studio.templates.currentFolder(directory, store, { open: true }) }),
+      template: () => void studio.templates.newFromStart({
         store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
       }),
     });

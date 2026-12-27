@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
-import { diagramSource, homeOpen, menuCheckbox, menuItem, watchErrors } from './studio-chrome-fixture.mjs';
+import { diagramSource, homeOpen, menuCheckbox, menuItem, openDiagrams, openFromTree, watchErrors } from './studio-chrome-fixture.mjs';
 
 /** The web app with a chosen folder of diagrams, showing Home at `viewport`. */
 async function openWebHome(page, viewport, names = ['Checkout']) {
@@ -143,4 +143,43 @@ test.describe('Studio Home heading', () => {
     expect(problems).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  test('Folders leave New diagram in the search row down to 1000 pixels', async ({ page }) => {
+    const errors = await openWebHome(page, { width: 1280, height: 700 }, ['Checkout', 'Roadmap', 'Signup']);
+    const sidebar = page.locator('#studioHome [data-testid="home-folders"]');
+    if (await sidebar.getAttribute('aria-expanded') !== 'true') await sidebar.click();
+    for (const width of [1280, 1100, 1000]) {
+      await page.setViewportSize({ width, height: 700 });
+      await settled(page);
+      const layout = await page.evaluate(() => {
+        const search = document.querySelector('#studioHome .studio-home__search').getBoundingClientRect();
+        const add = document.querySelector('#studioHome [data-testid="home-new"]').getBoundingClientRect();
+        return { search: search.top, add: add.top, searchWidth: search.width, addWidth: add.width };
+      });
+      expect(Math.abs(layout.search - layout.add), `row at ${width}`).toBeLessThanOrEqual(1);
+      expect(layout.searchWidth, `search at ${width}`).toBeGreaterThan(0);
+      expect(layout.addWidth, `New at ${width}`).toBeGreaterThan(70);
+    }
+    expect(errors).toEqual([]);
+  });
+});
+
+test('Share keeps its word and a linked ticket name shrinks before becoming just its number', async ({ page }) => {
+  const errors = await openDiagrams(page, { viewport: { width: 1280, height: 700 },
+    seed: [{ path: 'Checkout.ledgerdraw', source: diagramSource('checkout', 'Checkout') }] });
+  await openFromTree(page, 'Checkout');
+  await page.getByTestId('topbar-link-tickets').click();
+  await page.locator('.studio-ticket-links').getByRole('checkbox', { name: /^AO-001:/ }).check();
+  await page.keyboard.press('Escape');
+  for (const width of [980, 800, 780, 620, 560]) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    await expect(page.getByTestId('topbar-share')).toHaveText('Share');
+    await expect(page.getByTestId('topbar-share').locator('span')).toBeVisible();
+    const chip = page.locator('.studio-topbar__ticket');
+    await expect(chip.locator('.studio-topbar__ticket-id')).toBeVisible();
+    if (width <= 780) await expect(chip.locator('.studio-topbar__ticket-title')).toBeHidden();
+    else await expect(chip.locator('.studio-topbar__ticket-title')).toHaveCSS('text-overflow', 'ellipsis');
+  }
+  expect(errors).toEqual([]);
 });

@@ -175,8 +175,8 @@
     // ---- Find and mini-map chrome ---------------------------------------------
 
     const findInput = dom.el("input", {
-      id: "studioFindInput", type: "search", class: "studio-input studio-find-input", placeholder: "Find in diagram",
-      "aria-label": "Find in diagram", "aria-controls": "studioFindCount", autocomplete: "off", spellcheck: "false",
+      id: "studioFindInput", type: "search", class: "studio-input studio-find-input", placeholder: "Find in this diagram",
+      "aria-label": "Find in this diagram", "aria-controls": "studioFindCount", autocomplete: "off", spellcheck: "false",
       "data-testid": "canvas-find-input",
     });
     const findCase = dom.el("input", { type: "checkbox", class: "studio-find-case", "aria-label": "Match case" });
@@ -199,7 +199,7 @@
       title: "Close find (Esc)", "data-testid": "canvas-find-close",
     }, dom.icon("close", { size: 16 }));
     const findPanel = dom.el("section", {
-      id: "studioFind", class: "studio-find", role: "search", "aria-label": "Find in diagram", hidden: true,
+      id: "studioFind", class: "studio-find", role: "search", "aria-label": "Find in this diagram", hidden: true,
     },
     dom.el("div", { class: "studio-find-row" }, dom.icon("search", { size: 16, className: "studio-find-icon" }), findInput, findCountNode, findPrevious, findNext, findClose),
     dom.el("div", { class: "studio-find-options" }, dom.el("label", {}, findCase, "Match case"), findScope));
@@ -2817,7 +2817,7 @@
     //
     // A textarea laid over the object in page units and scaled with the view, so the text keeps its
     // font, size, alignment, colour and rotation while it is typed. Enter or leaving commits as one
-    // undo step, Esc cancels and restores the text; Shift+Enter adds a line.
+    // undo step, Escape also keeps it and Shift+Enter adds a line.
 
     let editorInput = null;
     let committing = false;
@@ -3241,15 +3241,7 @@
         return;
       }
       event.stopPropagation();
-      // Escape abandons the edit (the text stays as it was); Enter, Tab and clicking away keep it.
-      if (event.key === "Escape") {
-        event.preventDefault();
-        const current = editing;
-        cancelEditor();
-        if (current?.kind === "new-text" && !state.toolLocked) store.returnToSelect();
-        return;
-      }
-      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab" || event.key === "Escape") {
         event.preventDefault();
         commitEditor();
       }

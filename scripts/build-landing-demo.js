@@ -33,7 +33,10 @@ function buildLandingDemo() {
         definitions.set(key, { id, record: { tag: 'symbol', attrs: { id: key, viewBox: description.viewBox }, children: description.records } });
         return key;
       };
-      const use = (key, className) => ({ tag: 'use', attrs: { href: `#${key}`, width: '100%', height: '100%', ...(className ? { class: className } : {}) } });
+      const use = (key, className) => {
+        const [x, y, width, height] = light.viewBox.split(' ');
+        return { tag: 'use', attrs: { href: `#${key}`, x, y, width, height, ...(className ? { class: className } : {}) } };
+      };
       const records = JSON.stringify(light.records) === JSON.stringify(dark.records)
         ? [use(symbol('', light))]
         : [use(symbol('-light', light), 'landing-art-light'), use(symbol('-dark', dark), 'landing-art-dark')];

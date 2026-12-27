@@ -976,9 +976,9 @@ test('setTitleEdit and the page edits keep document metadata and page order cons
     pageId: 'p2', select: [],
   });
   commit(api, checkout, added);
-  const template = api.addPageEdit(checkout, 'process');
-  assert.equal(template.operations[0].page.name, 'Process flow');
-  commit(api, checkout, template);
+  const template = api.addPageEdit({ ...checkout, version: 2 }, 'launch-flow');
+  assert.equal(template.operations[0].page.name, 'Flowchart');
+  commit(api, { ...checkout, version: 2 }, template);
   const full = checkoutDiagram();
   for (let index = 2; index <= api.limits.pages; index++) {
     full.pages[`p${index}`] = { name: `Page ${index}`, objects: {}, order: [] };

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-import { openInspector as openStudio, select, showArrange, simpleDiagram, studioObject, studioState } from './studio-panels-fixture.mjs';
+import { openFile, openInspector as openStudio, select, showArrange, simpleDiagram, studioObject, studioState } from './studio-panels-fixture.mjs';
+import { checkoutSource } from './studio-persistence-helpers.mjs';
 
 const inspector = (page) => page.locator('#studioInspector');
 const group = (page, name) => inspector(page).getByRole('group', { name, exact: true });
@@ -193,6 +194,37 @@ test.describe('Studio inspector: Format', () => {
     await expect(field(page, 'Y position')).toHaveValue('0');
     await field(page, 'Height').press('ArrowDown');
     await expect.poll(() => studioObject(page, 'a').then((object) => object.box[3])).toBe(59);
+  });
+
+  test('refused fields stay marked after an automatic save, until typing or leaving again', async ({ page }) => {
+    const { errors } = await openFile(page, 'Checkout.ledgerdraw', checkoutSource());
+    await select(page, ['a']);
+    await page.getByTestId('topbar-more').click();
+    await page.locator('.studio-menu').last().getByRole('menuitem').filter({ has: page.locator('.studio-menu-label', { hasText: /^Format$/ }) }).click();
+    await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+    await field(page, 'Width').fill('141');
+    await field(page, 'Width').press('Enter');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+    await field(page, 'Stroke: hex colour').fill('nothex');
+    await field(page, 'Stroke: hex colour').press('Enter');
+    await expect(field(page, 'Stroke: hex colour')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(page, 'Stroke: hex colour')).toBeFocused();
+    const original = await field(page, 'Stroke: hex colour').elementHandle();
+    await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
+    await expect.poll(() => studioState(page, (state) => state.save.status)).toBe('saved');
+    await expect.poll(() => original.evaluate((node) => !node.isConnected)).toBe(true);
+    await expect(field(page, 'Stroke: hex colour')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(page, 'Stroke: hex colour')).toBeFocused();
+    await field(page, 'Stroke: hex colour').fill('123456');
+    await expect(field(page, 'Stroke: hex colour')).not.toHaveAttribute('aria-invalid', 'true');
+    await field(page, 'Stroke: hex colour').press('Enter');
+    await expect.poll(() => style(page, 'a').then(value => value.stroke)).toBe('#123456');
+    await field(page, 'Y position').fill('letters');
+    await field(page, 'Y position').press('Enter');
+    await expect(field(page, 'Y position')).toHaveAttribute('aria-invalid', 'true');
+    await field(page, 'Height').focus();
+    await expect(field(page, 'Y position')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(errors).toEqual([]);
   });
 
   test('shows mixed values for a multi-selection and edits every selected object', async ({ page }) => {

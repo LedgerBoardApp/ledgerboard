@@ -389,7 +389,7 @@ test('200 tickets render only nearby linked pictures', async ({ page }) => {
   await expect(page.locator('[data-linked-ticket="AO-001"] .diagram-picture-art svg')).toBeVisible();
   const modules = await page.evaluate(() => performance.getEntriesByType('mark').map((entry) => entry.name)
     .filter((name) => name.startsWith('ledgerboard:diagram-thumbnails-')));
-  expect(modules).toEqual(['model', 'packs', 'builtins', 'catalog', 'geometry', 'routing', 'render']
+  expect(modules).toEqual(['model', 'packs', 'builtins', 'geometry', 'catalog', 'routing', 'render']
     .map((name) => `ledgerboard:diagram-thumbnails-${name}`));
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramGallery)).toBe('undefined');
   if (process.env.LEDGERBOARD_PROFILE) {

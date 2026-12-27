@@ -851,12 +851,6 @@
               title: `New diagram in ${group.path}`,
               "data-testid": "home-section-new",
               onClick: () => void studio.templates?.newFromStart?.({ store, directory, newDiagram, folder: group.path, announce }),
-              onContextmenu: (event) => {
-                event.preventDefault();
-                ui?.menu?.([{ label: "New from template", icon: "home-sparkle",
-                  onSelect: () => void studio.templates?.newFromTemplate?.({ store, directory, newDiagram, folder: group.path, announce }) }],
-                { anchor: event.currentTarget, label: `New diagram in ${group.path}`, returnFocus: event.currentTarget });
-              },
             }, icon("plus", { size: 14 }), el("span", { text: "New here" })) : null,
           }));
         });

@@ -235,7 +235,8 @@
       focusId = state().pageId;
       pendingFocus = true;
       schedule();
-      announce(`Added ${m.diagramTemplates[id]} page.`);
+      const name = state().document.pages[focusId].name;
+      announce(id === 'blank' ? `Added ${name}.` : `Added ${name} page.`);
     }
 
     function reorder(id, step) {

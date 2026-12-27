@@ -1438,7 +1438,8 @@ export function addPageEdit(document, template) {
   let number = 1;
   while (has(document.pages, `p${number}`)) number++;
   const id = `p${number}`;
-  const page = template ? diagramTemplatePage(template, { version: document.version }) : { name: `Page ${number}`, objects: {}, order: [] };
+  const page = template && template !== 'blank' ? diagramTemplatePage(template, { version: document.version })
+    : { name: `Page ${number}`, objects: {}, order: [] };
   return {
     operations: [{ op: 'putPage', id, page }, { op: 'setPageOrder', order: [...document.pageOrder, id] }],
     pageId: id, select: [],

@@ -25,7 +25,7 @@ async function showMapping(dialog) {
 
 /** Chooses an interchange action from its top-bar menu and returns that button, where focus returns. */
 async function fromShare(page, label) {
-  const button = /^(Import Mermaid|Paste a proposal|Propose with VS Code|Tidy with Copilot)/.test(label) ? 'topbar-more' : 'topbar-share';
+  const button = /^(Import Mermaid|Paste changes|Propose with VS Code|Tidy with Copilot)/.test(label) ? 'topbar-more' : 'topbar-share';
   await chooseFromMenu(page, button, label);
   return page.getByTestId(button);
 }
@@ -92,6 +92,7 @@ test.describe('Studio interchange in VS Code', () => {
   test('exports labels as text, never markup', async ({ page }) => {
     const label = '<img src=x onerror="window.__injected=1">';
     await page.getByTestId('tree-new-diagram').click();
+    await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
     await expect(page.getByTestId('topbar-title-input')).toBeFocused();
     await page.getByTestId('topbar-title-input').press('Escape');
     await showOnCanvas(page);
@@ -207,9 +208,10 @@ test.describe('Studio interchange in VS Code', () => {
     const proposal = await makeProposal(before, 'p1', queueOperations(), { protectedIds: ['pay'] });
     await openSeeded(page, PATH, beforeSource);
 
-    const share = await fromShare(page, 'Paste a proposal…');
-    const dialog = transferDialog(page, 'Paste a proposal');
-    const source = dialog.getByLabel('Proposal JSON');
+    const share = await fromShare(page, 'Paste changes (JSON)…');
+    const dialog = transferDialog(page, 'Paste changes (JSON)');
+    await expect(dialog.getByText('Paste a JSON object that describes the changes to this diagram.')).toBeVisible();
+    const source = dialog.getByLabel('Changes (JSON)');
     await expect(source).toBeFocused();
     await source.fill(JSON.stringify(proposal));
     await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
@@ -233,7 +235,7 @@ test.describe('Studio interchange in VS Code', () => {
     await expect.poll(async () => objectsOf(await treeSource(page, PATH)).q?.text).toBe('Queue');
     await expect.poll(() => saveStatus(page)).toBe('saved');
 
-    await fromShare(page, 'Paste a proposal…');
+    await fromShare(page, 'Paste changes (JSON)…');
     await source.fill(JSON.stringify(proposal));
     await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
     await expect(dialog.getByRole('status')).toContainText('Stale proposal base');
@@ -254,9 +256,9 @@ test.describe('Studio interchange in VS Code', () => {
     const locked = applyTransaction(checkout, layerEdit(checkout, 'p1', 'lock', 'base').operations).document;
     const proposal = await makeProposal(locked, 'p1', queueOperations());
     await openSeeded(page, PATH, writeDiagram(locked));
-    await fromShare(page, 'Paste a proposal…');
-    const dialog = transferDialog(page, 'Paste a proposal');
-    await dialog.getByLabel('Proposal JSON').fill(JSON.stringify(proposal));
+    await fromShare(page, 'Paste changes (JSON)…');
+    const dialog = transferDialog(page, 'Paste changes (JSON)');
+    await dialog.getByLabel('Changes (JSON)').fill(JSON.stringify(proposal));
     await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
     await expect(dialog.getByRole('status')).toContainText('hidden or locked object');
     await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
@@ -330,7 +332,7 @@ test.describe('Studio interchange in VS Code', () => {
     await dialog.getByLabel('Describe the edit').fill('Insert a queue');
     for (const [code, message] of [
       ['unavailable', 'No VS Code Copilot model is available.'],
-      ['quota', 'Check your quota or access, retry later, or use Paste a proposal.'],
+      ['quota', 'Check your quota or access, retry later, or use Paste changes (JSON).'],
     ]) {
       const requestId = await approve();
       await modelReply(page, requestId, { ok: false, code, message });
@@ -547,7 +549,7 @@ test.describe('Studio interchange in VS Code', () => {
     await page.getByTestId('topbar-more').click();
     const menu = page.locator('.studio-menu').last();
     await expect(menu.getByRole('menuitem', { name: 'Import Mermaid…' })).toBeDisabled();
-    await expect(menu.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: 'Paste changes (JSON)…' })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: 'Propose with VS Code…' })).toHaveCount(0);
     await expect(menu.getByRole('menuitem', { name: 'Tidy with Copilot…' })).toHaveCount(0);
     await page.keyboard.press('Escape');

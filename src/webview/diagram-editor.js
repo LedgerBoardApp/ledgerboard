@@ -34,7 +34,7 @@
   const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download", "missing-packs"];
   const TRANSFER_IDS = [
     "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
-    "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
+    "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus", "diagramTransferHelp",
     "diagramTransferPreview", "diagramTransferImage", "diagramTransferChanges", "diagramPngOptions",
     "diagramPngBackground", "diagramPngScale", "diagramTransferCancel", "diagramTransferCheck", "diagramTransferApply",
     "diagramModelDisclosure", "diagramModelPayload", "diagramModelSend",
@@ -1718,10 +1718,13 @@
         selection: [...state.selection],
       };
       invalidateTransfer();
-      elements.diagramTransferTitle.textContent = { import: "Import Mermaid", proposal: "Paste a proposal",
+      elements.diagramTransferTitle.textContent = { import: "Import Mermaid", proposal: "Paste changes (JSON)",
         model: "Propose with VS Code", tidy: "Tidy with Copilot", mermaid: "Export Mermaid", png: "Export PNG" }[mode];
       elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : mode === "tidy"
-        ? "Describe the layout instruction (optional)" : requesting ? "Describe the edit" : "Proposal JSON";
+        ? "Describe the layout instruction (optional)" : requesting ? "Describe the edit" : "Changes (JSON)";
+      elements.diagramTransferHelp.hidden = mode !== "proposal";
+      if (mode === "proposal") elements.diagramTransferSource.setAttribute("aria-describedby", "diagramTransferHelp");
+      else elements.diagramTransferSource.removeAttribute("aria-describedby");
       elements.diagramTransferInput.hidden = !editing;
       elements.diagramTransferSource.value = "";
       elements.diagramTransferSource.disabled = false;

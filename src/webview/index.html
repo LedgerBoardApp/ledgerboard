@@ -501,7 +501,6 @@
             <aside class="studio-sidebar" id="studioSidebar" aria-label="Diagrams and shapes">
               <div class="studio-tabs" id="studioSidebarTabs" role="tablist" aria-label="Sidebar"></div>
               <div class="studio-panel" id="studioTreePanel" role="tabpanel"></div>
-              <p id="studioSampleTreeNote" class="studio-sample-tree-note" hidden>Interactive preview. No folder is opened or read.</p>
               <div class="studio-panel" id="studioLibraryPanel" role="tabpanel" hidden></div>
             </aside>
             <div class="studio-stage" id="studioStage">
@@ -589,6 +588,7 @@
           <label class="field"><span id="diagramTransferLabel">Source</span>
             <textarea id="diagramTransferSource" rows="6" spellcheck="false" autocomplete="off"></textarea>
           </label>
+          <p id="diagramTransferHelp" hidden>Paste a JSON object that describes the changes to this diagram.</p>
           <details id="diagramTransferMapping" hidden>
             <summary>Map source IDs to existing nodes</summary>
             <p id="diagramMappingHelp">Enter one source ID and existing node ID per line, separated by a space. Unmapped nodes are added as new, even when IDs match. Existing objects are never deleted.</p>

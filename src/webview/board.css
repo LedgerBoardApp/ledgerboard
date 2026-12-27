@@ -281,8 +281,6 @@ body[data-sample="true"] .studio .studio-topbar__home[hidden] { display: none; }
 body[data-sample="true"] .studio .studio-topbar .studio-new-split,
 body[data-sample="true"] .studio .studio-tree .studio-new-split { display: none; }
 body[data-sample="true"] #studioTreePanel { display: block; }
-body[data-sample="true"] #studioSampleTreeNote:not([hidden]) { display: block; }
-.studio-sample-tree-note { margin: 18px; color: var(--board-muted); font-size: 13px; line-height: 1.5; }
 .studio-sample-loading { margin: auto; padding: 28px; color: var(--board-muted); font-size: 14px; }
 body[data-sample-pending="true"] #diagramsView > :is(#studioBanners, #studioTopbar, #studioBody, #studioVersionPanels) { display: none; }
 .sample-files-dialog { max-width: min(720px, calc(100vw - 28px)); }
@@ -1226,6 +1224,10 @@ body[data-sample="true"] .card-entity { color: color-mix(in srgb, var(--entity-c
   .topbar-actions #sampleStartOwnButton { min-height: 44px; padding-inline: 5px; font-size: 11.5px; }
   .workspace-theme-slot .start-icon-btn { width: 30px; min-height: 44px; }
   .topbar-actions #draftSaveShortcut .board-icon { display: none; }
+}
+@media (max-width: 560px) {
+  .topbar-actions #sampleStartOwnButton[data-own="true"] { font-size: 0; }
+  .topbar-actions #sampleStartOwnButton[data-own="true"]::after { content: "My project"; font-size: 11.5px; }
 }
 @media (max-width: 760px) {
   .board-actions-menu #connectButton, .board-actions-menu #reloadButton { display: flex; }

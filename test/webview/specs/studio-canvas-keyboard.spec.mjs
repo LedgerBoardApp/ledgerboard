@@ -285,8 +285,8 @@ test.describe('Studio canvas keyboard', () => {
     await expect(keysOf('Move by 10')).toHaveText('ShiftArrows');
     await expect(keysOf('Add a connected shape')).toHaveText('AltShiftArrows');
     await expect(keysOf('Turn snapping off while dragging')).toHaveText('CtrlDrag');
-    await expect(keysOf('Cancel the text edit')).toHaveText('Esc');
-    await expect(keysOf('Commit the text edit')).toHaveText('Enter/Tab');
+    await expect(keysOf('Cancel the text edit')).toHaveCount(0);
+    await expect(keysOf('Finish the text')).toHaveText('Enter/Tab/Esc');
     const groups = await sheet.locator('.studio-shortcuts-group').evaluateAll((sections) => sections.map((section) => ({
       title: section.querySelector('h3').textContent,
       keys: [...section.querySelectorAll('dd')].map((dd) => dd.textContent),

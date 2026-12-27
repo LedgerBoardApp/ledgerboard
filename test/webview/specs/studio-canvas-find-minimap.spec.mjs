@@ -20,7 +20,7 @@ function diagram() {
   return doc;
 }
 
-const find = (page) => page.getByRole('searchbox', { name: 'Find in diagram' });
+const find = (page) => page.getByRole('searchbox', { name: 'Find in this diagram' });
 const count = (page) => page.getByTestId('canvas-find-count');
 const mini = (page) => page.locator('#studioMinimapCanvas');
 

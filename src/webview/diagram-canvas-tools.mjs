@@ -298,13 +298,12 @@ export function canvasShortcutSheet() {
       { label: 'Add a connected shape', combos: ['alt+shift+Arrows'] },
       { label: 'Edit text or label', combos: ['Enter', 'F2'] },
       { label: 'Quick create', combos: ['/', 'mod+k'] },
-      { label: 'Find in diagram', combos: ['mod+f'] },
+      { label: 'Find in this diagram', combos: ['mod+f'] },
       { label: 'Keyboard shortcuts', combos: ['?'] },
     ] },
     { title: 'Editing text', items: [
       { label: 'New line', combos: ['shift+Enter'] },
-      { label: 'Commit the text edit', combos: ['Enter', 'Tab'] },
-      { label: 'Cancel the text edit', combos: ['Esc'] },
+      { label: 'Finish the text', combos: ['Enter', 'Tab', 'Esc'] },
     ] },
     { title: 'Mouse', items: [
       { label: 'Add to or remove from the selection', combos: ['shift+Click'] },
@@ -321,9 +320,9 @@ export function canvasShortcutSheet() {
       { label: 'Fit everything', combos: ['0', 'shift+1'] },
       { label: 'Zoom to 100%', combos: ['1', 'shift+0'] },
       { label: 'Zoom to selection', combos: ['2', 'shift+2'] },
-      { label: 'Toggle the mini-map', combos: ['m', 'mod+shift+m'] },
-      { label: 'Toggle the sidebar', combos: ['mod+\\'] },
-      { label: 'Toggle the inspector', combos: ['mod+shift+\\'] },
+      { label: 'Show or hide the mini-map', combos: ['m', 'mod+shift+m'] },
+      { label: 'Show or hide the sidebar', combos: ['mod+\\'] },
+      { label: 'Show or hide Format', combos: ['mod+shift+\\'] },
     ] },
   ];
 }

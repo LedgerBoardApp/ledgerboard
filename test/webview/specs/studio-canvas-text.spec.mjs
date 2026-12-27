@@ -322,35 +322,49 @@ test.describe('Studio canvas text editing', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Escape cancels text editing on shapes, connectors and new text, and leaves no undo step', async ({ page }) => {
+  test('Escape keeps edited shape, connector and new text, and Undo restores each old value', async ({ page }) => {
     const errors = await openCanvas(page, { view: HOME_VIEW });
     const before = await pageOrder(page);
     const centre = await toClient(page, 60, 30);
     await page.mouse.dblclick(centre.x, centre.y);
     await expect(textInput(page)).toHaveValue('Alpha');
     await page.keyboard.press('Control+a');
-    await page.keyboard.type('Throw away');
+    await page.keyboard.type('Keep this');
     await page.keyboard.press('Escape');
     await expect(page.locator('#studioTextEditor')).toBeHidden();
     await expect(page.locator('#studioCanvas')).toBeFocused();
-    expect((await studioObject(page, 'a')).text).toBe('Alpha');
+    await expect.poll(async () => (await studioObject(page, 'a')).text).toBe('Keep this');
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await studioObject(page, 'a')).text).toBe('Alpha');
+    expect(await canUndo(page)).toBe(false);
+    await page.mouse.dblclick(centre.x, centre.y);
+    await expect(textInput(page)).toHaveValue('Alpha');
+    await page.keyboard.press('Escape');
+    expect(await canUndo(page)).toBe(false);
 
     await page.evaluate(() => window.__studio.setSelection(['ab']));
     await page.keyboard.press('Enter');
     await expect(textInput(page)).toHaveValue('calls');
+    await textInput(page).press('End');
     await page.keyboard.type(' twice');
     await page.keyboard.press('Escape');
     await expect(page.locator('#studioTextEditor')).toBeHidden();
-    expect((await studioObject(page, 'ab')).text).toBe('calls');
+    await expect.poll(async () => (await studioObject(page, 'ab')).text).toBe('calls twice');
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await studioObject(page, 'ab')).text).toBe('calls');
 
     await page.keyboard.press('t');
     await clickWorld(page, [300, 300]);
     await expect(textInput(page)).toBeFocused();
-    await page.keyboard.type('Never mind');
+    await page.keyboard.type('Keep this too');
     await page.keyboard.press('Escape');
     await expect(page.locator('#studioTextEditor')).toBeHidden();
     await expect.poll(() => currentTool(page)).toBe('select');
-    expect(await pageOrder(page)).toEqual(before);
+    await expect.poll(() => pageOrder(page)).not.toEqual(before);
+    const added = (await pageOrder(page)).find(id => !before.includes(id));
+    await expect.poll(async () => (await studioObject(page, added)).text).toBe('Keep this too');
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => pageOrder(page)).toEqual(before);
     expect(await canUndo(page)).toBe(false);
     expect(errors).toEqual([]);
   });

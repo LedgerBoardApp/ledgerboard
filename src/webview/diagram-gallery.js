@@ -755,10 +755,8 @@
       }
       const tree = byId("studioTreePanel");
       const library = byId("studioLibraryPanel");
-      const note = byId("studioSampleTreeNote");
       if (tree) tree.hidden = current !== "diagrams";
       if (library) library.hidden = current !== "shapes";
-      if (note) note.hidden = !sample?.active() || current !== "diagrams";
       renderSampleTree();
     }
 
@@ -1103,7 +1101,10 @@
       if (sample?.active()) return;
       navigation += 1;
       resolving = false;
-      if (view !== "diagrams") documentRoute = null;
+      if (view === "diagrams") {
+        const { id, gallery } = editor?.current?.() ?? {};
+        documentRoute = gallery ? routeOf(id) : null;
+      }
       if (standalone) writeLocation(view, { anchor });
     }
 
@@ -1202,7 +1203,6 @@
           return;
         }
         showView?.(initialView(), { fromLocation: true });
-        if (!diagramPath) documentRoute = null;
         if (diagramPath && hash && !ENTRY_HASHES.has(hash) && !target) {
           toast("This diagram address is not valid. Open a file from the gallery.", "warning");
         }
