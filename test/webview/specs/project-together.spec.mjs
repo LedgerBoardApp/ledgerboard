@@ -106,21 +106,26 @@ test('sleep immediately after a board transaction cannot leave its earlier pendi
           const store = create(...args);
           const board = store.board;
           const pending = store.pending;
+          const pendingNow = store.pendingNow;
           const wrappedBoard = async (...args) => {
             const result = await board(...args);
             if (window.__sleepAfterBoard && result?.changed?.includes('BOARD.md')) window.__committed = true;
             return result;
           };
-          const wrappedPending = async (id, value, expected) => {
+          const wrappedPending = async (id, value, expected, owner) => {
             if (value === null && window.__committed) {
               window.__sleeping = true;
               throw new window.DOMException('The page was thrown away.', 'InvalidStateError');
             }
-            const result = await pending(id, value, expected);
+            const result = await pending(id, value, expected, owner);
             if (value?.boardSource && !window.__committed) window.__snapshots++;
             return result;
           };
-          return { ...store, get persistent() { return store.persistent; }, board: wrappedBoard, pending: wrappedPending };
+          const wrappedPendingNow = (id, value, owner) => {
+            if (value?.boardSource && !window.__committed) window.__snapshots++;
+            return pendingNow(id, value, owner);
+          };
+          return { ...store, get persistent() { return store.persistent; }, board: wrappedBoard, pending: wrappedPending, pendingNow: wrappedPendingNow };
         } };
       },
     });

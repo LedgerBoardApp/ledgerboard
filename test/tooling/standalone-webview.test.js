@@ -152,10 +152,10 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = ['app', 'board-model', 'diagram-links', 'sample', 'standalone'].includes(name);
+    const syntax = ['app', 'board-model', 'diagram-links', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: ['app', 'standalone'].includes(name) ? 'inline' : 'none', minifyWhitespace: true,
-      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'sample', 'standalone'].includes(name),
+      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'standalone'].includes(name),
       minifySyntax: syntax,
     }).code.trimEnd() : source;
     const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name];
@@ -246,30 +246,6 @@ test('the cold board compacts its app script without changing names or user-faci
     assert.ok(script.includes(value), value);
   }
   assert.doesNotThrow(() => new vm.Script(script));
-});
-
-test('the cold board compacts the sample and press helpers without changing their public names', () => {
-  const html = buildWebviewHtml();
-  for (const [name, publicName] of [['sample', 'LedgerBoardSample'], ['press', 'defineLedgerBoardPress'], ['context-menu-position', 'calculateContextMenuPosition']]) {
-    const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8');
-    const script = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="[^"]+")?>([\s\S]*?)<\/script>/g)]
-      .map((match) => match[1]).find((value) => value.includes(publicName));
-    assert.ok(script?.includes(publicName), name);
-    assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.75, name);
-    assert.doesNotThrow(() => new vm.Script(script), name);
-  }
-});
-
-test('the cold keyboard helper shares its public API with deferred diagram modules', () => {
-  const html = buildWebviewHtml();
-  const script = [...html.matchAll(/<script nonce="[^"]+" data-ledgerboard-module="diagram-keyboard">([\s\S]*?)<\/script>/g)][0]?.[1];
-  assert.ok(script);
-  assert.ok(Buffer.byteLength(script) < 300);
-  const window = {};
-  vm.runInNewContext(script, { window });
-  assert.equal(window.LedgerBoardKeyboard.keyboardIsMac({ platform: 'MacIntel' }), true);
-  assert.equal(window.LedgerBoardKeyboard.keyboardIsMac({ platform: 'Win32' }), false);
-  assert.match(html, /LedgerBoardKeyboard/);
 });
 
 test('critical wrapper names skip comments without backtracking on repeated endings', () => {

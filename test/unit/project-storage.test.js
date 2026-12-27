@@ -671,12 +671,16 @@ test('a pending note is written synchronously and falls back to one committed In
   local.quota = true;
   const fallback = recoveryNote(base, raceBundle([['AO-001', 'Newer fallback']]), 'fallback-save', 'local-tab');
   indexed.operations.length = 0;
-  await store.pending(record.id, fallback);
-  assert.deepEqual(indexed.operations.filter((item) => item.name === 'settings' || item.name === 'transaction'),
+  assert.equal(store.pendingNow(record.id, fallback), false);
+  await store.pending(record.id);
+  assert.deepEqual(indexed.operations.filter((item) => item.name === 'settings' && item.operation === 'put' || item.name === 'transaction'),
     [{ name: 'settings', operation: 'put', key }, { name: 'transaction', operation: 'commit' }]);
   assert.equal((await store.pending(record.id)).boardSource, fallback.boardSource);
   assert.equal((await store.pendingNotes(record.id)).length, 1);
   local.quota = false;
+  local.setItem(key, '{}');
+  assert.equal((await store.pendingNotes(record.id))[0].boardSource, fallback.boardSource);
+  assert.equal(local.getItem(key), null);
   const newest = recoveryNote(base, raceBundle([['AO-001', 'Newest local']]), 'newest-save', 'local-tab');
   await store.pending(record.id, newest);
   assert.equal((await store.pending(record.id)).boardSource, newest.boardSource);
@@ -716,6 +720,66 @@ test('diagram recovery writes a matching base, drops an already stored stroke an
   assert.equal(await store.read(record.id, 'diagrams/Sketch 2.ledgerdraw'), 'new');
   assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
   assert.equal((await store.entries(record.id)).length, 2);
+});
+
+test('diagram recovery treats the in-flight save as a base and gives a real conflict a distinct document id', async () => {
+  const cloned = [];
+  const store = project.createStore(null, { cloneDiagram(source, id, current) {
+    cloned.push({ source, id, current });
+    const document = JSON.parse(source);
+    const claimed = new Set(current ? JSON.parse(current).tickets : []);
+    return JSON.stringify({ ...document, id, title: `${document.title} (other)`, tickets: (document.tickets || []).filter((ticket) => !claimed.has(ticket)) });
+  } });
+  const record = await store.create({ name: 'Drawing recovery' });
+  const path = 'diagrams/Sketch.ledgerdraw';
+  const source = (title, tickets = []) => JSON.stringify({ id: 'same-document', title, tickets });
+  await store.write(record.id, path, source('base'));
+  const saving = source('first stroke');
+  await store.write(record.id, path, saving);
+  const latest = source('second stroke', ['AO-001', 'AO-002']);
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  assert.equal(await store.read(record.id, path), latest);
+  assert.deepEqual(cloned, []);
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  assert.equal((await store.entries(record.id)).length, 1);
+  await store.write(record.id, path, source('other tab', ['AO-001']));
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  const copy = await store.read(record.id, 'diagrams/Sketch 2.ledgerdraw');
+  assert.notEqual(JSON.parse(copy).id, 'same-document');
+  assert.deepEqual(JSON.parse(copy).tickets, ['AO-002']);
+  assert.equal(cloned.length, 1);
+  assert.equal(cloned[0].id, JSON.parse(copy).id);
+  assert.equal(cloned[0].current, source('other tab', ['AO-001']));
+  assert.equal(await store.read(record.id, path), source('other tab', ['AO-001']));
+  await store.write(record.id, path, source('other tab again', ['AO-002']));
+  assert.equal(await store.recoverDiagram(record.id, { path, base: source('base'), saving: project.sourceHash(saving), source: latest }), true);
+  assert.deepEqual((await store.entries(record.id)).map((item) => item.path), [path, 'diagrams/Sketch 2.ledgerdraw']);
+});
+
+test('pending notes omit base history and empty or unreadable notes cannot block recovery', async () => {
+  const local = fakeLocal();
+  const { store, record, base } = await recoveryComputer(null, 'onedrive', { local, now: () => 1_000 });
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Useful']]), null, 'valid');
+  await store.pending(record.id, note);
+  const saved = await store.pending(record.id, undefined, undefined, 'valid');
+  assert.equal(saved.historySource, undefined);
+  assert.equal(saved.base.historySource, undefined);
+  assert.equal(saved.base.boardSource, base.boardSource);
+  assert.equal(saved.base.configSource, base.configSource);
+  local.setItem(`pending:${record.id}:empty`, '{}');
+  local.setItem(`pending:${record.id}:invalid`, '{');
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.deepEqual((await store.pendingNotes(record.id)).map((item) => item.owner), ['valid']);
+  } finally { console.warn = warn; }
+  assert.equal(warnings.length, 1);
+  assert.equal(local.getItem(`pending:${record.id}:empty`), null);
+  assert.equal(local.getItem(`pending:${record.id}:invalid`), null);
+  const damaged = { owner: 'damaged', boardSource: 'not a board', base: 'not a base' };
+  await store.pending(record.id, damaged);
+  assert.equal((await store.pending(record.id, undefined, undefined, 'damaged')).boardSource, 'not a board');
 });
 
 test('an identified save and its pending note are exactly once in every transaction order', async () => {

@@ -1,11 +1,5 @@
 (function startKanbanApp() {
   "use strict";
-  const ARIA_LABEL = "aria-label";
-  const ARIA_EXPANDED = "aria-expanded";
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  const UNTITLED_PROJECT = "Untitled project";
-  const ANALYTICS = "analytics";
-  const DIAGRAMS = "diagrams";
 
   if (window.__ledgerboardOneDriveOAuthCallback) return;
 
@@ -27,7 +21,7 @@
   }
 
   function sampleProjectName() {
-    const unnamed = (name) => !name || [UNTITLED_PROJECT, "Untitled board", "Untitled diagram"].includes(name);
+    const unnamed = (name) => !name || ["Untitled project", "Untitled board", "Untitled diagram"].includes(name);
     const name = entry?.projectName(realState?.project, realState?.board ? realState.config.workspace?.boardTitle : "");
     if (!unnamed(name)) return name;
     const folder = realState?.rootName || realState?.directoryFolderName;
@@ -557,10 +551,10 @@
         if (state.project?.kind === "diagram" && !state.project.name && current?.document?.title && !current.file?.sample
             && projectDiagramTitle !== current.document.title) {
           projectDiagramTitle = current.document.title;
-          entry?.project(projectDiagramTitle === "Untitled diagram" ? UNTITLED_PROJECT : projectDiagramTitle, DIAGRAMS);
+          entry?.project(projectDiagramTitle === "Untitled diagram" ? "Untitled project" : projectDiagramTitle, "diagrams");
           vscode.postMessage({ type: "projectDiagram", title: projectDiagramTitle });
         }
-        diagramGallery?.onDocumentChange(state.currentView === DIAGRAMS);
+        diagramGallery?.onDocumentChange(state.currentView === "diagrams");
         diagramOneDrive?.update();
         startScreen?.updateContinue();
         scheduleUpdateSafetyCheck();
@@ -600,7 +594,7 @@
       backLabel: () => diagramReturnTicket ? `Back to ticket ${diagramReturnTicket}` : null,
       sample: {
         active: sampleActive, back: backToSampleTicket,
-        gallery: () => openSample(DIAGRAMS),
+        gallery: () => openSample("diagrams"),
         ticket: () => sampleReturnTicket,
         backLabel: () => sampleReturnToGallery ? "Back to diagrams" : `Back to ticket ${sampleReturnTicket}`,
         files: () => diagramLinks.list().map((file) => ({ ...file, type: "file", path: file.name })),
@@ -744,7 +738,7 @@
         gallery: navigation,
         getBoard: () => (realState || state).board ? {
           title: (realState || state).config.workspace?.boardTitle !== "Untitled board" && (realState || state).config.workspace?.boardTitle
-            || (realState || state).rootName || UNTITLED_PROJECT,
+            || (realState || state).rootName || "Untitled project",
         } : null,
         getDiagram: () => {
           if (diagramEditor?.sampleActive()) return diagramEditor.suspendedDiagram();
@@ -784,7 +778,7 @@
         sample: () => openSample("board"),
         board: () => { setView("board"); requestNewBoard(); },
         diagram: async () => {
-          setView(DIAGRAMS);
+          setView("diagrams");
           if (guardDirectoryAccess()) return null;
           if (!await settleProjectWork()) return null;
           return ensureDiagrams().gallery.newFromStart();
@@ -793,8 +787,8 @@
           entryContinueRequested = true;
           const openDiagram = diagramEditor?.store.getState().document;
           const view = state.project?.kind === "diagram"
-            || openDiagram && (!state.board || startScreen?.workspace() === DIAGRAMS)
-            || !state.project && !state.board && !openDiagram && entry?.recentKind() === DIAGRAMS ? DIAGRAMS : "board";
+            || openDiagram && (!state.board || startScreen?.workspace() === "diagrams")
+            || !state.project && !state.board && !openDiagram && entry?.recentKind() === "diagrams" ? "diagrams" : "board";
           setView(view);
           if (initialDirectoryKnown) {
             if (state.directoryHasSavedBoard && !state.board && !state.project) {
@@ -814,7 +808,7 @@
         menu: () => openProjectDialog(),
         file: async () => {
           entryChooserPending = true;
-          setView(DIAGRAMS);
+          setView("diagrams");
           if (!await settleProjectWork()) return;
           return ensureDiagrams().editor.openFromDevice({
             onPermission: (error) => { entryChooserPending = false; entry?.recover("file", error); },
@@ -1007,7 +1001,7 @@
       state = sampleState;
       refreshProjectDeletionNotice(realState.project?.id);
       if (!sampleUi) clearTicketFilters();
-      state.currentView = ["diagram", DIAGRAMS].includes(route) ? DIAGRAMS : route === ANALYTICS ? ANALYTICS : "board";
+      state.currentView = ["diagram", "diagrams"].includes(route) ? "diagrams" : route === "analytics" ? "analytics" : "board";
       document.body.dataset.sample = "true";
       notifySampleMode(true);
       applyConfig();
@@ -1040,20 +1034,20 @@
       const tickets = sample.diagrams().find((file) => file.id === diagramId)?.tickets ?? [];
       if (tickets.length && !tickets.includes(sampleReturnTicket)) sampleReturnTicket = tickets[0];
       if (fromLocation) sampleReturnToGallery = !tickets.length;
-      setView(DIAGRAMS, { fromLocation: true });
+      setView("diagrams", { fromLocation: true });
       diagramEditor?.openSample(sample.diagram(window.LedgerBoardDiagram, diagramId));
-    } else if (route === DIAGRAMS) {
-      setView(DIAGRAMS, { fromLocation: true });
+    } else if (route === "diagrams") {
+      setView("diagrams", { fromLocation: true });
       void diagramEditor?.closeDiagram();
     } else {
-      setView(route === ANALYTICS ? ANALYTICS : "board", { fromLocation: true });
+      setView(route === "analytics" ? "analytics" : "board", { fromLocation: true });
     }
     if (route === "board" && sampleTicketFocus) {
       sampleTicketFocus = false;
       window.requestAnimationFrame(() => (document.querySelector(`[data-sample-link="${sampleReturnTicket}"]`) || findVisibleCard(sampleReturnTicket))?.focus({ preventScroll: true }));
     }
     if (!fromLocation) navigation.write(route === "diagram" ? (diagramId === sample.diagramId ? "flow" : `sample/diagram/${diagramId}`)
-      : route === ANALYTICS ? "example/analytics" : route === DIAGRAMS ? "example/diagrams" : "example");
+      : route === "analytics" ? "example/analytics" : route === "diagrams" ? "example/diagrams" : "example");
     diagramGallery?.onSampleChange();
     updateSampleFooter();
     if (standalone) entry?.ready();
@@ -1098,7 +1092,7 @@
     if (!home && !locationHome) restoreSuspendedCard();
     restoreRealNotices();
     if (home || locationHome) setView("home", { fromLocation: true });
-    else if ((sampleReturnView === DIAGRAMS || !state.board) && diagramEditor?.store.getState().open) setView(DIAGRAMS, { fromLocation: true });
+    else if ((sampleReturnView === "diagrams" || !state.board) && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
     else if (state.board) setView("board", { fromLocation: true });
     else if (standalone && !state.board) setView("home", { fromLocation: true });
     else setView("board", { fromLocation: true });
@@ -1131,11 +1125,11 @@
     elements.sampleFilesButton.hidden = !active;
     const ownLabel = own ? `Back to ${sampleProjectName()}` : "Start my own";
     setText(elements.sampleStartOwnButton, ownLabel);
-    if (elements.sampleStartOwnButton.getAttribute(ARIA_LABEL) !== ownLabel) elements.sampleStartOwnButton.setAttribute(ARIA_LABEL, ownLabel);
-    elements.sampleFooterMessage.textContent = state.currentView === DIAGRAMS
+    if (elements.sampleStartOwnButton.getAttribute("aria-label") !== ownLabel) elements.sampleStartOwnButton.setAttribute("aria-label", ownLabel);
+    elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
       ? "Interactive preview · No files are read or saved. Changes last until you reload."
       : "Interactive preview · Changes stay in this tab until you reload.";
-    elements.sampleReturnLabel.textContent = diagram && sampleReturnView === DIAGRAMS ? "Return to my diagram"
+    elements.sampleReturnLabel.textContent = diagram && sampleReturnView === "diagrams" ? "Return to my diagram"
       : realState?.board
       ? `Back to ${sampleProjectName()}`
       : diagram ? "Return to my diagram" : "Return to Home";
@@ -1157,7 +1151,7 @@
   function backToSampleTicket() {
     if (!sampleActive()) return;
     if (sampleReturnToGallery) {
-      openSample(DIAGRAMS);
+      openSample("diagrams");
       return;
     }
     sampleTicketFocus = true;
@@ -1266,13 +1260,13 @@
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
     elements.boardOpenProjectButton.addEventListener("click", openProjectDialog);
     elements.projectFolderStart.addEventListener("click", () => {
-      const fromDrawing = state.currentView === DIAGRAMS && diagramEditor?.isOpen();
+      const fromDrawing = state.currentView === "diagrams" && diagramEditor?.isOpen();
       projectPlaceBusy(true);
       void projectRequest("folderStart").then((reply) => {
         projectPlaceBusy(false);
         if (!reply.ok) { projectPlaceMessage(reply.message || "The project could not be started.", "error"); return; }
         elements.projectPlaceDialog.close();
-        if (fromDrawing || state.currentView !== DIAGRAMS) setView("board");
+        if (fromDrawing || state.currentView !== "diagrams") setView("board");
       });
     });
     elements.projectFolderAnother.addEventListener("click", () => {
@@ -1461,7 +1455,7 @@
       setView("board");
       document.querySelector('.view-tab[data-view="board"]').focus();
     });
-    elements.boardAnalyticsButton.addEventListener("click", () => setView(ANALYTICS));
+    elements.boardAnalyticsButton.addEventListener("click", () => setView("analytics"));
     elements.boardLinkDiagramsButton.addEventListener("click", () => toggleDiagramTray());
     elements.boardDiagramTrayNew.addEventListener("click", () => {
       toggleDiagramTray(false);
@@ -1491,7 +1485,7 @@
         openPendingProjectConflict(true);
       } else if (["onedrive", "github"].includes(state.project?.place)) {
         const status = projectBarStatus();
-        const phrase = elements.saveStateAction.getAttribute(ARIA_LABEL);
+        const phrase = elements.saveStateAction.getAttribute("aria-label");
         const phone = window.matchMedia("(max-width: 760px)").matches;
         if (status === "auth") {
           openProjectPlace();
@@ -1766,11 +1760,11 @@
     elements.analyticsDefinitionsButton.addEventListener("click", () => {
       const open = elements.analyticsDefinitions.hidden;
       elements.analyticsDefinitions.hidden = !open;
-      elements.analyticsDefinitionsButton.setAttribute(ARIA_EXPANDED, String(open));
+      elements.analyticsDefinitionsButton.setAttribute("aria-expanded", String(open));
     });
     elements.analyticsFiltersToggle.addEventListener("click", () => {
-      const open = elements.analyticsFiltersToggle.getAttribute(ARIA_EXPANDED) !== "true";
-      elements.analyticsFiltersToggle.setAttribute(ARIA_EXPANDED, String(open));
+      const open = elements.analyticsFiltersToggle.getAttribute("aria-expanded") !== "true";
+      elements.analyticsFiltersToggle.setAttribute("aria-expanded", String(open));
     });
     elements.analyticsClear.addEventListener("click", () => {
       for (const control of [elements.analyticsSearch, elements.analyticsStatus, elements.analyticsPriority, elements.analyticsArea, elements.analyticsAssignee]) control.value = "";
@@ -1781,7 +1775,7 @@
       const open = !elements.cumulativeFlow.classList.contains("show-table");
       elements.cumulativeFlow.classList.toggle("show-table", open);
       elements.analyticsFlowToggle.textContent = open ? "Show as a chart" : "Show as a table";
-      elements.analyticsFlowToggle.setAttribute(ARIA_EXPANDED, String(open));
+      elements.analyticsFlowToggle.setAttribute("aria-expanded", String(open));
       if (open) state.analyticsFlowTable?.();
       else elements.cumulativeFlow.querySelector(".reports-flow-table")?.replaceChildren();
     });
@@ -1914,7 +1908,7 @@
       if (event.key === "Escape" && !elements.analyticsMoreMenu.hidden) {
         event.preventDefault(); event.stopPropagation(); closeAnalyticsMore(true); return;
       }
-      if (event.key === "Escape" && elements.analyticsFiltersToggle.getAttribute(ARIA_EXPANDED) === "true" && window.matchMedia("(max-width: 760px)").matches) {
+      if (event.key === "Escape" && elements.analyticsFiltersToggle.getAttribute("aria-expanded") === "true" && window.matchMedia("(max-width: 760px)").matches) {
         event.preventDefault(); event.stopPropagation(); closeAnalyticsFilters(); return;
       }
       if (event.key === "Escape" && !elements.cardPanelMenu.hidden) {
@@ -1962,7 +1956,7 @@
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        if (state.currentView === DIAGRAMS) {
+        if (state.currentView === "diagrams") {
           void diagramEditor?.save();
           return;
         }
@@ -1974,7 +1968,7 @@
     });
     document.addEventListener("pointerdown", (event) => {
       if (!elements.analyticsMoreMenu.hidden && !event.target.closest(".reports-more")) closeAnalyticsMore();
-      if (elements.analyticsFiltersToggle.getAttribute(ARIA_EXPANDED) === "true" && window.matchMedia("(max-width: 760px)").matches
+      if (elements.analyticsFiltersToggle.getAttribute("aria-expanded") === "true" && window.matchMedia("(max-width: 760px)").matches
           && !event.target.closest("#analyticsFilters")) closeAnalyticsFilters();
     });
 
@@ -1990,8 +1984,10 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      leaveProject();
-      if (hasUnsavedLocalWork() && !(state.project?.persistent !== false && state.project && !diagramEditor?.hasUnsavedWork() && !state.storageRecovery && !state.saveOutcomeUnknown)
+      const covered = leaveProject();
+      const boardDirty = state.dirtyBoard || state.dirtyConfig;
+      if (hasUnsavedLocalWork() && !(state.project && state.project.persistent !== false && (!boardDirty || covered.board)
+          && (!diagramEditor?.hasUnsavedWork() || covered.diagram) && !state.storageRecovery && !state.saveOutcomeUnknown)
           || !sampleActive() && (ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || state.editingColumnId
           || (["draft", "imported"].includes(state.storageMode) && state.needsExport) || memoryDiagram(state.project))) {
         event.preventDefault();
@@ -2104,7 +2100,7 @@
   }
 
   function placeWorkspaceControls() {
-    const workspace = ["board", "settings", ANALYTICS].includes(state.currentView);
+    const workspace = ["board", "settings", "analytics"].includes(state.currentView);
     const context = state.currentView === "settings" ? state.settingsContext : state.currentView;
     const active = document.activeElement;
     const preview = Boolean(boardSwitch?.preview);
@@ -2122,13 +2118,13 @@
     if (!state.board || preview) elements.boardMembers.hidden = true;
     elements.boardOpenProjectButton.hidden = !standalone || Boolean(state.project || state.board || state.directoryFolderOpen);
     elements.addCardButton.disabled = !state.board && !standalone && !state.diagramWorkspace;
-    elements.boardAnalyticsTools.hidden = context !== ANALYTICS || !state.board;
+    elements.boardAnalyticsTools.hidden = context !== "analytics" || !state.board;
     elements.filterSummary.hidden = context !== "board" || !boardHasFilters();
-    elements.boardSettingsButton.setAttribute(ARIA_EXPANDED, String(state.currentView === "settings"));
+    elements.boardSettingsButton.setAttribute("aria-expanded", String(state.currentView === "settings"));
     elements.boardSettingsButton.setAttribute("aria-controls", "settingsView");
     elements.boardSettingsButton.setAttribute("aria-haspopup", "dialog");
     elements.boardTab.querySelector(".view-tab-label").textContent = "Board";
-    elements.boardTab.setAttribute(ARIA_LABEL, "Board");
+    elements.boardTab.setAttribute("aria-label", "Board");
     elements.globalViewTabs.hidden = standalone;
     elements.boardRenameButton.hidden = !state.board || isDraft();
     elements.draftRenameButton.hidden = !isDraft();
@@ -2143,10 +2139,10 @@
     if (!standalone && !state.board) elements.disconnectBoardButton.hidden = true;
     elements.sampleFilesButton.hidden = !sampleActive();
     elements.sampleStartOwnButton.hidden = !sampleActive();
-    elements.draftSaveShortcut.hidden = !isDraft() || state.currentView === DIAGRAMS;
+    elements.draftSaveShortcut.hidden = !isDraft() || state.currentView === "diagrams";
     elements.saveState.hidden = !state.board && elements.saveState.dataset.state !== "error"
       && !(state.directoryFolderOpen && state.directoryFolderKind === "diagram" && elements.saveState.dataset.state === "saved");
-    elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === DIAGRAMS;
+    elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === "diagrams";
     if (state.mergeConflicts.some(model.fieldQuestion)) elements.saveButton.hidden = true;
     if (state.project) {
       elements.draftRenameButton.hidden = true;
@@ -2158,7 +2154,7 @@
       elements.projectSaveButton.hidden = !projectGithubCanSave();
       elements.draftSaveButton.hidden = true;
       elements.reloadButton.hidden = true;
-      elements.exportBundleButton.hidden = !state.board && state.currentView !== DIAGRAMS;
+      elements.exportBundleButton.hidden = !state.board && state.currentView !== "diagrams";
       elements.exportBundleButton.querySelector("span").textContent = "Download a copy";
       elements.disconnectBoardButton.hidden = true;
       elements.projectDisconnectButton.hidden = !["onedrive", "github"].includes(state.project.place);
@@ -2168,7 +2164,7 @@
     } else {
       elements.projectRenameButton.hidden = true;
       elements.projectPlaceButton.hidden = !standalone || !(state.board && state.directoryHasSavedBoard) && !(state.directoryFolderOpen && state.directoryFolderKind === "diagram")
-        && !(state.currentView === DIAGRAMS && diagramEditor?.store.getState().file?.draft);
+        && !(state.currentView === "diagrams" && diagramEditor?.store.getState().file?.draft);
       elements.projectDisconnectButton.hidden = true;
       elements.projectRemoveButton.hidden = !standalone || !state.directoryHasSavedBoard || !(state.board || state.directoryFolderOpen && state.directoryFolderKind === "diagram");
       if (standalone && state.directoryHasSavedBoard) elements.disconnectBoardButton.hidden = true;
@@ -2177,13 +2173,13 @@
     }
     elements.boardActionsToggle.disabled = boardOpening || Boolean(boardSwitch && !preview);
     if (state.board) {
-      if (standalone && !hasProviderStorage()) elements.connectButton.setAttribute(ARIA_LABEL, "Open a project");
-      else elements.connectButton.removeAttribute(ARIA_LABEL);
+      if (standalone && !hasProviderStorage()) elements.connectButton.setAttribute("aria-label", "Open a project");
+      else elements.connectButton.removeAttribute("aria-label");
       if (standalone && elements.connectButton.nextElementSibling !== elements.openAnotherBoardButton) {
         elements.boardActionsMenu.insertBefore(elements.connectButton, elements.openAnotherBoardButton);
       }
     } else {
-      elements.connectButton.removeAttribute(ARIA_LABEL);
+      elements.connectButton.removeAttribute("aria-label");
       if (standalone && elements.connectButton.nextElementSibling !== elements.connectGoogleDriveMenuButton) {
         elements.boardActionsMenu.insertBefore(elements.connectButton, elements.connectGoogleDriveMenuButton);
       }
@@ -2250,8 +2246,8 @@
       elements.draftMetaDivider.hidden = true;
       elements.draftSaveButton.hidden = true;
       elements.boardView.setAttribute("aria-labelledby", "draftBoardTitle");
-      elements.draftBoardTitle.textContent = UNTITLED_PROJECT;
-      setProjectName(UNTITLED_PROJECT);
+      elements.draftBoardTitle.textContent = "Untitled project";
+      setProjectName("Untitled project");
     }
     if (active instanceof HTMLElement && active.isConnected && active !== document.body
         && active.getClientRects().length && document.activeElement !== active) active.focus({ preventScroll: true });
@@ -2260,14 +2256,14 @@
   function openBoardActions() {
     closeFilters();
     elements.boardActionsMenu.hidden = false;
-    elements.boardActionsToggle.setAttribute(ARIA_EXPANDED, "true");
+    elements.boardActionsToggle.setAttribute("aria-expanded", "true");
     boardActionItems()[0]?.focus();
   }
 
   function closeBoardActions({ restoreFocus = false } = {}) {
     if (elements.boardActionsMenu.hidden) return;
     elements.boardActionsMenu.hidden = true;
-    elements.boardActionsToggle.setAttribute(ARIA_EXPANDED, "false");
+    elements.boardActionsToggle.setAttribute("aria-expanded", "false");
     if (restoreFocus) elements.boardActionsToggle.focus();
   }
 
@@ -2300,8 +2296,8 @@
     closeBoardActions();
     hideMobileSearch();
     elements.filtersPopover.hidden = false;
-    elements.filtersToggle.setAttribute(ARIA_EXPANDED, "true");
-    elements.boardMembers.querySelector(".board-person-overflow")?.setAttribute(ARIA_EXPANDED, "true");
+    elements.filtersToggle.setAttribute("aria-expanded", "true");
+    elements.boardMembers.querySelector(".board-person-overflow")?.setAttribute("aria-expanded", "true");
     positionFilters();
     (focus === "assignee" ? elements.assigneeFilter : elements.areaFilter).focus();
   }
@@ -2318,8 +2314,8 @@
   function closeFilters({ restoreFocus = false } = {}) {
     if (elements.filtersPopover.hidden) return;
     elements.filtersPopover.hidden = true;
-    elements.filtersToggle.setAttribute(ARIA_EXPANDED, "false");
-    elements.boardMembers.querySelector(".board-person-overflow")?.setAttribute(ARIA_EXPANDED, "false");
+    elements.filtersToggle.setAttribute("aria-expanded", "false");
+    elements.boardMembers.querySelector(".board-person-overflow")?.setAttribute("aria-expanded", "false");
     if (restoreFocus) elements.filtersToggle.focus();
   }
 
@@ -2335,8 +2331,8 @@
     closeFilters();
     closeBoardActions();
     elements.boardSearchControl.classList.add("is-mobile-open");
-    elements.showSearchButton.setAttribute(ARIA_EXPANDED, "true");
-    elements.showSearchButton.setAttribute(ARIA_LABEL, "Close search");
+    elements.showSearchButton.setAttribute("aria-expanded", "true");
+    elements.showSearchButton.setAttribute("aria-label", "Close search");
     elements.showSearchButton.querySelector("use").setAttribute("href", "#board-close");
     elements.searchInput.focus();
     layoutBoardMembers();
@@ -2345,8 +2341,8 @@
   function hideMobileSearch({ restoreFocus = false } = {}) {
     if (!elements.boardSearchControl.classList.contains("is-mobile-open")) return;
     elements.boardSearchControl.classList.remove("is-mobile-open");
-    elements.showSearchButton.setAttribute(ARIA_EXPANDED, "false");
-    elements.showSearchButton.setAttribute(ARIA_LABEL, "Show search");
+    elements.showSearchButton.setAttribute("aria-expanded", "false");
+    elements.showSearchButton.setAttribute("aria-label", "Show search");
     elements.showSearchButton.querySelector("use").setAttribute("href", "#board-search");
     if (restoreFocus) elements.showSearchButton.focus();
     layoutBoardMembers();
@@ -2565,7 +2561,7 @@
   function projectPlaceDefaultName() {
     const title = state.board ? state.config.workspace.boardTitle : "";
     return state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "")
-      || (state.directoryFolderOpen ? state.directoryFolderName : "") || UNTITLED_PROJECT;
+      || (state.directoryFolderOpen ? state.directoryFolderName : "") || "Untitled project";
   }
 
   function projectPlaceName() {
@@ -2644,7 +2640,7 @@
       if (choice.kind === "picture") projectConflictPicture(content, choice.source, choice.title || label.textContent);
       else if (choice.content instanceof Node) content.append(choice.content);
       else if (choice.content !== undefined) content.textContent = String(choice.content);
-      button.setAttribute(ARIA_LABEL, choice.accessible || (choice.kind === "picture" && choice.when
+      button.setAttribute("aria-label", choice.accessible || (choice.kind === "picture" && choice.when
         ? `${label.textContent}, ${choice.when}` : label.textContent));
       button.setAttribute("aria-describedby", `${content.id} ${time.id}`);
       if (choice.action) projectDecisionActions.set(id, choice.action);
@@ -3172,17 +3168,21 @@
   function leaveProject() {
     if (ticketPanel.pending()) ticketPanel.flush();
     const diagram = diagramEditor?.snapshot?.();
-    if (state.dirtyBoard || state.dirtyConfig || diagram) snapshotProject(diagram);
+    const board = state.dirtyBoard || state.dirtyConfig;
+    if (!board && !diagram) return { board: false, diagram: false };
+    const written = snapshotProject(diagram);
+    return { board: Boolean(board && written), diagram: Boolean(diagram && written) };
   }
 
   function snapshotProject(diagram = diagramEditor?.snapshot?.()) {
-    if (!state.project || state.project.persistent === false) return;
+    if (!state.project || state.project.persistent === false) return false;
     const board = state.board && (state.dirtyBoard || state.dirtyConfig);
-    if (!board && !diagram) return;
-    vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: {
-      ...(board ? { ...localBundle(), base: currentBundle(), version: state.projectVersion, renames: state.projectRenames,
+    if (!board && !diagram) return false;
+    const { historySource, ...base } = currentBundle();
+    return vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: {
+      ...(board ? { ...localBundle(), base, version: state.projectVersion, renames: state.projectRenames,
         saveId: projectSaveIdentity() } : {}), ...(diagram ? { diagram } : {}),
-    } });
+    } }) === true;
   }
 
   function projectSaveIdentity() {
@@ -3313,9 +3313,9 @@
     const text = (value) => summary.append(document.createTextNode(value));
     const bold = (value) => { const node = document.createElement("b"); node.textContent = value; summary.append(node); };
     const icon = (symbol, color) => {
-      const node = document.createElementNS(SVG_NS, "svg");
+      const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       node.setAttribute("aria-hidden", "true"); node.classList.add(color);
-      const use = document.createElementNS(SVG_NS, "use"); use.setAttribute("href", `#${symbol}`); node.append(use); summary.append(node);
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", `#${symbol}`); node.append(use); summary.append(node);
     };
     text("One folder holds this project.");
     void projectRequest("projectSummary").then((reply) => {
@@ -3541,7 +3541,7 @@
       const radio = document.createElement("input");
       radio.type = "radio"; radio.name = "projectGithubRepository"; radio.value = repository.fullName;
       radio.checked = projectGithubSelection?.fullName === repository.fullName;
-      radio.setAttribute(ARIA_LABEL, `${repository.fullName}, ${repository.private === false ? "Public" : "Private"}`);
+      radio.setAttribute("aria-label", `${repository.fullName}, ${repository.private === false ? "Public" : "Private"}`);
       radio.addEventListener("change", () => selectProjectGithubRepository(repository));
       const card = document.createElement("span");
       const title = document.createElement("b"); title.textContent = repository.fullName;
@@ -3693,7 +3693,7 @@
   }
 
   function projectAuthMessage(message) {
-    const phrase = elements.saveStateAction.getAttribute(ARIA_LABEL);
+    const phrase = elements.saveStateAction.getAttribute("aria-label");
     return window.matchMedia("(max-width: 760px)").matches && projectStatus() === "auth" && phrase
       ? `${phrase}. ${message}` : message;
   }
@@ -3780,9 +3780,9 @@
     const button = document.createElement("button");
     button.type = "button"; button.className = "project-folder-row"; button.title = folder.name;
     const icon = (symbol) => {
-      const svg = document.createElementNS(SVG_NS, "svg");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("aria-hidden", "true");
-      const use = document.createElementNS(SVG_NS, "use"); use.setAttribute("href", `#${symbol}`); svg.append(use);
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", `#${symbol}`); svg.append(use);
       return svg;
     };
     const name = document.createElement("span"); name.textContent = folder.name;
@@ -3892,9 +3892,9 @@
       return;
     }
     holder.dataset.kind = "board";
-    const svg = document.createElementNS(SVG_NS, "svg");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS(SVG_NS, "use");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
     use.setAttribute("href", "#start-board-icon");
     svg.append(use);
     holder.append(svg);
@@ -3911,9 +3911,9 @@
     details.textContent = [projectOpenPlace(item), item.folder || "", date].filter(Boolean).join(" · ");
     const pictures = document.createElement("span"); pictures.className = "project-open-pictures";
     projectOpenPicture(pictures, item);
-    const arrow = document.createElementNS(SVG_NS, "svg");
+    const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     arrow.classList.add("project-open-arrow"); arrow.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS(SVG_NS, "use"); use.setAttribute("href", "#start-arrow"); arrow.append(use);
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", "#start-arrow"); arrow.append(use);
     button.append(pictures, name, details, arrow);
     button.addEventListener("click", () => void openProjectItem(button.projectItem, button));
     return { button, details, pictures };
@@ -4169,7 +4169,7 @@
       finishProjectOpening(opening);
       elements.projectPlaceDialog.close();
       if (reply.project?.kind === "diagram") {
-        setView(DIAGRAMS);
+        setView("diagrams");
         if (diagramGallery) void diagramGallery.reveal();
       } else if (reply.project?.kind === "board" || item.place === "computer") setView("board");
       startScreen?.updateContinue();
@@ -4182,7 +4182,7 @@
   function openProjectRename() {
     if (!state.project) return;
     closeBoardActions();
-    elements.projectRenameName.value = entry?.projectName(state.project, state.board ? state.config.workspace.boardTitle : "", diagramEditor?.store.getState().document?.title) || UNTITLED_PROJECT;
+    elements.projectRenameName.value = entry?.projectName(state.project, state.board ? state.config.workspace.boardTitle : "", diagramEditor?.store.getState().document?.title) || "Untitled project";
     elements.projectRenameDialog.showModal();
     elements.projectRenameName.focus();
     elements.projectRenameName.select();
@@ -4227,9 +4227,9 @@
     if (github || state.project.place === "onedrive" && status !== "saving") {
       const href = github ? "#landing-github" : "#landing-onedrive";
       if (elements.saveStateIcon.querySelector("use")?.getAttribute("href") !== href) {
-        const icon = document.createElementNS(SVG_NS, "svg");
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         icon.setAttribute("aria-hidden", "true"); icon.classList.add("project-cloud-icon");
-        const use = document.createElementNS(SVG_NS, "use"); use.setAttribute("href", href); icon.append(use);
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", href); icon.append(use);
         elements.saveStateIcon.replaceChildren(icon);
       }
     } else if (elements.saveStateIcon.childElementCount || elements.saveStateIcon.textContent) elements.saveStateIcon.replaceChildren();
@@ -4243,13 +4243,13 @@
     setText(elements.saveStatePhrase, elements.saveStatePhrase.hidden ? "" : phrase);
     setText(elements.saveStateAction, elements.saveStateAction.hidden ? "" : pending ? "Save now" : status === "conflict" ? "Choose" : phrase);
     const actionLabel = pending ? "Save now" : accessible;
-    if (elements.saveStateAction.getAttribute(ARIA_LABEL) !== actionLabel) elements.saveStateAction.setAttribute(ARIA_LABEL, actionLabel);
+    if (elements.saveStateAction.getAttribute("aria-label") !== actionLabel) elements.saveStateAction.setAttribute("aria-label", actionLabel);
     if (elements.saveStateAction.dataset.short !== short) elements.saveStateAction.dataset.short = short;
     if (elements.projectSaveAnnouncer.textContent !== phrase) elements.projectSaveAnnouncer.textContent = phrase;
     elements.saveState.title = local && window.LedgerBoardEntry?.safari?.() ? "Safari removes it if you do not come back for a week." : elements.saveStateDetail.textContent;
     elements.saveState.hidden = false;
     elements.draftSaveShortcut.textContent = "Choose where to save";
-    elements.draftSaveShortcut.setAttribute(ARIA_LABEL, "Choose where to save");
+    elements.draftSaveShortcut.setAttribute("aria-label", "Choose where to save");
     elements.draftSaveShortcut.hidden = !local;
     elements.saveButton.hidden = true;
     elements.projectSaveButton.hidden = !projectGithubCanSave();
@@ -4416,11 +4416,11 @@
     elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board)
       || elements.welcomePanel.dataset.state === "error" && boardTroubleState?.failure?.operation !== "new-board";
     if (standalone) {
-      labelBoardSaveControls(state.currentView === DIAGRAMS);
-      elements.draftBoardTitle.textContent = entry?.projectName(state.project, state.config.workspace?.boardTitle) || UNTITLED_PROJECT;
+      labelBoardSaveControls(state.currentView === "diagrams");
+      elements.draftBoardTitle.textContent = entry?.projectName(state.project, state.config.workspace?.boardTitle) || "Untitled project";
       if (state.project) {
-        setProjectName(entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title) || UNTITLED_PROJECT);
-        elements.boardActionsToggle.setAttribute(ARIA_LABEL, `${elements.projectName.textContent}, project menu`);
+        setProjectName(entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title) || "Untitled project");
+        elements.boardActionsToggle.setAttribute("aria-label", `${elements.projectName.textContent}, project menu`);
       }
       if (state.board) {
         elements.connectButtonLabel.textContent = standalone ? standaloneConnectLabel() : draft
@@ -4436,9 +4436,9 @@
       elements.draftBoardTitle.hidden = false;
       elements.boardTitle.hidden = true;
       elements.draftBoardStatus.hidden = true;
-      elements.draftBoardTitle.textContent = UNTITLED_PROJECT;
+      elements.draftBoardTitle.textContent = "Untitled project";
       elements.boardView.setAttribute("aria-labelledby", "draftBoardTitle");
-      setProjectName(UNTITLED_PROJECT);
+      setProjectName("Untitled project");
     }
     updateDraftHint();
     placeWorkspaceControls();
@@ -4511,7 +4511,7 @@
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "filter-pill";
-      chip.setAttribute(ARIA_LABEL, `Remove filter: ${filter.label}`);
+      chip.setAttribute("aria-label", `Remove filter: ${filter.label}`);
       const text = document.createElement("span");
       text.textContent = filter.label;
       chip.append(text, createBoardIcon("board-close"));
@@ -4569,7 +4569,7 @@
       button.type = "button";
       button.className = "board-person";
       button.dataset.personFilter = person.id;
-      button.setAttribute(ARIA_LABEL, `Filter by ${person.name}`);
+      button.setAttribute("aria-label", `Filter by ${person.name}`);
       button.setAttribute("aria-pressed", String(elements.assigneeFilter.value === person.id));
       button.title = person.name;
       const avatar = document.createElement("span");
@@ -4587,7 +4587,7 @@
     const overflow = document.createElement("button");
     overflow.type = "button";
     overflow.className = "board-person-overflow";
-    overflow.setAttribute(ARIA_EXPANDED, String(!elements.filtersPopover.hidden));
+    overflow.setAttribute("aria-expanded", String(!elements.filtersPopover.hidden));
     overflow.setAttribute("aria-controls", "filtersPopover");
     overflow.addEventListener("click", () => openFilters({ focus: "assignee" }));
     elements.boardMembers.append(overflow);
@@ -4665,7 +4665,7 @@
     const hidden = faces.length - visible.size;
     overflow.hidden = hidden === 0 || available < overflowWidth;
     overflow.textContent = `+${hidden}`;
-    overflow.setAttribute(ARIA_LABEL, `Show ${hidden} more people`);
+    overflow.setAttribute("aria-label", `Show ${hidden} more people`);
     overflow.title = `Show ${hidden} more people`;
     if (active?.dataset.personFilter && !visible.has(active.dataset.personFilter) && !overflow.hidden) {
       overflow.focus({ preventScroll: true });
@@ -5313,7 +5313,7 @@
         }
       }
     } else if (isDraft()) {
-      if (!payload.projectResume && ![DIAGRAMS, "home"].includes(state.currentView)) setView("board");
+      if (!payload.projectResume && !["diagrams", "home"].includes(state.currentView)) setView("board");
       if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume && state.currentView === "board") openQuickAdd(firstColumnId(), elements.addCardButton);
       else if (!payload.projectResume && state.currentView === "board") elements.draftBoardTitle.focus();
     } else if (state.currentView === "board" && !externalRefresh && !payload.projectResume && board.columns.every((column) => column.cards.length === 0)
@@ -5356,7 +5356,7 @@
         refreshDiagramContext(external);
         if (blocked) {
           syncBoardTroubleSurface();
-          if ([DIAGRAMS, ANALYTICS].includes(state.currentView)) setView(state.currentView, { fromLocation: true });
+          if (["diagrams", "analytics"].includes(state.currentView)) setView(state.currentView, { fromLocation: true });
         }
       } catch (error) {
         if (boardSwitch) {
@@ -5418,7 +5418,7 @@
         } else vscode.postMessage({ type: "resume" });
       }
       if (state.currentView === "board" && !entryChooserPending) showInitialEmpty();
-      if ([DIAGRAMS, ANALYTICS].includes(state.currentView)) setView(state.currentView, { fromLocation: true });
+      if (["diagrams", "analytics"].includes(state.currentView)) setView(state.currentView, { fromLocation: true });
       startScreen?.updateContinue();
       entry?.ready();
     } else if (message.type === "entryRecovery") {
@@ -5466,7 +5466,7 @@
       if (message.project) projectRemovedEmpty = false;
       if (entryContinueRequested && message.project) {
         entryContinueRequested = false;
-        if (message.project.kind === "diagram" && !state.board) setView(DIAGRAMS);
+        if (message.project.kind === "diagram" && !state.board) setView("diagrams");
       }
       if (message.configSource && message.project) applyProjectName({ ...message.project, configSource: message.configSource });
       if (message.project) syncProjectPlaceName();
@@ -5588,7 +5588,7 @@
         finishBoardSwitch();
         if (state.board) resetProjectSurface();
       }
-      setView(DIAGRAMS);
+      setView("diagrams");
       void diagramGallery?.reveal(message.file);
     }
   }
@@ -5609,7 +5609,7 @@
     state.directoryFolderName = message.folderName || "";
     if (message.folderName && !state.board && !state.project && hasSavedBoard) setProjectName(directoryNeedsPermission() ? permissionProjectName() : message.folderName);
     if (message.folderOpen && message.folderKind === "diagram") {
-      setProjectName(message.folderName || UNTITLED_PROJECT);
+      setProjectName(message.folderName || "Untitled project");
       updateSaveState("saved", "Saved", "Saved in this folder.");
       const tree = diagramGallery?.directory?.state;
       const listed = tree?.status === "ready" && tree.rootAvailable && tree.rootLabel === `${message.folderName}/diagrams`;
@@ -5621,7 +5621,7 @@
       elements.welcomePanel.hidden = true;
       elements.welcomePanel.dataset.state = "ready";
       syncBoardTroubleSurface();
-      if (state.currentView === DIAGRAMS) setView(DIAGRAMS, { fromLocation: true });
+      if (state.currentView === "diagrams") setView("diagrams", { fromLocation: true });
     }
     updateDraftControls();
     elements.folderPermissionGuide.hidden = !message.canChoose;
@@ -5657,7 +5657,7 @@
     elements.directoryPermissionNote.textContent = copy;
     elements.directoryPermissionNote.hidden = isDraft();
     if (state.currentView === "board") showInitialEmpty();
-    if ([DIAGRAMS, ANALYTICS].includes(state.currentView) && directoryNeedsPermission()) showDirectoryPermission();
+    if (["diagrams", "analytics"].includes(state.currentView) && directoryNeedsPermission()) showDirectoryPermission();
     if (projectRemovedEmpty && !state.board) showProjectRemovedEmpty();
   }
 
@@ -5670,7 +5670,7 @@
 
   function permissionProjectName() {
     const recent = entry?.recent();
-    return recent && recent !== UNTITLED_PROJECT ? recent : state.directoryFolderName || recent || "this project";
+    return recent && recent !== "Untitled project" ? recent : state.directoryFolderName || recent || "this project";
   }
 
   function showInitialEmpty() {
@@ -5907,7 +5907,7 @@
         : "The remembered folder was disconnected. Local files were not deleted.",
       "offline",
     );
-    if (state.currentView !== DIAGRAMS) setView("board");
+    if (state.currentView !== "diagrams") setView("board");
     if (!silent) showToast(
       disconnectedProvider
         ? `${disconnectedName} disconnected. Provider files were not deleted.`
@@ -5968,7 +5968,7 @@
       showInitialEmpty();
       entry?.ready();
     }
-    if (state.currentView !== DIAGRAMS) {
+    if (state.currentView !== "diagrams") {
       setView("board");
       elements.folderRecoveryChooseButton.focus();
     }
@@ -5977,11 +5977,11 @@
   function syncBoardTroubleSurface() {
     const blocked = directoryBlocked();
     const trouble = Boolean(boardTroubleState);
-    const host = blocked && state.currentView === DIAGRAMS ? document.getElementById("diagramsTrouble")
-      : trouble && state.currentView === ANALYTICS ? document.getElementById("analyticsTrouble") : elements.boardCanvas;
+    const host = blocked && state.currentView === "diagrams" ? document.getElementById("diagramsTrouble")
+      : trouble && state.currentView === "analytics" ? document.getElementById("analyticsTrouble") : elements.boardCanvas;
     if (elements.welcomePanel.parentElement !== host) host.prepend(elements.welcomePanel);
-    elements.diagramsView.dataset.folderBlocked = String(blocked && state.currentView === DIAGRAMS);
-    elements.analyticsView.dataset.boardTrouble = String(trouble && state.currentView === ANALYTICS);
+    elements.diagramsView.dataset.folderBlocked = String(blocked && state.currentView === "diagrams");
+    elements.analyticsView.dataset.boardTrouble = String(trouble && state.currentView === "analytics");
     const missingFolder = elements.welcomePanel.dataset.state === "error" && (boardTroubleState?.failure?.code === "folder-not-found"
       || /folder|directory/i.test(boardTroubleState?.message || "") && /notfound|not found|cannot be found/i.test(boardTroubleState?.message || ""));
     orderWelcomeActions(missingFolder);
@@ -6102,7 +6102,7 @@
     elements.saveState.hidden = true;
     setStatus("");
     entry?.ready();
-    if (state.currentView !== DIAGRAMS || directoryBlocked()) (operational ? elements.welcomeNewBoardButton : missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
+    if (state.currentView !== "diagrams" || directoryBlocked()) (operational ? elements.welcomeNewBoardButton : missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
   }
 
   function retryBoardOpen() {
@@ -6894,7 +6894,7 @@
         .find((item) => item.dataset.overviewAssignee === view.focusOverviewAssignee)
       : view.focusId ? document.getElementById(view.focusId) : null;
     if (target && document.activeElement !== target) target.focus({ preventScroll: true });
-    else if (!target && view.focusCardId && state.currentView === ANALYTICS) {
+    else if (!target && view.focusCardId && state.currentView === "analytics") {
       focusAnalyticsTarget();
     }
   }
@@ -6908,7 +6908,7 @@
     populatePersonOptions();
     renderBoardMembers();
     renderBoard();
-    if (state.currentView !== ANALYTICS) {
+    if (state.currentView !== "analytics") {
       if (state.analytics) renderAnalytics();
       else updateAnalyticsSummary();
     } else if (!state.analytics) renderAnalytics();
@@ -6983,7 +6983,7 @@
         input.value = state.editingColumnValue;
         input.maxLength = model.MAX_COLUMN_NAME_LENGTH;
         input.title = "Enter to save · Esc to cancel";
-        input.setAttribute(ARIA_LABEL, `Edit ${column.label} column name`);
+        input.setAttribute("aria-label", `Edit ${column.label} column name`);
         input.setAttribute("aria-describedby", "columnEditShortcut columnEditValidationMessage");
         input.setAttribute("aria-invalid", String(Boolean(state.editingColumnError)));
         input.addEventListener("input", () => updateColumnHeaderEdit(input, column.id));
@@ -7003,7 +7003,7 @@
         saveButton.className = "column-edit-action column-edit-confirm";
         saveButton.textContent = "✓";
         saveButton.title = "Save column name";
-        saveButton.setAttribute(ARIA_LABEL, "Save column name");
+        saveButton.setAttribute("aria-label", "Save column name");
         saveButton.addEventListener("click", () => {
           commitColumnHeaderEdit(input, column.id, { restoreFocus: true });
         });
@@ -7012,7 +7012,7 @@
         cancelButton.className = "column-edit-action column-edit-cancel";
         cancelButton.textContent = "×";
         cancelButton.title = "Cancel column name edit";
-        cancelButton.setAttribute(ARIA_LABEL, "Cancel column name edit");
+        cancelButton.setAttribute("aria-label", "Cancel column name edit");
         cancelButton.addEventListener("click", () => cancelColumnHeaderEdit(column.id));
         actions.append(saveButton, cancelButton);
         editor.append(input, actions);
@@ -7035,7 +7035,7 @@
         editButton.type = "button";
         editButton.className = "column-title-edit";
         editButton.title = `Edit ${column.label} column name`;
-        editButton.setAttribute(ARIA_LABEL, `Edit ${column.label} column name`);
+        editButton.setAttribute("aria-label", `Edit ${column.label} column name`);
         if (!state.board || boardSwitch?.preview) editButton.disabled = true;
         editButton.addEventListener("click", () => startColumnHeaderEdit(column.id));
         const label = document.createElement("span");
@@ -7056,7 +7056,7 @@
       addButton.className = "column-add-button";
       addButton.textContent = "+";
       addButton.title = `Add ticket to ${column.label}`;
-      addButton.setAttribute(ARIA_LABEL, `Add ticket to ${column.label}`);
+      addButton.setAttribute("aria-label", `Add ticket to ${column.label}`);
       addButton.addEventListener("click", () => openQuickAdd(column.id, addButton));
       header.append(status, titleBlock, count, addButton);
 
@@ -7125,7 +7125,7 @@
         { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" },
       );
     }
-    if (state.currentView === ANALYTICS) {
+    if (state.currentView === "analytics") {
       if (state.analyticsDetails) renderAnalytics();
       else {
         if (!state.analyticsDetails) renderAnalyticsOverview();
@@ -7221,10 +7221,10 @@
   }
 
   function createBoardIcon(symbol, className = "board-icon") {
-    const svg = document.createElementNS(SVG_NS, "svg");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", className);
     svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS(SVG_NS, "use");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
     use.setAttribute("href", `#${symbol}`);
     svg.append(use);
     return svg;
@@ -7271,13 +7271,13 @@
     const composer = document.createElement("form");
     composer.className = "quick-add";
     composer.id = "quickAddComposer";
-    composer.setAttribute(ARIA_LABEL, "New ticket");
+    composer.setAttribute("aria-label", "New ticket");
     composer.dataset.column = columnId;
     const title = document.createElement("textarea");
     title.rows = 2;
     title.maxLength = 500;
     title.placeholder = "What needs doing?";
-    title.setAttribute(ARIA_LABEL, "Ticket title");
+    title.setAttribute("aria-label", "Ticket title");
     title.required = true;
     const hint = document.createElement("span");
     hint.className = "quick-add-hint";
@@ -7564,7 +7564,7 @@
     if (!demo) {
       button.setAttribute("aria-haspopup", "dialog");
       button.setAttribute("aria-controls", "cardDialog");
-      button.setAttribute(ARIA_EXPANDED, String(elements.cardDialog.open && state.editingCardId === card.id));
+      button.setAttribute("aria-expanded", String(elements.cardDialog.open && state.editingCardId === card.id));
     }
     button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id, Boolean(demo)));
     if (demo || sampleActive()) {
@@ -7650,7 +7650,7 @@
       footer.append(" ", custom);
     }
     button.append(" ", footer);
-    button.setAttribute(ARIA_LABEL, [
+    button.setAttribute("aria-label", [
       ...(demo ? [card.id, entity.name] : [entity.name, card.id]), card.title, card.detailValues.description, card.priority,
       person?.name || "No one yet", customDetailCount ? `${customDetailCount} custom` : "",
     ].filter(Boolean).join(", "));
@@ -7749,7 +7749,7 @@
     if (!demo) action.dataset.linkedTicket = card.id;
     action.dataset.diagramSignature = signature;
     if (!demo && sampleActive()) action.dataset.sampleLink = card.id;
-    if (!showPicture) action.setAttribute(ARIA_LABEL, `Linked diagrams for ${card.id}`);
+    if (!showPicture) action.setAttribute("aria-label", `Linked diagrams for ${card.id}`);
     if (!showPicture) {
       action.append(createBoardIcon("board-diagram"));
       const label = document.createElement("span");
@@ -7800,7 +7800,7 @@
     closeCardActionMenu();
     state.actionMenuCardId = card.id;
     state.actionMenuTrigger = trigger;
-    trigger.setAttribute(ARIA_EXPANDED, "true");
+    trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-haspopup", "menu");
     trigger.setAttribute("aria-controls", "cardActionMenu");
     populateCardActionMenuContext(card);
@@ -7812,7 +7812,7 @@
   function closeCardActionMenu({ restoreFocus = false } = {}) {
     const trigger = state.actionMenuTrigger;
     if (trigger?.isConnected) {
-      trigger.setAttribute(ARIA_EXPANDED, String(elements.cardDialog.open && state.editingCardId === trigger.dataset.cardId));
+      trigger.setAttribute("aria-expanded", String(elements.cardDialog.open && state.editingCardId === trigger.dataset.cardId));
       trigger.setAttribute("aria-haspopup", "dialog");
       trigger.setAttribute("aria-controls", "cardDialog");
     }
@@ -7844,7 +7844,7 @@
     elements.cardActionMenu.style.setProperty("--menu-entity-color", sampleColor(entity.color, entity.id));
     elements.cardActionMenu.style.setProperty("--menu-person-color", person ? avatarFill(person.color, person.id) : "");
     elements.cardActionMenu.style.setProperty("--menu-person-ink", person ? "var(--avatar-ink)" : "");
-    elements.cardActionMenu.setAttribute(ARIA_LABEL, `Actions for ${card.id}: ${card.title}`);
+    elements.cardActionMenu.setAttribute("aria-label", `Actions for ${card.id}: ${card.title}`);
     elements.cardActionMenuCardId.textContent = card.id;
     elements.cardActionMenuCardTitle.textContent = card.title;
     elements.cardActionMenuEntityName.textContent = entity.name;
@@ -7983,7 +7983,7 @@
   function focusCard(cardId, { focus = true } = {}) {
     const target = findVisibleCard(cardId);
     if (!target) {
-      if (focus && state.currentView === ANALYTICS) focusAnalyticsTarget();
+      if (focus && state.currentView === "analytics") focusAnalyticsTarget();
       return;
     }
     const list = target.closest(".card-list");
@@ -8023,7 +8023,7 @@
   }
 
   function findVisibleCard(cardId) {
-    if (state.currentView === ANALYTICS) {
+    if (state.currentView === "analytics") {
       const target = state.analyticsDetails
         ? [...elements.analyticsDrilldown.querySelectorAll("[data-analytics-card-id]")].find((item) => item.dataset.analyticsCardId === cardId)
         : [...elements.overviewCritical.querySelectorAll("[data-overview-card-id]")].find((item) => item.dataset.overviewCardId === cardId);
@@ -8079,7 +8079,7 @@
     button.style.setProperty("--column-color", columnColor(column.id, displayBoard().columns.indexOf(column)));
     button.setAttribute("aria-pressed", String(column.id === state.mobileColumn));
     button.setAttribute("aria-controls", `column-${column.id}`);
-    button.setAttribute(ARIA_LABEL, `${column.label}, ${column.cards.length} ${column.cards.length === 1 ? "ticket" : "tickets"}`);
+    button.setAttribute("aria-label", `${column.label}, ${column.cards.length} ${column.cards.length === 1 ? "ticket" : "tickets"}`);
     if (column.id === state.mobileColumn) {
       button.classList.add("is-active");
     }
@@ -8533,9 +8533,9 @@
     const change = async () => {
       const result = await diagrams.editor.openEntry(file);
       if (result?.ok) {
-        setView(DIAGRAMS, { fromLocation: true });
+        setView("diagrams", { fromLocation: true });
         diagrams.gallery.onDocumentChange(true);
-        diagrams.gallery.updateView(DIAGRAMS);
+        diagrams.gallery.updateView("diagrams");
       }
       return result;
     };
@@ -8780,14 +8780,14 @@
         const open = document.createElement("button");
         open.type = "button";
         open.className = "card-diagram-picture";
-        open.setAttribute(ARIA_LABEL, `${file.title}, open linked diagram`);
+        open.setAttribute("aria-label", `${file.title}, open linked diagram`);
         open.addEventListener("click", () => openLinkedDiagram(file, id));
         row.append(open);
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "card-diagram-remove";
         remove.textContent = "Remove the link";
-        if (index) remove.setAttribute(ARIA_LABEL, `Remove link to ${file.title}`);
+        if (index) remove.setAttribute("aria-label", `Remove link to ${file.title}`);
         remove.addEventListener("click", () => void changeDiagramLink(file, id, false));
         row.append(remove);
         elements.cardDiagramLinks.append(row);
@@ -8816,7 +8816,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "card-diagram-choice";
-      button.setAttribute(ARIA_LABEL, linked ? `${file.title} is linked` : `Link ${file.title}`);
+      button.setAttribute("aria-label", linked ? `${file.title} is linked` : `Link ${file.title}`);
       button.setAttribute("aria-pressed", String(linked));
       button.addEventListener("click", () => {
         if (linked) { showToast(`${id} is already linked to ${file.title}.`, "info"); return; }
@@ -8871,9 +8871,9 @@
       }
       diagramReturnTicket = id;
       diagramReturnPanel = true;
-      setView(DIAGRAMS, { fromLocation: true });
+      setView("diagrams", { fromLocation: true });
       diagramGallery?.onDocumentChange(true);
-      diagramGallery?.updateView(DIAGRAMS);
+      diagramGallery?.updateView("diagrams");
       void diagramLinks.refresh();
       window.LedgerBoardStudio.ui.announce(`Created ${card.title} and linked it to ${id}.`);
     });
@@ -8901,7 +8901,7 @@
       button.type = "button";
       button.draggable = true;
       button.className = "board-diagram-tray-picture";
-      button.setAttribute(ARIA_LABEL, `Link ${file.title}`);
+      button.setAttribute("aria-label", `Link ${file.title}`);
       button.addEventListener("dragstart", (event) => {
         event.dataTransfer.effectAllowed = "link";
         event.dataTransfer.setData("application/x-ledgerboard-diagram", file.fileId);
@@ -8911,7 +8911,7 @@
         const open = ticketList();
         if (!open.length) { showToast("Add a ticket before linking a diagram.", "info"); return; }
         const choice = document.createElement("select");
-        choice.setAttribute(ARIA_LABEL, `Choose a ticket for ${file.title}`);
+        choice.setAttribute("aria-label", `Choose a ticket for ${file.title}`);
         const blank = document.createElement("option"); blank.value = ""; blank.textContent = "Choose a ticket";
         choice.append(blank);
         for (const card of open) {
@@ -8940,7 +8940,7 @@
       const chain = document.createElement("button");
       chain.type = "button";
       chain.className = "board-diagram-tray-chain";
-      chain.setAttribute(ARIA_LABEL, `Link ${file.title} to tickets`);
+      chain.setAttribute("aria-label", `Link ${file.title} to tickets`);
       chain.title = "Link to tickets";
       chain.append(createBoardIcon("board-chain"));
       chain.addEventListener("click", choose);
@@ -8955,7 +8955,7 @@
     diagramTrayOpen = open;
     elements.boardDiagramTray.hidden = !open;
     elements.boardView.dataset.diagramTray = String(open);
-    elements.boardLinkDiagramsButton.setAttribute(ARIA_EXPANDED, String(open));
+    elements.boardLinkDiagramsButton.setAttribute("aria-expanded", String(open));
     if (open) { diagramTraySignature = null; renderDiagramTray(); }
     else elements.boardLinkDiagramsButton.focus();
   }
@@ -8976,7 +8976,7 @@
 
   function focusTicketIssue(issue) {
     if (!state.board || !model.findCard(state.board, issue.ticketId)) return;
-    if (!["board", ANALYTICS].includes(state.currentView)) setView("board");
+    if (!["board", "analytics"].includes(state.currentView)) setView("board");
     if (!elements.cardDialog.open || state.editingCardId !== issue.ticketId) openCardDialog(issue.ticketId);
     ticketPanel.focusField(issue.field);
   }
@@ -9032,7 +9032,7 @@
     const opener = state.cardOpener;
     state.cardFocusId = null;
     state.cardOpener = null;
-    if (state.currentView !== "board" && state.currentView !== ANALYTICS && state.currentView !== "settings") return;
+    if (state.currentView !== "board" && state.currentView !== "analytics" && state.currentView !== "settings") return;
     const card = submitted ? findVisibleCard(submitted) : null;
     if (card) {
       card.focus({ preventScroll: true });
@@ -9168,7 +9168,7 @@
   }
 
   function focusCardAfterDeletion(columnId, cardIndex) {
-    if (state.currentView === ANALYTICS) {
+    if (state.currentView === "analytics") {
       focusAnalyticsTarget();
       return;
     }
@@ -9246,9 +9246,9 @@
     }
     const { color, remove } = directory.fields;
     color.title = `${item.name} colour`;
-    color.setAttribute(ARIA_LABEL, `${item.name} colour`);
+    color.setAttribute("aria-label", `${item.name} colour`);
     remove.title = `Remove ${item.name}`;
-    remove.setAttribute(ARIA_LABEL, `Remove ${item.name}`);
+    remove.setAttribute("aria-label", `Remove ${item.name}`);
     const appearance = directory.fields.appearance;
     appearance.style.setProperty("--person-color", sampleColor(item.color, item.id));
     appearance.style.setProperty("--directory-color", sampleColor(item.color, item.id));
@@ -9302,7 +9302,7 @@
     moveEarlier.dataset.columnAction = "earlier";
     moveEarlier.textContent = "↑";
     moveEarlier.title = `Move ${column.name} earlier`;
-    moveEarlier.setAttribute(ARIA_LABEL, `Move ${column.name} earlier`);
+    moveEarlier.setAttribute("aria-label", `Move ${column.name} earlier`);
     moveEarlier.disabled = index === 0;
     moveEarlier.addEventListener("click", () => moveColumn(index, -1));
     const moveLater = document.createElement("button");
@@ -9311,7 +9311,7 @@
     moveLater.dataset.columnAction = "later";
     moveLater.textContent = "↓";
     moveLater.title = `Move ${column.name} later`;
-    moveLater.setAttribute(ARIA_LABEL, `Move ${column.name} later`);
+    moveLater.setAttribute("aria-label", `Move ${column.name} later`);
     moveLater.disabled = index === state.config.columns.length - 1;
     moveLater.addEventListener("click", () => moveColumn(index, 1));
     order.append(moveEarlier, moveLater);
@@ -9322,7 +9322,7 @@
     name.value = column.name;
     name.dataset.columnValue = column.name;
     name.maxLength = model.MAX_COLUMN_NAME_LENGTH;
-    name.setAttribute(ARIA_LABEL, `Column ${index + 1} name`);
+    name.setAttribute("aria-label", `Column ${index + 1} name`);
     name.addEventListener("input", () => validateColumnNameInput(name, index));
     name.addEventListener("change", () => changeColumnName(column, index, name));
     name.addEventListener("keydown", (event) => {
@@ -9341,7 +9341,7 @@
     remove.dataset.columnAction = "remove";
     remove.textContent = "×";
     remove.title = `Remove ${column.name}`;
-    remove.setAttribute(ARIA_LABEL, `Remove ${column.name}`);
+    remove.setAttribute("aria-label", `Remove ${column.name}`);
     remove.disabled = state.config.columns.length <= model.MIN_COLUMNS;
     remove.addEventListener("click", () => requestColumnRemoval(index, remove));
 
@@ -9522,7 +9522,7 @@
     color.type = "color";
     color.value = item.color;
     color.title = `${item.name} colour`;
-    color.setAttribute(ARIA_LABEL, `${item.name} colour`);
+    color.setAttribute("aria-label", `${item.name} colour`);
     const updateColor = () => {
       const entry = directoryRows.get(row).item;
       if (entry.color === color.value) {
@@ -9544,15 +9544,15 @@
     name.type = "text";
     name.value = item.name;
     name.maxLength = 80;
-    name.setAttribute(ARIA_LABEL, isPerson ? "Person name" : "Label name");
+    name.setAttribute("aria-label", isPerson ? "Person name" : "Label name");
     if (isPerson) {
       name.addEventListener("input", (event) => {
         directoryRows.get(row).item.name = model.normalizeText(event.target.value);
         paintPersonAvatar(marker, directoryRows.get(row).item);
         color.title = `${event.target.value} colour`;
-        color.setAttribute(ARIA_LABEL, `${event.target.value} colour`);
+        color.setAttribute("aria-label", `${event.target.value} colour`);
         remove.title = `Remove ${event.target.value}`;
-        remove.setAttribute(ARIA_LABEL, `Remove ${event.target.value}`);
+        remove.setAttribute("aria-label", `Remove ${event.target.value}`);
         markDirty("config");
         populateAssigneeFilter();
         populatePersonOptions();
@@ -9570,7 +9570,7 @@
     id.maxLength = 50;
     id.pattern = "[a-z0-9][a-z0-9\\-]*";
     id.className = `${type}-id-input`;
-    id.setAttribute(ARIA_LABEL, isPerson ? "Person ID" : "Label ID");
+    id.setAttribute("aria-label", isPerson ? "Person ID" : "Label ID");
     id.addEventListener("change", (event) => {
       const entry = directoryRows.get(row).item;
       if (isPerson) {
@@ -9586,7 +9586,7 @@
     remove.className = `remove-${type}-button`;
     remove.textContent = "×";
     remove.title = `Remove ${item.name}`;
-    remove.setAttribute(ARIA_LABEL, `Remove ${item.name}`);
+    remove.setAttribute("aria-label", `Remove ${item.name}`);
     remove.addEventListener("click", () => {
       const entry = directoryRows.get(row).item;
       if (isPerson) {
@@ -9925,22 +9925,22 @@
     elements.mobileColumnTabs.querySelectorAll('[data-column="doing"]').forEach((tab) => tab.style.setProperty("--column-color", accent ? "var(--board-accent-readable, var(--coral))" : "var(--coral)"));
     elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
     elements.draftBoardTitle.textContent = standalone && state.config.workspace?.boardTitle === "Untitled board"
-      ? UNTITLED_PROJECT : state.config.workspace?.boardTitle || UNTITLED_PROJECT;
+      ? "Untitled project" : state.config.workspace?.boardTitle || "Untitled project";
     const projectName = state.project
       ? entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title)
       : state.directoryFolderName && (directoryBlocked() || state.directoryFolderOpen && !state.board)
         ? directoryNeedsPermission() || boardTroubleState?.failure?.code === "permission" ? permissionProjectName() : state.directoryFolderName
       : state.board ? state.config.workspace?.boardTitle && state.config.workspace.boardTitle !== "Untitled board"
-        ? state.config.workspace.boardTitle : state.rootName || UNTITLED_PROJECT : "LedgerBoard";
-    setProjectName(boardSwitch?.preview ? UNTITLED_PROJECT : projectName || UNTITLED_PROJECT);
-    if (boardSwitch?.preview) elements.draftBoardTitle.textContent = UNTITLED_PROJECT;
+        ? state.config.workspace.boardTitle : state.rootName || "Untitled project" : "LedgerBoard";
+    setProjectName(boardSwitch?.preview ? "Untitled project" : projectName || "Untitled project");
+    if (boardSwitch?.preview) elements.draftBoardTitle.textContent = "Untitled project";
     const menuLabel = `${elements.projectName.textContent}, project menu${elements.boardActionsToggle.hasAttribute("data-update-available") ? " (update available)" : ""}`;
-    if (elements.boardActionsToggle.getAttribute(ARIA_LABEL) !== menuLabel) elements.boardActionsToggle.setAttribute(ARIA_LABEL, menuLabel);
+    if (elements.boardActionsToggle.getAttribute("aria-label") !== menuLabel) elements.boardActionsToggle.setAttribute("aria-label", menuLabel);
     renderBoardMembers();
     document.title = standalone && state.currentView === "home"
       ? "LedgerBoard · Put the diagram on the ticket."
       : standalone && (state.project || state.directoryFolderOpen || state.board)
-        ? `LedgerBoard · ${projectName || UNTITLED_PROJECT}`
+        ? `LedgerBoard · ${projectName || "Untitled project"}`
         : isDraft()
         ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
         : elements.boardTitle.textContent;
@@ -9950,7 +9950,7 @@
     // Replacing an identical text node can cancel a WebKit click between pointer down and up.
     setText(elements.projectName, name);
     if (standalone && state.currentView !== "home" && (state.project || state.directoryFolderOpen || state.board)) {
-      document.title = `LedgerBoard · ${name || UNTITLED_PROJECT}`;
+      document.title = `LedgerBoard · ${name || "Untitled project"}`;
     }
   }
 
@@ -10014,8 +10014,8 @@
   }
 
   function setView(view, { fromLocation = false, anchor, tab = false } = {}) {
-    if (view === DIAGRAMS && projectRemovedEmpty) projectRemovedEmpty = false;
-    if (tab && view === DIAGRAMS && state.currentView === DIAGRAMS && !elements.diagramsView.hidden && diagramEditor?.store.getState().open) {
+    if (view === "diagrams" && projectRemovedEmpty) projectRemovedEmpty = false;
+    if (tab && view === "diagrams" && state.currentView === "diagrams" && !elements.diagramsView.hidden && diagramEditor?.store.getState().open) {
       const gallery = ensureDiagrams().gallery;
       void gallery.showAll().then((closed) => {
         if (!closed) return;
@@ -10030,24 +10030,24 @@
       leaveSample({ fromLocation, home: true });
       return;
     }
-    if (sampleActive() && view === DIAGRAMS && sampleRoute !== "diagram") {
-      sampleRoute = DIAGRAMS;
+    if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
+      sampleRoute = "diagrams";
       if (diagramEditor?.sampleActive()) void diagramEditor.closeDiagram();
     }
-    if (sampleActive() && ["board", ANALYTICS].includes(view)) {
+    if (sampleActive() && ["board", "analytics"].includes(view)) {
       sampleRoute = view;
     }
     const previous = state.currentView;
     if (previous !== view && elements.cardDialog.open && !closeCardDialog({ restore: false })) return;
     if (previous !== view && !fromLocation) overlayHistory.clear(view === "settings" || previous === "settings" ? elements.settingsView : null);
-    const boardTabTicket = tab && view === "board" && previous === DIAGRAMS ? diagramReturnTicket : null;
-    if (tab && view === "board" && previous === DIAGRAMS) {
+    const boardTabTicket = tab && view === "board" && previous === "diagrams" ? diagramReturnTicket : null;
+    if (tab && view === "board" && previous === "diagrams") {
       diagramReturnTicket = null;
       diagramReturnPanel = false;
       diagramTransitionFile = null;
     }
     if (view === "settings" && previous !== "settings") {
-      if (["board", ANALYTICS].includes(previous)) state.settingsContext = previous;
+      if (["board", "analytics"].includes(previous)) state.settingsContext = previous;
       else state.settingsContext = "board";
       state.settingsPane = "general";
       if (!state.settingsOpener && document.activeElement instanceof HTMLElement
@@ -10061,10 +10061,10 @@
       hideMobileSearch();
     }
     elements.boardView.hidden = context !== "board";
-    elements.analyticsView.hidden = context !== ANALYTICS;
-    elements.diagramsView.hidden = view !== DIAGRAMS;
+    elements.analyticsView.hidden = context !== "analytics";
+    elements.diagramsView.hidden = view !== "diagrams";
     syncBoardTroubleSurface();
-    if (["board", DIAGRAMS, ANALYTICS].includes(view) && directoryNeedsPermission()) showDirectoryPermission();
+    if (["board", "diagrams", "analytics"].includes(view) && directoryNeedsPermission()) showDirectoryPermission();
     startScreen?.show(view, { fromLocation, anchor });
     if (view === "settings") {
       elements.settingsView.hidden = false;
@@ -10082,18 +10082,18 @@
     placeWorkspaceControls();
     if (standalone && view === "home") document.title = "LedgerBoard · Put the diagram on the ticket.";
     else if (standalone && previous === "home") applyConfig();
-    labelBoardSaveControls(view === DIAGRAMS);
+    labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view || button.dataset.view === context;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
     });
-    elements.boardAnalyticsButton.setAttribute("aria-pressed", String(context === ANALYTICS));
+    elements.boardAnalyticsButton.setAttribute("aria-pressed", String(context === "analytics"));
     if (view === "settings") {
       renderSettings();
       showSettingsPane(state.settingsPane);
     }
-    if (context === ANALYTICS) {
+    if (context === "analytics") {
       renderAnalytics();
       renderAnalyticsMode();
       if (previous !== view && !directoryBlocked() && !boardTroubleState) {
@@ -10101,8 +10101,8 @@
         (state.analyticsDetails ? elements.analyticsTitle : elements.overviewTitle).focus({ preventScroll: true });
       }
     }
-    if (view !== ANALYTICS) elements.analyticsDrilldownPanel.hidden = true;
-    if (view === DIAGRAMS && !directoryBlocked() && (initialDirectoryKnown || state.board || state.project || !standalone)) {
+    if (view !== "analytics") elements.analyticsDrilldownPanel.hidden = true;
+    if (view === "diagrams" && !directoryBlocked() && (initialDirectoryKnown || state.board || state.project || !standalone)) {
       const diagrams = ensureDiagrams();
       const started = diagrams.gallery.ensureStarted();
       if (!standalone) void started.then(() => entry?.ready());
@@ -10122,7 +10122,7 @@
       restoreSuspendedCard();
       if (previous === "home") entry?.ready("Board ready.");
       if (previous === "home" && state.quickAddNode?.isConnected) state.quickAddNode.querySelector("textarea")?.focus({ preventScroll: true });
-      if (previous === DIAGRAMS && !sampleActive()) {
+      if (previous === "diagrams" && !sampleActive()) {
         const file = diagramEditor?.store.getState().file;
         void diagramLinks.refresh(file?.fileId ? { fileId: file.fileId } : {});
         const ticket = boardTabTicket || diagramReturnTicket;
@@ -10141,9 +10141,9 @@
           if (diagramGallery) diagramGallery.updateView(view, { anchor });
           else navigation.write(view === "home" && anchor !== undefined ? anchor || "home" : view);
         });
-      } else if ([DIAGRAMS, "board", ANALYTICS].includes(view)) {
-        overlayHistory.route(() => navigation.write(view === DIAGRAMS ? "example/diagrams"
-          : view === ANALYTICS ? "example/analytics" : "example"));
+      } else if (["diagrams", "board", "analytics"].includes(view)) {
+        overlayHistory.route(() => navigation.write(view === "diagrams" ? "example/diagrams"
+          : view === "analytics" ? "example/analytics" : "example"));
       }
     }
     updateSampleFooter();
@@ -10274,7 +10274,7 @@
     const copy = document.createElement("span");
     copy.textContent = label;
     button.replaceChildren(copy);
-    button.setAttribute(ARIA_LABEL, label);
+    button.setAttribute("aria-label", label);
     button.setAttribute("role", "button");
     return button;
   }
@@ -10374,14 +10374,14 @@
   function toggleAnalyticsMore() {
     if (!elements.analyticsMoreMenu.hidden) { closeAnalyticsMore(true); return; }
     elements.analyticsMoreMenu.hidden = false;
-    elements.analyticsMoreButton.setAttribute(ARIA_EXPANDED, "true");
+    elements.analyticsMoreButton.setAttribute("aria-expanded", "true");
     elements.analyticsMoreMenu.querySelector("button").focus();
   }
 
   function closeAnalyticsMore(restore = false) {
     if (elements.analyticsMoreMenu.hidden) return;
     elements.analyticsMoreMenu.hidden = true;
-    elements.analyticsMoreButton.setAttribute(ARIA_EXPANDED, "false");
+    elements.analyticsMoreButton.setAttribute("aria-expanded", "false");
     if (restore) elements.analyticsMoreButton.focus();
   }
 
@@ -10396,7 +10396,7 @@
 
   function closeAnalyticsFilters() {
     const mobile = window.matchMedia("(max-width: 760px)").matches;
-    elements.analyticsFiltersToggle.setAttribute(ARIA_EXPANDED, "false");
+    elements.analyticsFiltersToggle.setAttribute("aria-expanded", "false");
     if (mobile && elements.analyticsFilterFields.contains(document.activeElement)) elements.analyticsFiltersToggle.focus();
   }
 
@@ -10416,7 +10416,7 @@
       : overview.total ? `${overview.completed} of ${overview.total} ${overview.total === 1 ? "ticket" : "tickets"} finished`
         : "No tickets on this board yet.";
     elements.overviewProgress.style.setProperty("--pct", percent);
-    elements.overviewProgress.setAttribute(ARIA_LABEL, overview.completionColumn ? `${percent} finished` : "No finished column configured");
+    elements.overviewProgress.setAttribute("aria-label", overview.completionColumn ? `${percent} finished` : "No finished column configured");
     elements.overviewProgress.querySelector("strong").textContent = percent;
     const completion = overview.completionColumn;
     elements.overviewCompletedLink.disabled = !completion || overview.completed === 0;
@@ -10475,7 +10475,7 @@
     row.type = "button";
     row.className = "overview-row";
     row.style.setProperty("--tone", color);
-    row.setAttribute(ARIA_LABEL, `${name}: ${count} ${open ? "open " : ""}${count === 1 ? "ticket" : "tickets"}`);
+    row.setAttribute("aria-label", `${name}: ${count} ${open ? "open " : ""}${count === 1 ? "ticket" : "tickets"}`);
     const label = document.createElement("span");
     label.className = "overview-row-label";
     if (person) {
@@ -10736,7 +10736,7 @@
       segment.dataset.status = column.id;
       segment.style.setProperty("--status-color", reportsColumnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
       segment.style.flex = `${count} 1 0`;
-      segment.setAttribute(ARIA_LABEL, `${column.label}: ${count} ${count === 1 ? "ticket" : "tickets"}`);
+      segment.setAttribute("aria-label", `${column.label}: ${count} ${count === 1 ? "ticket" : "tickets"}`);
       track.append(segment);
     });
 
@@ -10753,7 +10753,7 @@
       item.className = "status-legend-item";
       item.tabIndex = -1;
       item.style.setProperty("--legend-color", reportsColumnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
-      item.setAttribute(ARIA_LABEL, `${column.label} ${count} ${count === 1 ? "ticket" : "tickets"}`);
+      item.setAttribute("aria-label", `${column.label} ${count} ${count === 1 ? "ticket" : "tickets"}`);
       const swatch = document.createElement("i");
       const label = document.createElement("span");
       label.textContent = column.label;
@@ -10824,7 +10824,7 @@
     else visible.forEach((row) => target.append(options.render(row)));
     more.hidden = rows.length <= ANALYTICS_BAR_LIMIT;
     more.textContent = expanded ? "Show fewer" : `Show all ${rows.length}`;
-    more.setAttribute(ARIA_EXPANDED, String(expanded && !more.hidden));
+    more.setAttribute("aria-expanded", String(expanded && !more.hidden));
     more.onclick = () => {
       target.dataset.expanded = String(!expanded);
       renderAnalyticsBars(target, more, rows, options);
@@ -10917,7 +10917,7 @@
     }
     target.tabIndex = 0;
     target.setAttribute("role", "group");
-    if (label) target.setAttribute(ARIA_LABEL, label);
+    if (label) target.setAttribute("aria-label", label);
     buttons.forEach((button) => { button.tabIndex = -1; });
     target.onkeydown = (event) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -10980,7 +10980,7 @@
       day.dataset.value = String(bucket.completed);
       day.dataset.date = bucket.key;
       day.title = `${formatChartDate(bucket.key)}: ${bucket.completed} finished`;
-      if (bucket.completed) day.setAttribute(ARIA_LABEL, day.title);
+      if (bucket.completed) day.setAttribute("aria-label", day.title);
       else day.setAttribute("aria-hidden", "true");
       const completed = document.createElement("div");
       completed.className = "completed-bar";
@@ -11030,7 +11030,7 @@
         action.dataset.column = column.id;
         action.style.flexGrow = String(count);
         action.style.setProperty("--flow-color", reportsColumnColor(column.id, currentColumns().findIndex((item) => item.id === column.id)));
-        action.setAttribute(ARIA_LABEL, `${column.label}: ${count} on ${formatChartDate(row.date)}`);
+        action.setAttribute("aria-label", `${column.label}: ${count} on ${formatChartDate(row.date)}`);
         day.append(action);
       }
       chart.append(day);
@@ -11291,7 +11291,7 @@
   function clearAnalyticsDrilldown({ close = false } = {}) {
     const focused = elements.analyticsDrilldownPanel.contains(document.activeElement);
     state.analyticsDrilldown = null;
-    if (close || state.currentView !== ANALYTICS || !state.analyticsDetails) {
+    if (close || state.currentView !== "analytics" || !state.analyticsDetails) {
       elements.analyticsDrilldownPanel.hidden = true;
     }
     elements.analyticsDrilldownTitle.textContent = "Tickets";
@@ -11346,7 +11346,7 @@
       if (card.detailValues.assignee && !elements.analyticsShowAssignees.checked) {
         row.querySelector(".card-assignee").textContent = "Person";
         row.querySelector(".card-assignee").removeAttribute("title");
-        row.setAttribute(ARIA_LABEL, [getEntity(card.area).name, card.id, card.title, card.detailValues.description, card.priority, "Person"].filter(Boolean).join(", "));
+        row.setAttribute("aria-label", [getEntity(card.area).name, card.id, card.title, card.detailValues.description, card.priority, "Person"].filter(Boolean).join(", "));
       }
       const colon = document.createElement("span");
       colon.className = "visually-hidden";
@@ -11581,7 +11581,7 @@
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.projectSaveButton.hidden = !state.board || sampleActive() || isDraft() || elements.saveButton.disabled;
-    elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === DIAGRAMS;
+    elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === "diagrams";
     if (state.mergeConflicts.some(model.fieldQuestion)) elements.saveButton.hidden = true;
     elements.exportBundleButton.hidden = ![
       "draft", "imported", "onedrive", "google-drive", "provider",
@@ -11619,7 +11619,7 @@
       elements.connectionLabel.textContent = "";
       elements.saveButton.hidden = true;
       elements.projectSaveButton.hidden = !projectGithubCanSave();
-      elements.exportBundleButton.hidden = !state.board && state.currentView !== DIAGRAMS;
+      elements.exportBundleButton.hidden = !state.board && state.currentView !== "diagrams";
       elements.exportBundleButton.disabled = false;
       updateProjectBar();
     }
@@ -12750,9 +12750,9 @@
       phrase = "Changed in both places";
       setText(elements.saveStatePhrase, phrase);
       setText(elements.saveStateAction, "Choose");
-      if (elements.saveStateAction.getAttribute(ARIA_LABEL) !== "Choose which change to keep") elements.saveStateAction.setAttribute(ARIA_LABEL, "Choose which change to keep");
+      if (elements.saveStateAction.getAttribute("aria-label") !== "Choose which change to keep") elements.saveStateAction.setAttribute("aria-label", "Choose which change to keep");
       elements.saveStateAction.dataset.short = "Choose";
-    } else if (elements.saveStateAction.hasAttribute(ARIA_LABEL)) elements.saveStateAction.removeAttribute(ARIA_LABEL);
+    } else if (elements.saveStateAction.hasAttribute("aria-label")) elements.saveStateAction.removeAttribute("aria-label");
     elements.saveStatePhrase.hidden = field ? false : special;
     elements.saveStateAction.hidden = field ? false : !special;
     elements.saveState.title = detail;
@@ -12825,7 +12825,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = "×";
-      button.setAttribute(ARIA_LABEL, "Close message");
+      button.setAttribute("aria-label", "Close message");
       button.addEventListener("click", () => { if (close) act(close); else toast.remove(); });
       toast.append(button);
     }

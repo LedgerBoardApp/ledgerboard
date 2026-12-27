@@ -190,6 +190,14 @@
     return root.LedgerBoardStart;
   }
 
+  function loadGoogleDrive() {
+    if (root.LedgerBoardGoogleDrive) return root.LedgerBoardGoogleDrive;
+    const source = document.getElementById("ledgerboardGoogleDriveScript")?.content.querySelector("script");
+    if (!source || !nonce) throw new Error("The Google Drive connector could not be loaded. Reload LedgerBoard and try again.");
+    activate(source);
+    return root.LedgerBoardGoogleDrive;
+  }
+
   function loadTreeRules() {
     if (root.LedgerBoardDiagramTreeRules) return root.LedgerBoardDiagramTreeRules;
     const source = document.getElementById("ledgerboardDiagramScripts")?.content.querySelector('script[data-ledgerboard-module="diagram-tree-rules"]');
@@ -285,5 +293,5 @@
     return root.LedgerBoardDiagram;
   }
 
-  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
+  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadGoogleDrive, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
 })(window);
