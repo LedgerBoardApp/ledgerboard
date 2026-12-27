@@ -363,6 +363,25 @@ test('each tab resumes its own project and a diagram address opens its owner', a
   await expect(second.locator('#projectName')).toHaveText('Second project');
 });
 
+test('a second tab sees the first board and tickets added to the same diagram project', async ({ page, context }) => {
+  await start(page);
+  await newDiagram(page, 'Bridge');
+  const project = await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active()).id);
+  const second = await context.newPage();
+  await second.goto('/?standalone#board');
+  await expect(second.locator('#projectName')).toHaveText('Bridge');
+  await expect(second.locator('#column-inbox .draft-first-ticket')).toHaveText('What needs doing?');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await expect(second.locator('#boardToolbar').getByRole('button', { name: 'Filters' })).toBeVisible();
+  await addTicket(page, 'First in this project');
+  await expect(second.locator('.kanban-card').filter({ hasText: 'First in this project' })).toBeVisible();
+  await addTicket(page, 'Second in this project');
+  await expect(second.locator('.kanban-card').filter({ hasText: 'Second in this project' })).toBeVisible();
+  expect(await second.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active()).id)).toBe(project);
+});
+
 test('a second tab never saves a live tab’s pending ticket twice', async ({ page, context }) => {
   await start(page);
   await page.locator('#startNewBoardButton').click();

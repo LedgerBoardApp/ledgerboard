@@ -1065,6 +1065,11 @@
             paths: Object.entries(values).map(([path, source]) => ({ path, source })) }));
           return;
         }
+        // Another tab publishes the first board as a file batch, not as a kind change.
+        if (remote && projectRecord.kind === "diagram" && (path === "__board__" || Object.values(FILES).includes(path))) {
+          void refreshDiagramBoard(id).catch((error) => dispatch({ type: "loadError", message: errorMessage(error), canNormalize: Boolean(error.canNormalize) }));
+          return;
+        }
         if (path && !remote && (kind === "storage-error" || projectPersistent !== projectStore.persistent)) {
           projectPersistent = projectStore.persistent;
           if (kind === "storage-error") {
@@ -1383,6 +1388,13 @@
     if (kind === "board") await load();
     await reportDirectoryState();
     return record;
+  }
+
+  async function refreshDiagramBoard(id) {
+    const record = (await getProjectStore().list(id))[0];
+    if (record?.kind !== "board" || projectRecord?.id !== id || projectRecord.kind !== "diagram") return;
+    await setProject(record, { resume: true, rememberRecent: false });
+    if (projectRecord?.id === id) await load();
   }
 
   async function projectOwnsDiagram(record, id) {
