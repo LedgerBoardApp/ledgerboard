@@ -495,7 +495,7 @@
       const ticketBack = !current.file?.sample && ctx.backLabel?.();
       homeButton.querySelector("span").textContent = ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") || "Ticket" : "Diagrams";
       homeButton.title = ticketBack || "All diagrams";
-      homeButton.setAttribute("aria-label", ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") + ", back to ticket" : "Diagrams");
+      homeButton.setAttribute("aria-label", ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") + ", back to ticket" : "Diagrams, all diagrams");
       homeTitle.hidden = open;
       titleWrap.hidden = !open;
       saveButton.hidden = !open;

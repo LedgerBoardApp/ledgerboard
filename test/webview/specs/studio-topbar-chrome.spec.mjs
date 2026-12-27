@@ -53,6 +53,8 @@ test.describe('Studio top bar', () => {
     await openFromTree(page, 'Checkout flow');
     const title = page.locator('#studioTitle');
     const input = page.locator('#studioTitleInput');
+    const back = page.getByRole('button', { name: 'Diagrams, all diagrams', exact: true });
+    await expect(back).toHaveText('Diagrams');
     await title.click();
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('Checkout flow');
