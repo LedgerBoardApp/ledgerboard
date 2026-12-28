@@ -207,16 +207,16 @@
   }
 
   function loadIconStore() {
-    if (root.LedgerBoardDiagram?.createIconDeviceStore) return root.LedgerBoardDiagram;
-    loadThumbnails();
-    activate(thumbnailScript("diagram-thumbnails-iconstore"));
+    if (!root.LedgerBoardDiagram?.iconPackId) {
+      loadThumbnails();
+      activate(thumbnailScript("diagram-thumbnails-iconstore"));
+    }
     return root.LedgerBoardDiagram;
   }
 
   function loadIconSets() {
-    if (root.LedgerBoardDiagram?.readIconSet) return root.LedgerBoardDiagram;
-    loadIconStore();
-    activate(thumbnailScript("diagram-thumbnails-iconsets"));
+    const D = loadIconStore();
+    if (!D.readIconSet) activate(thumbnailScript("diagram-thumbnails-iconsets"));
     return root.LedgerBoardDiagram;
   }
 
@@ -278,17 +278,15 @@
 
   async function registerThumbnailPacks(document) {
     const D = root.LedgerBoardDiagram;
-    for (const id of neededPacks(document)) {
+    const needed = neededPacks(document);
+    for (const id of needed) {
       if (!D.builtInShapePacks?.some((pack) => pack.id === id)) continue;
       if (D.listPacks?.().some((pack) => pack.id === id)) continue;
       await breathe();
       D.registerBuiltInShapePacks([id]);
     }
-    const refs = Object.values(document?.pages?.[document.pageOrder?.[0]]?.objects ?? {}).filter(object => object.kind === "shape").map(object => object.shape);
-    if (refs.some(ref => /^(?:azure|aws|google)-icons\./.test(ref))) {
-      const model = loadIconStore();
-      await model.loadProjectIconFragments((type, payload) => root.LedgerBoardDiagramLinksRequest?.(type, payload) ?? Promise.resolve({ ok: false }), refs, root.LedgerBoardDiagramLinksProject);
-    }
+    if (needed.some(id => id.endsWith("-icons")))
+      await loadIconStore().loadDocumentIconFragments(document);
   }
 
   function load() {

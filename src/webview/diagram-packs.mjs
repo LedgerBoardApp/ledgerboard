@@ -28,7 +28,7 @@ const arity = Object.freeze({ M: 2, L: 2, H: 1, V: 1, C: 6, Q: 4, A: 7, Z: 0 });
 const paintRoles = new Set(['fill', 'stroke', 'none']);
 const resizePolicies = new Set(['free', 'square', 'aspect']);
 const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes', 'iconSet']);
-const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
+const shapeKeys = new Set(['id', 'name', 'fullName', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
   'textBox', 'outline', 'style', 'legacyKind', 'container', 'labelTitle']);
 const pathKeys = new Set(['d', 'icon', 'svg', 'darkSvg', 'tile', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
 const boxKeys = ['x', 'y', 'width', 'height'];
@@ -625,6 +625,7 @@ function inspectShape(shape, at, categories, fail, budget, stored = false) {
   unknownKeys(shape, shapeKeys, at, fail);
   if (!matches(shape.id, namePattern)) fail(`${at}.id`, 'must match [a-z][a-z0-9-]{0,31}');
   if (!isLabel(shape.name)) fail(`${at}.name`, `must be text of at most ${packLimits.label} characters`);
+  if (shape.fullName !== undefined && !isLabel(shape.fullName)) fail(`${at}.fullName`, `must be text of at most ${packLimits.label} characters`);
   if (!categories.has(shape.category)) fail(`${at}.category`, 'must name a declared category');
   if (shape.keywords !== undefined && (!Array.isArray(shape.keywords) || shape.keywords.length > packLimits.keywords
     || !shape.keywords.every(keyword => isLabel(keyword, packLimits.keyword)))) {
@@ -1169,7 +1170,7 @@ export function shapeGeometryOf(object) {
 
 function searchScore(shape, packName, categoryName, token) {
   const name = shape.name.toLowerCase();
-  const keywords = (shape.keywords ?? []).map(keyword => keyword.toLowerCase());
+  const keywords = [...(shape.keywords ?? []), ...(shape.fullName ? [shape.fullName] : [])].map(keyword => keyword.toLowerCase());
   if (name === token || shape.id === token) return 100;
   if (name.startsWith(token) || shape.id.startsWith(token)) return 70;
   if (name.split(/[^a-z0-9]+/).some(word => word.startsWith(token))) return 55;

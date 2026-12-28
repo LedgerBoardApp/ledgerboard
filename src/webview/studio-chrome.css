@@ -4492,6 +4492,9 @@
 }
 
 .studio-start-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; }
+.studio-start-options { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.studio-start-official { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.studio-start-official input { accent-color: var(--violet); }
 .studio-start-card { display: grid; grid-template-rows: auto 32px; min-width: 0; padding: 0; overflow: hidden; color: var(--ink); background: transparent; border: 2px solid transparent; border-radius: 17px; font: 700 15px/1.2 var(--font); text-align: left; }
 .studio-start-card:hover { background: var(--lilac-2); border-color: var(--lilac); }
 .studio-start-card[data-start="blank"], .studio-start-card:focus-visible { border-color: var(--violet); }

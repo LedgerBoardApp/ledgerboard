@@ -478,6 +478,20 @@
     return { kind: "other", message: OTHER };
   }
 
+  async function importIcons(inputs, links, standalone = false, editor, toast = () => undefined) {
+    try {
+      const model = globalThis.LedgerBoardDiagramAssets.loadIconSets();
+      const device = model.createIconDeviceStore({ request: links?.request, standalone });
+      const result = await model.addIconSets({ inputs, device, progress: ({ current, total, added }) => {
+        if (!added && current % 64 === 0) toast(`Reading icons: ${current} of ${total}…`);
+      } });
+      for (const item of result) toast(model.iconMessage(item), "success");
+      links?.invalidatePictures?.();
+      editor?.store.emit("packs");
+      void editor?.shareIcons?.();
+    } catch (error) { toast(error.message || "The icon set could not be added.", "error"); }
+  }
+
   return Object.freeze({ BOARD, MAX_TOTAL, MAX_DIAGRAM, MAX_ENTRIES, ICON_ENTRIES, ICON_ARCHIVE, ICON_TOTAL, ICON_FILE, ICON_FILES,
-    OTHER, classify, diagram, diagramName, dropped, dropTarget, iconArchive, iconProvider, iconPath });
+    OTHER, classify, diagram, diagramName, dropped, dropTarget, iconArchive, iconProvider, iconPath, importIcons });
 });

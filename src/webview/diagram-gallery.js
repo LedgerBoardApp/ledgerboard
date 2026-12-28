@@ -422,6 +422,7 @@
 
   function create({ editor, standalone = false, openProject, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, createTicket, ticketStatus, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
+    studio.standalone = standalone;
     const model = root.LedgerBoardDiagram ?? {};
     const { el, icon, svgEl } = studio.dom ?? {};
     const byId = (id) => root.document.getElementById(id);

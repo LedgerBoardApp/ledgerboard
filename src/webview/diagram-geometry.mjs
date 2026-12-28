@@ -1,5 +1,5 @@
 import { limits, requireDiagram, shapes } from './diagram-document.mjs';
-import { packRegistryVersion, resolveShape, shapeGeometryOf } from './diagram-packs.mjs';
+import { packRegistryVersion, resolveShape, shapeGeometry, shapeGeometryOf, shapeParams } from './diagram-packs.mjs';
 
 // Pure, connector-agnostic geometry for diagram objects: outlines, ports, bounds, hit primitives,
 // transform math and snapping. Boxes are `[x, y, width, height]` (unrotated); bounds are
@@ -100,6 +100,34 @@ export function localToWorld(object, [x, y]) {
 export function worldToLocal(object, point) {
   const [x, y] = rotatePoint(point, boxCenter(object.box), -objectRotation(object));
   return [x - object.box[0], y - object.box[1]];
+}
+
+export function thumbnailIconInfo(page, id) {
+  const object = page.objects[id];
+  if (object?.kind !== 'shape') return null;
+  const definition = resolveShape(object.shape);
+  if (!definition?.geometry?.some(path => path.icon || path.svg)) return null;
+  const geometry = shapeGeometry(object.shape, object.box[2], object.box[3], shapeParams(object));
+  const paths = new Set();
+  let bounds = null;
+  const add = (x, y, right, bottom) => {
+    bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], right), Math.max(bounds[3], bottom)] : [x, y, right, bottom];
+  };
+  for (const [index, path] of definition.geometry.entries()) {
+    const image = geometry?.paths[index]?.image;
+    if (path.svg && image) { add(image.x, image.y, image.x + image.width, image.y + image.height); continue; }
+    const transform = geometry?.paths[index]?.transform;
+    if (!path.icon || !transform) continue;
+    paths.add(geometry.paths[index].d);
+    const [vx, vy, width, height] = path.icon.viewBox;
+    const x = transform.x + vx * transform.scale;
+    const y = transform.y + vy * transform.scale;
+    add(x, y, x + width * transform.scale, y + height * transform.scale);
+  }
+  if (!bounds) return null;
+  const cx = (bounds[0] + bounds[2]) / 2;
+  const cy = (bounds[1] + bounds[3]) / 2;
+  return { id, paths, bounds, cx, cy, center: localToWorld(object, [cx, cy]), extent: Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) };
 }
 
 function cornerRadius(object) {

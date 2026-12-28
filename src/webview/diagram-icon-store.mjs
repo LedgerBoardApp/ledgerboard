@@ -128,6 +128,19 @@ export async function loadProjectIconFragments(request, refs = [], project = nul
   return registerProjectIconFragments(packs);
 }
 
+export function loadDocumentIconFragments(document, request = globalThis.LedgerBoardDiagramLinksRequest, project = globalThis.LedgerBoardDiagramLinksProject) {
+  const refs = Object.values(document?.pages?.[document.pageOrder?.[0]]?.objects ?? {})
+    .filter(object => object.kind === 'shape').map(object => object.shape);
+  return loadProjectIconFragments((type, payload) => request?.(type, payload) ?? Promise.resolve({ ok: false }), refs, project);
+}
+
+export function repaintIconPictures(files, paint, document = globalThis.document) {
+  for (const art of document.querySelectorAll('[data-diagram-file]')) {
+    const file = files.get(art.dataset.diagramFile);
+    if (file) paint(art, file);
+  }
+}
+
 function database() {
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) { reject(new Error('This browser cannot keep icon sets on this device.')); return; }

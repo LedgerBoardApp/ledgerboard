@@ -10,6 +10,25 @@
 
   const model = () => root.LedgerBoardDiagram ?? {};
   const theme = (store) => studio.home?.prefersDark?.(store?.getState?.().settings) ?? false;
+  const providers = { azure: 'Azure', aws: 'AWS', google: 'Google Cloud' };
+
+  function deviceStore() {
+    const assets = root.LedgerBoardDiagramAssets;
+    if (!assets?.loadIconStore) return null;
+    const D = assets.loadIconStore();
+    return D.createIconDeviceStore({ request: root.LedgerBoardDiagramLinksRequest, standalone: studio.standalone });
+  }
+
+  async function availableProviders() {
+    const D = model();
+    const registered = D.listDeviceIconPacks?.().map(pack => pack.iconSet?.provider).filter(Boolean) ?? [];
+    const available = new Set(registered);
+    const device = deviceStore();
+    if (!device) return available;
+    try { for (const id of await device.list()) available.add(id); }
+    catch (error) { root.console?.warn?.('The icon sets on this device could not be read.', error); }
+    return available;
+  }
 
   function startingPreview(id, dark) {
     const host = el("span", { class: "studio-start-preview", "aria-hidden": "true" });
@@ -26,18 +45,39 @@
     return host;
   }
 
-  function startingGrid({ store, newDiagram, folder = "", ticket, announce, onSelect } = {}) {
+  function startingGrid({ store, newDiagram, folder = "", ticket, announce, onSelect, offer = true } = {}) {
     const dark = theme(store);
     const choices = [{ id: "blank", name: "Empty page" }, ...(model().diagramStartingPoints ?? [])];
     const grid = el("div", { class: "studio-start-grid", "aria-label": "Starting points" });
+    const options = el("div", { class: "studio-start-options" });
+    const wrapper = el("div", { class: "studio-start-wrapper" }, grid, options);
+    const selected = new Set();
+    let signature = "";
+    const useOfficial = (id) => selected.has(model().cloudTemplateProvider?.(id));
+    const updateProviders = async () => {
+      if (!offer) return;
+      const available = await availableProviders();
+      if (!wrapper.isConnected) return;
+      const next = Object.keys(providers).filter(id => available.has(id)).join(',');
+      if (next === signature) return;
+      signature = next;
+      options.replaceChildren(...Object.entries(providers).filter(([id]) => available.has(id)).map(([id, name]) => {
+        const input = el("input", { type: "checkbox", checked: selected.has(id) });
+        input.addEventListener("change", () => {
+          if (input.checked) selected.add(id);
+          else selected.delete(id);
+        });
+        return el("label", { class: "studio-start-official" }, input, `Use official ${name} icons`);
+      }));
+    };
     for (const choice of choices) {
       const card = el("button", {
         type: "button", class: "studio-start-card", "data-start": choice.id, "aria-label": choice.name, title: choice.name,
         tabindex: choice.id === "blank" ? "0" : "-1",
       }, startingPreview(choice.id, dark), el("span", { class: "studio-start-name", text: choice.name }));
       card.addEventListener("click", () => {
-        if (onSelect) onSelect(choice.id);
-        else void createStarting(choice.id, { store, newDiagram, folder, ticket, announce });
+        if (onSelect) onSelect(choice.id, useOfficial(choice.id));
+        else void createStarting(choice.id, { store, newDiagram, folder, ticket, announce, official: useOfficial(choice.id) });
       });
       grid.append(card);
     }
@@ -66,23 +106,32 @@
     const update = () => grid.__refresh(theme(store));
     const off = store?.subscribe?.(() => {
       if (!grid.isConnected) off?.();
-      else update();
-    }, ["settings"]);
+      else { update(); void updateProviders(); }
+    }, ["settings", "packs"]);
     const observer = root.MutationObserver && root.document?.body ? new root.MutationObserver(() => {
       if (!grid.isConnected) observer.disconnect();
       else update();
     }) : null;
     observer?.observe(root.document.body, { attributes: true, attributeFilter: ["class"] });
-    return grid;
+    void updateProviders();
+    return wrapper;
   }
 
-  async function createStarting(id, { store, directory, newDiagram, folder = "", ticket, name: blankName, announce } = {}) {
+  async function createStarting(id, { store, directory, newDiagram, folder = "", ticket, name: blankName, announce, official = false } = {}) {
     const D = model();
     const name = id === "blank" ? blankName || "Untitled diagram" : D.diagramStartingPoints?.find(item => item.id === id)?.name;
     if (!name) return null;
     const options = { folder, ticket: ticket || directory?.state?.filter?.ticketId || undefined, name };
     if (id !== "blank") {
-      const example = D.exampleDiagram?.(id);
+      let example = D.exampleDiagram?.(id);
+      const provider = D.cloudTemplateProvider?.(id);
+      if (example && official && provider) {
+        const device = deviceStore();
+        if (device) {
+          await D.loadDeviceIconPacks(device, [provider]);
+          example = D.officialExampleIcons(example, id, D.listDeviceIconPacks());
+        }
+      }
       if (example) options.document = { ...example, id: `d${root.crypto.randomUUID()}` };
       options.template = id;
     }
@@ -125,8 +174,10 @@
     if (openGallery) return openGallery;
     if (!studio.ui?.dialog?.modal) return Promise.resolve(null);
     let selected = null;
-    const grid = startingGrid({ store, onSelect: (id) => {
+    let official = false;
+    const grid = startingGrid({ store, offer: mode !== "page", onSelect: (id, value) => {
       selected = id;
+      official = value;
       body.closest("dialog")?.close();
     } });
     const body = el("div", { class: "studio-template-body" }, grid);
@@ -136,15 +187,17 @@
     });
     openGallery = modal.then(() => {
       openGallery = null;
+      selectedOfficial = official;
       return selected;
     });
     return openGallery;
   }
 
+  let selectedOfficial = false;
   async function newFromStart(options = {}) {
     const selected = await open({ store: options.store, mode: "start" });
     if (!selected) return null;
-    return createStarting(selected, options);
+    return createStarting(selected, { ...options, official: selectedOfficial });
   }
 
   studio.templates = Object.freeze({ bindMenu, currentFolder, newFromStart, startingGrid, open });

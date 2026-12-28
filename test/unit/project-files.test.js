@@ -14,6 +14,28 @@ const drawing = '["ledgerdraw",2,{"id":"d1","title":"First","tickets":[] }]\n["p
 const file = (name, source, path = '') => Object.assign(new File([source], name), path ? { webkitRelativePath: path } : {});
 const zip = (entries, options, name = 'copy.zip') => file(name, makeZip(entries, options));
 
+test('global icon imports share a single announcement and invalidate pictures after adding', async () => {
+  const previous = globalThis.LedgerBoardDiagramAssets;
+  const calls = [];
+  globalThis.LedgerBoardDiagramAssets = { loadIconSets: () => ({
+    createIconDeviceStore: options => { calls.push(options); return 'device'; },
+    addIconSets: async ({ inputs, device, progress }) => {
+      assert.deepEqual(inputs, ['input']); assert.equal(device, 'device');
+      progress({ current: 0, total: 2 }); progress({ current: 1, total: 2 });
+      return [{ provider: 'azure', count: 1, skipped: 9 }];
+    },
+    iconMessage: item => `${item.count} ${item.provider}. ${item.skipped} skipped.`,
+  }) };
+  try {
+    const messages = [];
+    const request = () => {};
+    await project.importIcons(['input'], { request, invalidatePictures: () => calls.push('pictures') }, true,
+      { store: { emit: event => calls.push(event) }, shareIcons: () => calls.push('share') }, (...args) => messages.push(args));
+    assert.deepEqual(messages, [['Reading icons: 0 of 2…'], ['1 azure. 9 skipped.', 'success']]);
+    assert.deepEqual(calls, [{ request, standalone: true }, 'pictures', 'packs', 'share']);
+  } finally { globalThis.LedgerBoardDiagramAssets = previous; }
+});
+
 test('classifies diagrams by their contents and recognizes multiple picked diagrams', async () => {
   const first = file('drawing.txt', drawing);
   const second = file('different.json', JSON.stringify({ version: 1, id: 'other', title: 'Other', tickets: [], pages: { page: { name: 'Page', objects: {}, order: [] } }, pageOrder: ['page'] }));

@@ -84,6 +84,60 @@ test('AWS IDs stay valid and follow filenames rather than archive order', async 
   assert.deepEqual((await packs).validatePack(forward), { ok: true, errors: [] });
 });
 
+test('AWS resources use short distinctive names and preserve their full names for tooltips and search', async () => {
+  const { readIconSet } = await sets;
+  const paths = {
+    'AWS-Identity-Access-Management_MFA-Token': 'IAM MFA Token',
+    'AWS-Identity-Access-Management_IAM-Access-Analyzer': 'IAM Access Analyzer',
+    'Amazon-Braket_Simulator-1': 'Braket Simulator 1',
+    'Amazon-VPC_Flow-Logs': 'VPC Flow Logs',
+    'AWS-App-Mesh_Virtual-Node': 'App Mesh Virtual Node',
+    'AWS-IoT_Thing_Bicycle': 'IoT Bicycle',
+    'Elastic-Load-Balancing_Classic-Load-Balancer': 'Classic Load Balancer',
+    'AWS-Transfer-Family_AWS-FTP': 'Transfer Family FTP',
+    'Amazon-Elastic-Container-Registry_Repository': 'ECR Repository',
+    'Amazon-Route-53_Route-Table': 'Route 53 Table',
+    'AWS-Systems-Manager_Patch-Manager': 'Systems Manager Patch Manager',
+  };
+  const data = await readIconSet('aws', [{ files: Object.keys(paths).map((stem, index) => ({
+    path: `Resource-Icons/Res_Other/Res_${stem}_48.svg`, source: svg(`#${String(index + 1).padStart(6, '0')}`),
+  })) }], { files: projectFiles });
+  for (const [stem, name] of Object.entries(paths)) {
+    const shape = data.shapes.find(entry => entry.name === name);
+    assert.ok(shape, name);
+    assert.equal(shape.fullName, stem.replace(/[-_]/g, ' '));
+    assert.ok(shape.keywords.some(keyword => keyword.length && stem.replace(/[-_]/g, ' ').includes(keyword)));
+  }
+  assert.deepEqual((await packs).validatePack(data), { ok: true, errors: [] });
+  const api = await packs;
+  const ref = data.shapes.find(shape => shape.name === 'IAM MFA Token').id;
+  assert.ok(api.searchShapes('AWS Identity Access Management MFA Token', { packs: [{ ...data, shapes: data.shapes.map(shape => ({ ...shape, ref: `${data.id}.${shape.id}` })) }] })
+    .includes(`${data.id}.${ref}`));
+});
+
+test('icon import reports skipped pictures with a full stop and yields while processing a large set', async () => {
+  const { readIconSet, iconMessage } = await sets;
+  assert.equal(iconMessage({ provider: 'azure', count: 1, skipped: 9 }), 'Added 1 Azure icon. 9 pictures could not be used.');
+  assert.equal(iconMessage({ provider: 'aws', count: 2, skipped: 1 }), 'Added 2 AWS icons. One picture could not be used.');
+  const yields = [];
+  const previous = globalThis.performance;
+  const scheduler = globalThis.scheduler;
+  let time = 0;
+  Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => time } });
+  Object.defineProperty(globalThis, 'scheduler', { configurable: true, value: { yield: async () => yields.push(time) } });
+  try {
+    const data = await readIconSet('azure', [{ files: Array.from({ length: 35 }, (_, index) => ({
+      path: `Icons/security/${index}-icon-service-Icon-${index}.svg`,
+      get source() { time += 9; return svg(`#${String(index + 1).padStart(6, '0')}`); },
+    })) }], { files: projectFiles });
+    assert.equal(data.shapes.length, 35);
+    assert.ok(yields.length >= 3);
+  } finally {
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: previous });
+    Object.defineProperty(globalThis, 'scheduler', { configurable: true, value: scheduler });
+  }
+});
+
 test('Azure keeps distinct artwork under the same filename and corrects product names', async () => {
   const { readIconSet } = await sets;
   const pack = await readIconSet('azure', [{ files: [

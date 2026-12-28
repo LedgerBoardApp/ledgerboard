@@ -3980,8 +3980,7 @@
   }
 
   async function diagramRequest(message) {
-    if (projectResumeWork && ["diagramList", "diagramLinks", "diagramTree", "diagramRoute", "diagramPackList", "diagramPackRead",
-      "diagramPackWrite", "diagramPackDelete"].includes(message.type)) await projectResumeWork;
+    if (projectResumeWork && /^(diagramList|diagramLinks|diagramTree|diagramRoute|diagramPack)/.test(message.type)) await projectResumeWork;
     switch (message.type) {
       case "diagramRoute": {
         const owner = await findDiagramProject(message.id, projectRecord);

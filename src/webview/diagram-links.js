@@ -60,37 +60,7 @@
   }
 
   function iconInfo(page, id) {
-    const D = root?.LedgerBoardDiagram;
-    const object = page.objects[id];
-    if (object?.kind !== "shape") return null;
-    const definition = D?.resolveShape?.(object.shape);
-    if (!definition?.geometry?.some((path) => path.icon || path.svg)) return null;
-    const geometry = D.shapeGeometry?.(object.shape, object.box[2], object.box[3], D.shapeParams?.(object));
-    const paths = new Set();
-    let bounds = null;
-    for (const [index, path] of definition.geometry.entries()) {
-      const image = geometry?.paths[index]?.image;
-      if (path.svg && image) {
-        const { x, y, width, height } = image;
-        bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], x + width), Math.max(bounds[3], y + height)]
-          : [x, y, x + width, y + height];
-        continue;
-      }
-      const transform = geometry?.paths[index]?.transform;
-      if (!path.icon || !transform) continue;
-      paths.add(geometry.paths[index].d);
-      const [vx, vy, width, height] = path.icon.viewBox;
-      const x = transform.x + vx * transform.scale;
-      const y = transform.y + vy * transform.scale;
-      const right = x + width * transform.scale;
-      const bottom = y + height * transform.scale;
-      bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], right), Math.max(bounds[3], bottom)] : [x, y, right, bottom];
-    }
-    if (!bounds) return null;
-    const cx = (bounds[0] + bounds[2]) / 2;
-    const cy = (bounds[1] + bounds[3]) / 2;
-    const center = D.localToWorld?.(object, [cx, cy]) ?? [object.box[0] + cx, object.box[1] + cy];
-    return { id, paths, bounds, cx, cy, center, extent: Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) };
+    return root?.LedgerBoardDiagram?.thumbnailIconInfo?.(page, id) ?? null;
   }
 
   function textVisible(record, scale, minimum = 4) {
@@ -432,6 +402,8 @@
     }
     if (!landing) root.LedgerBoardDiagramLinksRequest = request;
 
+    function clearIcons() { root.LedgerBoardDiagram?.invalidateProjectIconFragments?.(); }
+
     function handle(message) {
       if (message?.type === "diagramResult" && pending.has(message.requestId)) {
         const target = pending.get(message.requestId);
@@ -448,7 +420,7 @@
         return false;
       }
       if (message?.type === "diagramTreeChanged" && !sampleMode) {
-        root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+        clearIcons();
         if (initialized) void refresh();
         return false;
       }
@@ -599,7 +571,7 @@
 
     function start(identity, { sample = false, poll = false } = {}) {
       if (!landing) {
-        if (root.LedgerBoardDiagramLinksProject !== identity) root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+        if (root.LedgerBoardDiagramLinksProject !== identity) clearIcons();
         root.LedgerBoardDiagramLinksProject = identity;
       }
       if (!themeObserver && root.MutationObserver) {
@@ -643,7 +615,7 @@
 
     function reset() {
       if (!landing) {
-        root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+        clearIcons();
         root.LedgerBoardDiagramLinksProject = null;
       }
       files.clear();
@@ -781,10 +753,7 @@
     function invalidatePictures() {
       thumbnails.clear();
       observed = new WeakMap();
-      for (const art of root.document.querySelectorAll("[data-diagram-file]")) {
-        const file = files.get(art.dataset.diagramFile);
-        if (file) paint(art, file);
-      }
+      root.LedgerBoardDiagram?.repaintIconPictures?.(files, paint);
     }
     if (!landing) root.LedgerBoardDiagramLinksInvalidate = invalidatePictures;
 

@@ -139,14 +139,13 @@
     const device = model.createIconDeviceStore({ request: (type, data) => manager?.request?.(type, data), standalone });
     const progress = ({ current, total, added }) => {
       if (added) return;
-      if (current % 64 === 0 || current === 0) announce(`Reading icons: ${current} of ${total}…`);
+      if (current % 16 === 0 || current === 0) announce(`Reading icons: ${current} of ${total}…`);
     };
     const result = await model.addIconSets({ provider, inputs, device, progress });
     if (manager) manager.signal?.();
     void root.LedgerBoardStudio?.editor?.shareIcons?.();
     for (const item of result) {
-      const message = `Added ${item.count} ${model.iconProviders[item.provider].name} ${item.count === 1 ? 'icon' : 'icons'}${item.skipped
-        ? ` ${item.skipped === 1 ? 'One picture could not be used.' : `${item.skipped} pictures could not be used.`}` : ''}`;
+      const message = model.iconMessage(item);
       announce(message);
       showToast(message, "success");
     }
@@ -215,7 +214,7 @@
       }, name)));
     const packsButton = el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
       "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Shapes and icons");
-    const cloudNote = el("p", { class: "studio-lib-cloud-note", hidden: true }, "Uses built-in service icons until official icons are added.");
+    const cloudNote = el("p", { class: "studio-lib-cloud-note", hidden: true });
     const cloudActions = el("div", { class: "studio-lib-cloud-actions", hidden: true });
     const cloudHeading = el("strong", {}, "Use the vendor’s own icons");
     const cloudLink = el("a", { target: "_blank", rel: "noopener noreferrer" }, "Download them");
@@ -275,7 +274,7 @@
       entries.set(key, entry);
       const label = m.libraryEntryLabel(entry);
       const button = el("button", {
-        type: "button", class: "studio-lib-item", draggable: "true", tabindex: "-1", title: `${entry.name} — ${entry.packName}`,
+        type: "button", class: "studio-lib-item", draggable: "true", tabindex: "-1", title: `${entry.fullName ?? entry.name} — ${entry.packName}`,
         "aria-label": label, dataset: { ref: entry.ref, key, nav: "item", ...(entry.text !== undefined ? { text: entry.text } : {}) },
       }, el("span", { class: "studio-lib-preview", "aria-hidden": "true" }), el("span", { class: "studio-lib-name", "aria-hidden": "true" }, entry.name));
       if (observer) observer.observe(button);
@@ -335,13 +334,13 @@
       const parent = phone ? searchRow : footer;
       if (packsButton.parentElement !== parent) parent.append(packsButton);
       footer.hidden = phone && provider === "shapes";
-      cloudNote.hidden = provider === "shapes";
+      cloudNote.hidden = provider === "shapes" || !installed();
       cloudActions.hidden = provider === "shapes" || Boolean(query) || installed();
       recentSection.hidden = phone || Boolean(query) || !recentSection.querySelector("[data-nav='item']");
     }
 
     function installed() {
-      return provider !== "shapes" && m.listPacks().some(pack => pack.id === `${provider}-icons`);
+      return provider !== "shapes" && m.listDeviceIconPacks().some(pack => pack.id === `${provider}-icons`);
     }
 
     function cloudInfo() {
@@ -478,12 +477,12 @@
       } catch {
         packs = [];
       }
-      signature = m.librarySignature(packs, manager?.hiddenIds?.() ?? []);
+      signature = paletteSignature(packs);
       const sections = provider === "shapes" ? readSections() : m.cloudLibrarySections(provider, manager?.palette?.() ?? packs);
-      const installedPack = packs.find(pack => pack.id === `${provider}-icons`);
+      const installedPack = m.listDeviceIconPacks().find(pack => pack.id === `${provider}-icons`);
       if (provider !== "shapes") cloudNote.textContent = installedPack
         ? `${installedPack.shapes.length} official ${m.iconProviders[provider].name} ${installedPack.shapes.length === 1 ? 'icon' : 'icons'}`
-        : "Uses built-in service icons until official icons are added.";
+        : "";
       cloudFooterTerms.hidden = provider === "shapes" || !installedPack;
       const nodes = provider === "shapes" ? [...quickShapes(), ...sections
         .filter(section => !["azure-groups", "aws-groups", "cloud-boundaries"].includes(section.id)).map(packSection)]
@@ -502,11 +501,15 @@
     function refreshIfChanged() {
       let current = "";
       try {
-        current = m.librarySignature(m.listPacks(), manager?.hiddenIds?.() ?? []);
+        current = paletteSignature(m.listPacks());
       } catch {
         current = "";
       }
       if (current !== signature) buildPacks();
+    }
+
+    function paletteSignature(packs) {
+      return `${m.librarySignature(packs, manager?.hiddenIds?.() ?? [])}|${m.listDeviceIconPacks().map(pack => `${pack.id}:${pack.shapes.length}`).join(',')}`;
     }
 
     function renderRecents() {

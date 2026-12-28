@@ -25,6 +25,9 @@ const { LEGACY_CONFIG, card } = require('../../test/fixtures/board-fixtures.js')
 const { shapePackFixture } = require('../../test/fixtures/diagram-fixtures.js') as {
 	shapePackFixture(id?: string, overrides?: Record<string, unknown>): Record<string, unknown>;
 };
+const { makeZip } = require('../../test/fixtures/project-files.js') as {
+	makeZip(entries: Array<{ name: string; source: string }>): Buffer;
+};
 
 async function removeFixture(uri: vscode.Uri): Promise<void> {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -1027,6 +1030,55 @@ suite('Extension Test Suite', function () {
 			},
 		});
 		assert.deepEqual(await requests.propose('diagram-1', payload), { ok: true, source: '{"ops":[]}' });
+	});
+
+	test('cloud icon sets stay in VS Code global storage and the native picker reads ZIPs and folders', async () => {
+		await withWorkspace('diagram-icons-host', async (root) => {
+			const stored = new Map<string, unknown>();
+			const context = { globalState: {
+				get: (key: string) => stored.get(key),
+				update: async (key: string, value: unknown) => {
+					if (value === undefined) { stored.delete(key); } else { stored.set(key, value); }
+				},
+			} };
+			const replies: Record<string, unknown>[] = [];
+			const panel = () => {
+				const instance = Object.create(BoardPanel.prototype) as BoardPanel;
+				Reflect.set(instance, 'context', context);
+				Reflect.set(instance, 'panel', { webview: { postMessage: async (value: Record<string, unknown>) => { replies.push(value); return true; } } });
+				return instance;
+			};
+			const send = async (instance: BoardPanel, message: Record<string, unknown>) => {
+				await Reflect.get(instance, 'handleDiagramMessage').call(instance, message);
+				return replies.at(-1);
+			};
+			const first = panel();
+			const pack = shapePackFixture('azure-icons', { iconSet: { provider: 'azure' } });
+			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '1' }), { type: 'diagramResult', requestId: '1', ok: true, providers: [] });
+			assert.deepEqual(await send(first, { type: 'diagramIconWrite', requestId: '2', provider: 'azure', pack }), { type: 'diagramResult', requestId: '2', ok: true });
+			const second = panel();
+			assert.deepEqual(await send(second, { type: 'diagramIconList', requestId: '3' }), { type: 'diagramResult', requestId: '3', ok: true, providers: ['azure'] });
+			assert.deepEqual(await send(second, { type: 'diagramIconRead', requestId: '4', provider: 'azure' }), { type: 'diagramResult', requestId: '4', ok: true, pack });
+			const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="M0 0h18v18H0z"/></svg>';
+			const folder = vscode.Uri.joinPath(root, 'Azure');
+			const zip = vscode.Uri.joinPath(root, 'azure.zip');
+			await vscode.workspace.fs.createDirectory(folder);
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'Key-Vault.svg'), Buffer.from(svg));
+			await vscode.workspace.fs.writeFile(zip, makeZip([{ name: 'Icons/security/Key-Vault.svg', source: svg }]));
+			Reflect.set(second, 'pickDiagramIcons', async (options: vscode.OpenDialogOptions) => {
+				assert.deepEqual(options, { canSelectFiles: true, canSelectFolders: true, canSelectMany: true,
+					title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } });
+				return [folder, zip];
+			});
+			const picked = await send(second, { type: 'diagramIconOpen', requestId: '5', provider: 'azure' });
+			assert.equal(picked?.ok, true);
+			assert.deepEqual(picked?.inputs, [
+				{ provider: 'azure', files: [{ path: 'Azure/Key-Vault.svg', source: svg }] },
+				{ provider: 'azure', files: [{ path: 'Icons/security/Key-Vault.svg', source: svg }] },
+			]);
+			assert.deepEqual(await send(second, { type: 'diagramIconDelete', requestId: '6', provider: 'azure' }), { type: 'diagramResult', requestId: '6', ok: true });
+			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '7' }), { type: 'diagramResult', requestId: '7', ok: true, providers: [] });
+		});
 	});
 
 	test('diagram model can cancel discovery and streaming and discard late replies', async () => {

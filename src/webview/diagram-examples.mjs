@@ -66,6 +66,45 @@ const host = {
   },
 };
 
+const cloudTemplates = Object.freeze({
+  'hosting-on-azure': 'azure', 'company-network': 'azure', 'aks-baseline': 'azure', 'chat-with-data': 'azure',
+  'hosting-on-aws': 'aws', 'three-tier': 'aws', 'newsletter-on-aws': 'aws',
+  'hosting-on-gcp': 'google', 'signup-reporting': 'google',
+});
+const hostOfficial = Object.freeze({
+  azure: { edge: 'front-door', site: 'static-web-apps', signin: 'external-identities', gateway: 'api-management',
+    pages: 'container-apps', api: 'container-apps', replica: 'postgresql', accounts: 'postgresql', events: 'service-bus',
+    mailer: 'function-app', secrets: 'key-vault', monitor: 'application-insights', emails: 'storage-account' },
+  aws: { edge: 'cloudfront', site: 's3', signin: 'cognito', gateway: 'api-gateway', pages: 'fargate', api: 'fargate',
+    replica: 'aurora', accounts: 'aurora', events: 'sqs', mailer: 'lambda', secrets: 'secrets-manager', monitor: 'cloudwatch', emails: 's3' },
+  google: { edge: 'cloud-cdn', site: 'cloud-storage', signin: 'identity-platform', gateway: 'apigee', pages: 'gke', api: 'gke',
+    replica: 'alloydb', accounts: 'alloydb', events: 'pub-sub', mailer: 'run-functions', secrets: 'secret-manager', monitor: 'monitoring', emails: 'cloud-storage' },
+});
+
+export function cloudTemplateProvider(id) {
+  return cloudTemplates[id] ?? null;
+}
+
+export function officialExampleIcons(document, id, available) {
+  const provider = cloudTemplateProvider(id);
+  if (!provider) return document;
+  const shapes = available?.find(pack => pack.id === `${provider}-icons`)?.shapes ?? [];
+  if (!shapes.length) return document;
+  const copy = structuredClone(document);
+  const fold = value => String(value ?? '').trim().toLowerCase();
+  for (const page of Object.values(copy.pages ?? {})) {
+    for (const [key, object] of Object.entries(page.objects ?? {})) {
+      if (object.kind !== 'shape' || !object.shape?.startsWith('services.')) continue;
+      const explicit = id.startsWith('hosting-on-') ? hostOfficial[provider][key] : null;
+      const label = fold(object.text?.split('\n').at(-1)?.split('+')[0]);
+      const match = explicit ? shapes.find(shape => shape.id === explicit)
+        : shapes.find(shape => fold(shape.name) === label || shape.keywords?.some(keyword => fold(keyword) === label));
+      if (match) object.shape = `${provider}-icons.${match.id}`;
+    }
+  }
+  return copy;
+}
+
 const hostAt = {
   visitors: [0, 1, 'Visitors'], edge: [0.94, 1, 'Edge'], site: [0.94, 0, 'Website'],
   signin: [1.82, 0, 'Sign-in'], gateway: [1.82, 1, 'Public API'], pages: [3.06, 0, 'Account pages'],

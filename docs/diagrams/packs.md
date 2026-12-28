@@ -115,6 +115,7 @@ Unknown fields are rejected at every level, so a typo fails loudly instead of be
 | --- | --- |
 | `id` | `[a-z][a-z0-9-]{0,31}`, unique in the pack. |
 | `name` | Required text, at most 80 characters. |
+| `fullName` | Optional non-empty text, at most 80 characters. The palette uses it for the tooltip and search when a short name is clearer. |
 | `category` | The id of one of the pack's categories. |
 | `keywords` | Optional, at most 24 words of at most 40 characters, used by search. |
 | `size` | Default `[width, height]` for a new object, each from 1 to 4096. |

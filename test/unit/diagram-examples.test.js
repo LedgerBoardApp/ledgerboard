@@ -46,6 +46,24 @@ test('the starting points are ordered and each drawing uses rounded elbows even 
   }
 });
 
+test('cloud starting points keep built-in art unless official icons are explicitly selected', async () => {
+  const D = await modules;
+  for (const [template, provider, id, expected] of [
+    ['hosting-on-azure', 'azure', 'key-vault', 'secrets'], ['hosting-on-aws', 'aws', 's3', 'site'],
+    ['hosting-on-gcp', 'google', 'pub-sub', 'events'],
+  ]) {
+    const drawing = D.exampleDiagram(template);
+    assert.equal(D.cloudTemplateProvider(template), provider);
+    assert.ok(drawing.pages.p1.objects[expected].shape.startsWith('services.'));
+    const available = [{ id: `${provider}-icons`, shapes: [{ id, name: id }] }];
+    const changed = D.officialExampleIcons(drawing, template, available);
+    assert.equal(changed.pages.p1.objects[expected].shape, `${provider}-icons.${id}`);
+    assert.ok(drawing.pages.p1.objects[expected].shape.startsWith('services.'));
+    assert.equal(changed.pages.p1.objects.visitors.shape, 'services.people');
+  }
+  assert.equal(D.cloudTemplateProvider('launch-flow'), null);
+});
+
 test('moving an aligned cloud or flow shape keeps its line orthogonal without changing existing drawings', async () => {
   const D = await modules;
   for (const [id, edge, shape] of [['hosting-on-azure', 'visitors-edge', 'edge'], ['launch-flow', 'start-ready', 'ready'],

@@ -185,18 +185,24 @@ function awsName(info) {
   if (info.kind === 'category') return friendly(info.stem.replace(/^category[-_]/i, ''));
   if (info.kind !== 'resource') return friendly(info.stem);
   const [service, ...things] = info.stem.split('_');
-  if (!things.length) return friendly(info.stem);
+  if (!things.length) return friendly(info.stem.replace(/^(?:aws|amazon)-/i, ''));
   const abbreviations = {
-    'amazon-simple-storage-service': 'S3', 'amazon-elastic-container-service': 'ECS', 'amazon-elastic-kubernetes-service': 'EKS',
+    'amazon-simple-storage-service': 'S3', 'amazon-elastic-container-service': 'ECS', 'amazon-elastic-container-registry': 'ECR',
+    'amazon-elastic-kubernetes-service': 'EKS', 'amazon-vpc': 'VPC', 'amazon-braket': 'Braket', 'amazon-route-53': 'Route 53',
     'amazon-ec2': 'EC2', 'amazon-relational-database-service': 'RDS', 'amazon-virtual-private-cloud': 'VPC',
-    'amazon-elasticache': 'ElastiCache', 'aws-identity-and-access-management': 'IAM', 'aws-key-management-service': 'KMS',
+    'amazon-elasticache': 'ElastiCache', 'aws-identity-access-management': 'IAM', 'aws-identity-and-access-management': 'IAM',
+    'aws-key-management-service': 'KMS', 'aws-app-mesh': 'App Mesh', 'aws-systems-manager': 'Systems Manager',
+    'aws-iot': 'IoT', 'aws-transfer-family': 'Transfer Family', 'elastic-load-balancing': '',
     'amazon-elastic-block-store': 'EBS', 'amazon-elastic-file-system': 'EFS', 'amazon-simple-queue-service': 'SQS',
     'amazon-simple-notification-service': 'SNS',
   };
-  const short = abbreviations[nameId(service)] ?? friendly(service);
-  const thing = friendly(things.join(' ')).replace(new RegExp(`^${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+`, 'i'), '')
-    .replace(/\bZone IA\b/i, 'Zone-IA');
-  return `${short} ${thing}`;
+  const short = abbreviations[nameId(service)] ?? friendly(service.replace(/^(?:aws|amazon)-/i, ''));
+  let thing = friendly(things.join(' ')).replace(/^(?:AWS|Amazon)\s+/i, '').replace(/\bZone IA\b/i, 'Zone-IA');
+  if (short) thing = thing.replace(new RegExp(`^${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+`, 'i'), '');
+  if (short === 'IoT') thing = thing.replace(/^Thing\s+/i, '');
+  if (short === 'VPC') thing = thing.replace(/^Virtual Private Cloud(?:\s+VPC)?$/i, '');
+  if (short === 'Route 53') thing = thing.replace(/^Route\s+/i, '');
+  return [short, thing].filter(Boolean).join(' ');
 }
 
 function iconOf(provider, path, svg, { priority = 0 } = {}) {
@@ -212,12 +218,14 @@ function iconOf(provider, path, svg, { priority = 0 } = {}) {
   const id = mapped.id ?? fileId(info.stem);
   const name = (mapped.name ?? (provider === 'aws' ? awsName(info) : friendly(info.stem))) || 'Icon';
   const search = [iconProviders[provider].name, ...info.stem.split(/[-_]/), info.folder, group, ...(mapped.keywords ?? [])];
+  const fullName = provider === 'aws' && info.kind === 'resource' ? friendly(info.stem) : undefined;
+  if (fullName) search.push(fullName.slice(0, 40), ...info.stem.split('_').map(part => friendly(part)));
   const variantMatch = provider === 'aws' ? /_(dark|light)(?=_\d+\.svg$|\.svg$)/i.exec(path) : null;
   const dark = variantMatch?.[1].toLowerCase() === 'dark';
   const light = variantMatch?.[1].toLowerCase() === 'light';
   const variant = dark ? 'dark' : light ? 'light' : '';
   return {
-    id, name: name.slice(0, 80),
+    id, name: name.slice(0, 80), ...(fullName ? { fullName: fullName.slice(0, 80) } : {}),
     category: group, keywords: keywords(search),
     size: [112, 104], resize: 'aspect', labelTitle: true,
     geometry: [{ svg, tile: false, frame: { x: 0, y: 0, width: 'w', height: 'min(w,h*64/104)' } }],
@@ -227,6 +235,12 @@ function iconOf(provider, path, svg, { priority = 0 } = {}) {
     _path: path, _key: fileKey(path), _priority: priority, _kind: info.kind, _source: svg, _variant: variant, _folder: info.folder,
     _rank: mapped.id ? 2 : info.kind === 'service' ? 1 : 0,
   };
+}
+
+export function iconMessage(item) {
+  const name = iconProviders[item.provider]?.name ?? item.provider;
+  const skipped = item.skipped ? ` ${item.skipped === 1 ? 'One picture could not be used.' : `${item.skipped} pictures could not be used.`}` : '';
+  return `Added ${item.count} ${name} ${item.count === 1 ? 'icon' : 'icons'}.${skipped}`;
 }
 
 function pairKey(icon) {
@@ -339,8 +353,15 @@ export async function readIconSet(provider, inputs, { files = globalThis.LedgerB
   const art = new Map();
   let total = 0;
   let skipped = 0;
+  let last = globalThis.performance?.now() ?? 0;
   for (const [index, picture] of selected.entries()) {
     if (index % 16 === 0) progress({ current: index, total: selected.length });
+    const now = globalThis.performance?.now() ?? 0;
+    if (now - last >= 8 || !globalThis.performance && index % 16 === 0) {
+      if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+      else await new Promise(resolve => setTimeout(resolve, 0));
+      last = globalThis.performance?.now() ?? 0;
+    }
     let svg;
     try { svg = await picture.read(); }
     catch (error) { if (error.code === 'file-encoding') { skipped++; continue; } throw error; }

@@ -12,7 +12,7 @@ const otherCategory = 'other';
 
 function shapeEntry(shape, packName) {
   return Object.freeze({
-    ref: shape.ref, id: shape.id, name: shape.name, pack: shape.pack, packName,
+    ref: shape.ref, id: shape.id, name: shape.name, fullName: shape.fullName, pack: shape.pack, packName,
     category: shape.category, keywords: shape.keywords ?? [], size: shape.size,
     ...(/^(?:azure|aws|google)-icons$/.test(shape.pack) ? { text: shape.name } : {}),
   });

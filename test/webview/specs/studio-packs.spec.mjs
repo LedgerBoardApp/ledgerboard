@@ -160,6 +160,64 @@ test.describe('Studio shape pack manager', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a project fragment keeps Add icons visible when the full set is not on this device', async ({ page }) => {
+    const document = emptyDiagram();
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const fragment = iconPack();
+    fragment.iconSet.fragment = true;
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(document) }],
+      prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramPacks([
+        { name: 'azure-icons-key-vault.ledgerpack.json', source: JSON.stringify(pack) },
+      ]), fragment) });
+    await treeItem(page, 'Quick').click();
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await expect(palette(page).getByRole('button', { name: 'Add icons', exact: true })).toBeVisible();
+    await expect(palette(page).locator('.studio-lib-cloud-note')).toBeHidden();
+    await expect(palette(page)).not.toContainText('Uses built-in service icons until official icons are added.');
+    expect(errors).toEqual([]);
+  });
+
+  test('a new cloud diagram offers official icons without changing the built-in starting point', async ({ page }) => {
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
+    await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    const option = dialog.getByRole('checkbox', { name: 'Use official Azure icons' });
+    await expect(option).toBeVisible();
+    await expect(option).not.toBeChecked();
+    await option.check();
+    await dialog.getByRole('button', { name: 'Web app on Azure', exact: true }).click();
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    await expect(page.locator('#studioScene [data-object-id="secrets"] image')).toHaveCount(1);
+    await expect(page.locator('#studioScene [data-object-id="secrets"]')).toContainText('Secrets');
+    expect(errors).toEqual([]);
+  });
+
+  test('the starting points offer every stored cloud set even when only Azure is loaded', async ({ page }) => {
+    const aws = shapePackFixture('aws-icons', { name: 'AWS icons', iconSet: { provider: 'aws' },
+      categories: [{ id: 'security', name: 'Security' }], shapes: [{ id: 'secrets-manager', name: 'Secrets Manager', category: 'security',
+        keywords: ['secrets', 'manager'], size: [64, 88], geometry: [{ svg: art }] }] });
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate(({ azure, aws }) => {
+      window.ledgerboardHarness.seedDiagramIcons('azure', azure);
+      window.ledgerboardHarness.seedDiagramIcons('aws', aws);
+    }, { azure: iconPack(), aws }) });
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await expect(palette(page)).toContainText('1 official Azure icon');
+    expect(await page.evaluate(() => window.LedgerBoardDiagram.listDeviceIconPacks().some(pack => pack.id === 'aws-icons'))).toBe(false);
+    await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    const option = dialog.getByRole('checkbox', { name: 'Use official AWS icons' });
+    await expect(option).toBeVisible();
+    await expect(dialog.getByRole('checkbox', { name: 'Use official Azure icons' })).toBeVisible();
+    await option.check();
+    await dialog.getByRole('button', { name: 'Web app on AWS', exact: true }).click();
+    await expect(page.locator('#studioScene [data-object-id="secrets"] image')).toHaveCount(1);
+    expect(await page.evaluate(() => window.LedgerBoardDiagram.listDeviceIconPacks().some(pack => pack.id === 'aws-icons'))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   test('large cloud groups stay collapsed until opened while their icons remain searchable', async ({ page }) => {
     const pack = iconPack();
     pack.shapes = Array.from({ length: 50 }, (_, index) => ({ ...pack.shapes[0], id: `icon-${index}`, name: `Icon ${index}` }));

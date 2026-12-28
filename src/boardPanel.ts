@@ -53,6 +53,7 @@ export class BoardPanel implements vscode.Disposable {
     repository: BoardRepository | undefined,
     connectDiagramOneDrive?: ConnectDiagramOneDrive,
     private readonly diagramDriveHost: DiagramDriveHost = createVsCodeDiagramDriveHost(),
+    private readonly pickDiagramIcons: (options: vscode.OpenDialogOptions) => Thenable<vscode.Uri[] | undefined> = options => vscode.window.showOpenDialog(options),
   ) {
     this.repository = repository;
     this.diagramOneDrive = new DiagramOneDriveHost(createDiagramOneDriveSession(connectDiagramOneDrive ?? createVsCodeDiagramOneDriveConnect()));
@@ -435,7 +436,7 @@ export class BoardPanel implements vscode.Disposable {
           break;
         }
         case 'diagramIconOpen': {
-          const uris = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, canSelectMany: true,
+          const uris = await this.pickDiagramIcons({ canSelectFiles: true, canSelectFolders: true, canSelectMany: true,
             title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } }) ?? [];
           if (!uris.length) { await reply({ ok: false, cancelled: true }); break; }
           const inputs = [];
