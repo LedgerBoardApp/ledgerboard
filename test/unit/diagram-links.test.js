@@ -95,7 +95,7 @@ test('project icon changes notify the gallery without letting landing pages inva
   live.handle({ type: 'diagramTreeChanged' });
   live.invalidatePictures();
   assert.deepEqual(events, ['diagram-icons-changed', 'diagram-icons-changed', 'diagram-icons-changed']);
-  assert.equal(invalidated, 3);
+  assert.equal(invalidated, 2);
 });
 
 test('the small Swimlanes picture keeps its lane names and short decisions', async () => {

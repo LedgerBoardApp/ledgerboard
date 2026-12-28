@@ -402,9 +402,9 @@
     }
     if (!landing) root.LedgerBoardDiagramLinksRequest = request;
 
-    function clearIcons() {
+    function iconsChanged(clear = true) {
       if (landing) return;
-      root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+      if (clear) root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
       root.document?.dispatchEvent?.(new root.Event("diagram-icons-changed"));
     }
 
@@ -424,7 +424,7 @@
         return false;
       }
       if (message?.type === "diagramTreeChanged" && !sampleMode) {
-        clearIcons();
+        iconsChanged();
         if (initialized) void refresh();
         return false;
       }
@@ -575,7 +575,7 @@
 
     function start(identity, { sample = false, poll = false } = {}) {
       if (!landing) {
-        if (root.LedgerBoardDiagramLinksProject !== identity) clearIcons();
+        if (root.LedgerBoardDiagramLinksProject !== identity) iconsChanged();
         root.LedgerBoardDiagramLinksProject = identity;
       }
       if (!themeObserver && root.MutationObserver) {
@@ -617,7 +617,7 @@
 
     function reset() {
       if (!landing) {
-        clearIcons();
+        iconsChanged();
         root.LedgerBoardDiagramLinksProject = null;
       }
       files.clear();
@@ -756,7 +756,7 @@
       thumbnails.clear();
       observed = new WeakMap();
       root.LedgerBoardDiagram?.repaintIconPictures?.(files, paint);
-      clearIcons();
+      iconsChanged(false);
     }
     if (!landing) root.LedgerBoardDiagramLinksInvalidate = invalidatePictures;
 
