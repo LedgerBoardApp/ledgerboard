@@ -1,13 +1,13 @@
-// Shape packs are declarative, JSON-serialisable shape libraries. A pack never contains code or
-// links: geometry is written as path commands whose coordinates are small arithmetic expressions
-// over the shape's width `w`, height `h` and declared parameters, evaluated by the parser below.
+// Shape packs are declarative, JSON-serialisable shape libraries. Geometry is either bounded path
+// expressions or an isolated SVG image; neither is executable in the drawing or its exports.
 // docs/diagrams/packs.md documents the schema.
 
 export const packLimits = Object.freeze({
-  bytes: 4 * 1024 * 1024, shapes: 512, categories: 32, keywords: 24, label: 80, keyword: 40,
+  bytes: 4 * 1024 * 1024, shapes: 2048, categories: 32, keywords: 24, label: 80, keyword: 40,
   paths: 16, commands: 160, expression: 160, depth: 12, tokens: 80, params: 8, ports: 32,
-  size: 4096, icon: 16384, iconTotal: 1024 * 1024, outline: 64, cache: 1024, query: 200,
-  files: 32, total: 16 * 1024 * 1024,
+  size: 4096, icon: 16384, iconTotal: 1024 * 1024, svgTotal: 8 * 1024 * 1024, svg: 256 * 1024, svgNodes: 8192,
+  svgAttributes: 128, svgDepth: 32, svgUse: 20000, outline: 64, cache: 1024, query: 200,
+  files: 2048, total: 64 * 1024 * 1024,
 });
 
 export const classicShapeRefs = Object.freeze({
@@ -27,10 +27,10 @@ const sides = Object.freeze({ north: [0, -1], east: [1, 0], south: [0, 1], west:
 const arity = Object.freeze({ M: 2, L: 2, H: 1, V: 1, C: 6, Q: 4, A: 7, Z: 0 });
 const paintRoles = new Set(['fill', 'stroke', 'none']);
 const resizePolicies = new Set(['free', 'square', 'aspect']);
-const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes']);
-const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
+const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes', 'iconSet']);
+const shapeKeys = new Set(['id', 'name', 'fullName', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
   'textBox', 'outline', 'style', 'legacyKind', 'container', 'labelTitle']);
-const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
+const pathKeys = new Set(['d', 'icon', 'svg', 'darkSvg', 'tile', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
 const boxKeys = ['x', 'y', 'width', 'height'];
 const styleKeys = new Set(['fill', 'stroke', 'textColor', 'dash', 'textAlign', 'verticalAlign']);
 const dashes = new Set(['solid', 'dashed', 'dotted']);
@@ -44,6 +44,10 @@ const defaultTextBox = { x: 'min(8,w/4)', y: 'min(4,h/4)', width: 'w-2*min(8,w/4
 const packs = new Map();
 const shapes = new Map();
 const geometryCache = new Map();
+const deviceIconPacks = new Map();
+const projectIconPacks = new Map();
+const iconShapes = new Map();
+const svgUrls = new Map();
 let registryVersion = 0;
 
 function isRecord(value) {
@@ -73,6 +77,248 @@ function deepFreeze(value) {
     Object.freeze(value);
   }
   return value;
+}
+
+const svgNamespaces = new Set(['http://www.w3.org/2000/svg', 'http://www.w3.org/1999/xlink',
+  'http://www.w3.org/XML/1998/namespace', 'http://www.w3.org/2000/xmlns/']);
+const svgEntities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const svgName = /^[A-Za-z_][\w.:-]*/;
+const svgNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+function svgText(value) {
+  return value.replace(/&(#(?:x[0-9a-f]+|\d+)|[A-Za-z_][\w.:-]*);|&/gi, (all, name) => {
+    if (name && Object.hasOwn(svgEntities, name)) return svgEntities[name];
+    if (name?.startsWith('#')) {
+      const hex = name[1]?.toLowerCase() === 'x';
+      const code = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+      if (code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)) return String.fromCodePoint(code);
+    }
+    throw new Error('SVG contains an invalid or unsupported entity');
+  });
+}
+
+function cssText(value) {
+  return svgText(value).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\\([0-9a-f]{1,6})\s?|\\([^\n\r])/gi,
+    (_, hex, literal) => hex ? String.fromCodePoint(Math.min(0x10ffff, Number.parseInt(hex, 16))) : literal);
+}
+
+function svgReference(value) {
+  const clean = cssText(value).trim();
+  if (clean.startsWith('#') && /^#[^\s"'()<>]+$/.test(clean)) return;
+  if (clean === '' || clean === 'none') return;
+  throw new Error('SVG contains an outside reference');
+}
+
+function svgStyle(value) {
+  const clean = cssText(value);
+  if (/@(?:import|font-face)\b|expression\s*\(|(?:javascript|vbscript)\s*:|(?:https?|file|data)\s*:|\/\//i.test(clean)) {
+    throw new Error('SVG contains an outside reference or executable style');
+  }
+  for (const match of clean.matchAll(/url\s*\(\s*([^)]*)\s*\)/gi)) {
+    const reference = match[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+    svgReference(reference);
+  }
+}
+
+function svgAttributes(source) {
+  const attrs = Object.create(null);
+  let position = 0;
+  let count = 0;
+  while (position < source.length) {
+    if (/\s/.test(source[position])) { position++; continue; }
+    const name = svgName.exec(source.slice(position))?.[0];
+    if (!name) throw new Error('SVG has an invalid attribute');
+    position += name.length;
+    if (Object.hasOwn(attrs, name)) throw new Error(`SVG repeats attribute "${name}"`);
+    if (++count > packLimits.svgAttributes) throw new Error('SVG has too many attributes');
+    const assignment = /^\s*=\s*("[^"]*"|'[^']*')/.exec(source.slice(position));
+    if (!assignment) throw new Error(`SVG attribute "${name}" needs a quoted value`);
+    attrs[name] = assignment[1].slice(1, -1);
+    position += assignment[0].length;
+  }
+  return attrs;
+}
+
+function svgDimensions(root) {
+  const attrs = root.attrs;
+  const dimension = (name, fallback) => {
+    if (attrs[name] === undefined) return fallback;
+    const value = svgText(attrs[name]).trim();
+    const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(px|in|cm|mm|pt|pc|%)?$/i.exec(value);
+    if (!match) throw new Error(`SVG ${name} is invalid`);
+    const unit = match[2]?.toLowerCase();
+    const number = Number(match[1]) * ({ in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16 }[unit] ?? 1);
+    return unit === '%' ? fallback : number;
+  };
+  if (attrs.viewBox !== undefined) {
+    const value = svgText(attrs.viewBox).trim();
+    const parts = value.split(/[\s,]+/);
+    if (parts.length !== 4 || parts.some(part => !svgNumber.test(part)) || parts.some(part => !Number.isFinite(Number(part)) || Math.abs(Number(part)) > 200000)
+      || Number(parts[2]) <= 0 || Number(parts[3]) <= 0) throw new Error('SVG viewBox must have four finite numbers and a positive size');
+    return parts.map(Number);
+  }
+  const width = dimension('width', 300);
+  const height = dimension('height', 150);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > 200000 || height > 200000) {
+    throw new Error('SVG width and height must be positive and within 200000');
+  }
+  return [0, 0, width, height];
+}
+
+function storedSvgDimensions(source) {
+  if (typeof source !== 'string' || source.length > packLimits.svg) throw new Error('Stored SVG is invalid');
+  const opening = /<svg\b[^>]*>/i.exec(source.slice(0, 2048));
+  if (!opening) throw new Error('Stored SVG has no root');
+  const value = /\bviewBox\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(opening[0]);
+  if (value) return svgDimensions({ attrs: { viewBox: value[1] ?? value[2] } });
+  const width = /\bwidth\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(opening[0]);
+  const height = /\bheight\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(opening[0]);
+  return svgDimensions({ attrs: { ...(width ? { width: width[1] ?? width[2] } : {}), ...(height ? { height: height[1] ?? height[2] } : {}) } });
+}
+
+const svgHidden = new Set(['defs', 'symbol', 'clippath', 'mask', 'pattern', 'marker', 'lineargradient', 'radialgradient', 'filter']);
+const svgFilters = new Set(['fecolormatrix', 'feflood', 'feblend', 'feoffset', 'femerge', 'femergenode', 'fecomposite',
+  'fecomponenttransfer', 'fefuncr', 'fefuncg', 'fefuncb', 'fefunca', 'fegaussianblur']);
+
+function svgUseCost(root, ids) {
+  const memo = new Map();
+  const active = new Set();
+  const visit = (node, referenced = false) => {
+    if (!referenced && svgHidden.has(node.tag)) return 0;
+    if (active.has(node)) throw new Error('SVG has a circular use reference');
+    if (memo.has(node)) return memo.get(node);
+    active.add(node);
+    let cost = 1;
+    if (node.tag === 'use' && node.href) {
+      const target = ids.get(node.href);
+      if (target) cost += visit(target, true);
+    }
+    for (const child of node.children) {
+      cost += visit(child);
+      if (cost > packLimits.svgUse) throw new Error(`SVG use references would draw more than ${packLimits.svgUse} elements`);
+    }
+    if (cost > packLimits.svgUse) throw new Error(`SVG use references would draw more than ${packLimits.svgUse} elements`);
+    active.delete(node);
+    memo.set(node, cost);
+    return cost;
+  };
+  visit(root);
+}
+
+/** Validates SVG as inert image data, preserving its exact source and allowing local SVG features. */
+export function inspectIconSvg(source) {
+  if (typeof source !== 'string' || !source.trim()) throw new Error('SVG must be nonempty text');
+  if (source.length > packLimits.svg || new TextEncoder().encode(source).length > packLimits.svg) throw new Error(`SVG must be at most ${packLimits.svg} bytes`);
+  const input = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  const stack = [];
+  const ids = new Map();
+  let root;
+  let count = 0;
+  let position = 0;
+  while (position < input.length) {
+    if (input[position] !== '<') {
+      const end = input.indexOf('<', position);
+      const value = input.slice(position, end < 0 ? input.length : end);
+      if (!stack.length && value.trim()) throw new Error('SVG has text outside its root');
+      if (stack.length) {
+        if (stack.at(-1).tag === 'style') svgStyle(value);
+        else svgText(value);
+      }
+      position = end < 0 ? input.length : end;
+      continue;
+    }
+    if (input.startsWith('<!--', position)) {
+      const end = input.indexOf('-->', position + 4);
+      if (end < 0) throw new Error('SVG has an unclosed comment');
+      position = end + 3;
+      continue;
+    }
+    if (input.startsWith('<![CDATA[', position)) {
+      const end = input.indexOf(']]>', position + 9);
+      if (end < 0 || !stack.length) throw new Error('SVG has invalid CDATA');
+      if (stack.at(-1).tag === 'style') svgStyle(input.slice(position + 9, end));
+      position = end + 3;
+      continue;
+    }
+    if (input.startsWith('<?', position)) {
+      const end = input.indexOf('?>', position + 2);
+      if (end < 0 || /xml-stylesheet/i.test(input.slice(position, end))) throw new Error('SVG has an unsupported processing instruction');
+      position = end + 2;
+      continue;
+    }
+    if (input.startsWith('<!', position)) throw new Error('SVG declarations and entities are not allowed');
+    let end = position + 1;
+    let quote = '';
+    for (; end < input.length; end++) {
+      const char = input[end];
+      if (quote) { if (char === quote) quote = ''; }
+      else if (char === '"' || char === "'") quote = char;
+      else if (char === '>') break;
+    }
+    if (end === input.length) throw new Error('SVG has an unclosed element');
+    const raw = input.slice(position + 1, end);
+    if (raw.startsWith('/')) {
+      const name = raw.slice(1).trim();
+      if (!stack.length || stack.at(-1).name !== name) throw new Error(`SVG has an unmatched closing tag "${name}"`);
+      stack.pop();
+    } else {
+      const match = /^([A-Za-z_][\w.:-]*)([\s\S]*)$/.exec(raw);
+      if (!match) throw new Error('SVG has an invalid element');
+      const name = match[1];
+      const tag = name.slice(name.lastIndexOf(':') + 1).toLowerCase();
+      if (['script', 'foreignobject', 'iframe', 'object', 'embed'].includes(tag)) throw new Error(`SVG cannot contain ${tag}`);
+      if (tag.startsWith('fe') && !svgFilters.has(tag)) throw new Error(`SVG cannot contain filter ${tag}`);
+      if (++count > packLimits.svgNodes || stack.length >= packLimits.svgDepth) throw new Error('SVG has too many or too deeply nested elements');
+      const self = /\/\s*$/.test(match[2]);
+      const attrs = svgAttributes(self ? match[2].replace(/\/\s*$/, '') : match[2]);
+      if (tag === 'fegaussianblur') {
+        const deviation = Object.entries(attrs).find(([key]) => key.toLowerCase() === 'stddeviation')?.[1];
+        if (deviation !== undefined) {
+          const values = svgText(deviation).trim().split(/[\s,]+/);
+          if (values.length > 2 || values.some(value => !svgNumber.test(value) || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 50)) {
+            throw new Error('SVG Gaussian blur must not exceed 50');
+          }
+        }
+      }
+      const node = { tag, children: [], href: undefined };
+      for (const [key, value] of Object.entries(attrs)) {
+        const local = key.slice(key.lastIndexOf(':') + 1).toLowerCase();
+        if (local.startsWith('on')) throw new Error('SVG event handlers are not allowed');
+        if (key === 'xmlns' || key.startsWith('xmlns:')) {
+          if (!svgNamespaces.has(svgText(value))) throw new Error('SVG has an outside namespace');
+        } else if (['href', 'src', 'poster', 'data'].includes(local)) {
+          svgReference(value);
+          if (tag === 'use' && local === 'href' && svgText(value).startsWith('#')) node.href = svgText(value).slice(1);
+        }
+        else if (local === 'style') svgStyle(value);
+        else if (/\burl\s*\(/i.test(cssText(value))) svgStyle(value);
+        else if (/(?:javascript|vbscript)\s*:/i.test(cssText(value))) throw new Error('SVG contains an executable reference');
+      }
+      if (attrs.id && !ids.has(svgText(attrs.id))) ids.set(svgText(attrs.id), node);
+      if (stack.length) stack.at(-1).node.children.push(node);
+      if (!stack.length) {
+        if (root || tag !== 'svg') throw new Error('SVG root must be an svg element');
+        root = { attrs, node };
+      }
+      if (!self) stack.push({ name, tag, node });
+    }
+    position = end + 1;
+  }
+  if (!root || stack.length) throw new Error('SVG has an unclosed element or no root');
+  svgUseCost(root.node, ids);
+  return { viewBox: svgDimensions(root) };
+}
+
+/** The original SVG bytes, as an isolated image URL; never inline vendor markup. */
+export function svgImageUrl(source) {
+  if (svgUrls.has(source)) return svgUrls.get(source);
+  const bytes = new TextEncoder().encode(source);
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 8192) binary += String.fromCharCode(...bytes.subarray(index, index + 8192));
+  const url = `data:image/svg+xml;base64,${globalThis.btoa(binary)}`;
+  svgUrls.set(source, url);
+  if (svgUrls.size > 2048) svgUrls.delete(svgUrls.keys().next().value);
+  return url;
 }
 
 /** UTF-8 bytes, including surrogate pairs, without requiring a host encoder. */
@@ -203,7 +449,7 @@ function cloneData(value) {
     return { error: 'pack: must be JSON-serialisable data' };
   }
   if (typeof text !== 'string') return { error: 'pack: must be an object' };
-  if (packByteLength(text) > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
+  if (!(value?.iconSet?.provider && value.iconSet.fragment !== true) && packByteLength(text) > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
   return { data: JSON.parse(text) };
 }
 
@@ -297,21 +543,41 @@ function inspectPaint(path, at, fail) {
   return paint;
 }
 
-function inspectPath(path, at, names, fail, budget) {
+function inspectPath(path, at, names, fail, budget, stored = false) {
   if (!isRecord(path)) {
     fail(at, 'must be an object');
     return undefined;
   }
   unknownKeys(path, pathKeys, at, fail);
   const paint = inspectPaint(path, at, fail);
-  if ((path.d === undefined) === (path.icon === undefined)) {
-    fail(at, 'must declare exactly one of d or icon');
+  if ([path.d, path.icon, path.svg].filter(value => value !== undefined).length !== 1) {
+    fail(at, 'must declare exactly one of d or icon (or svg)');
     return undefined;
   }
   if (path.d !== undefined) {
-    if (path.frame !== undefined) fail(`${at}.frame`, 'applies only to icon paths');
+    if (path.frame !== undefined) fail(`${at}.frame`, 'applies only to icon and svg paths');
+    if (path.tile !== undefined) fail(`${at}.tile`, 'applies only to svg paths');
+    if (path.darkSvg !== undefined) fail(`${at}.darkSvg`, 'applies only to svg paths');
     return { commands: inspectCommands(path.d, `${at}.d`, names, fail), paint };
   }
+  if (path.tile !== undefined && typeof path.tile !== 'boolean') fail(`${at}.tile`, 'must be a boolean');
+  if (path.svg !== undefined) {
+    let info;
+    try { info = stored ? { viewBox: storedSvgDimensions(path.svg) } : inspectIconSvg(path.svg); }
+    catch (error) { fail(`${at}.svg`, error.message); return undefined; }
+    if (!stored) budget.svg += packByteLength(path.svg);
+    let dark;
+    if (path.darkSvg !== undefined) {
+      try { dark = stored ? { viewBox: storedSvgDimensions(path.darkSvg) } : inspectIconSvg(path.darkSvg); }
+      catch (error) { fail(`${at}.darkSvg`, error.message); }
+      if (!stored && typeof path.darkSvg === 'string') budget.svg += packByteLength(path.darkSvg);
+    }
+    const frame = path.frame === undefined ? undefined : inspectBox(path.frame, `${at}.frame`, names, fail);
+    return { svg: path.svg, viewBox: info.viewBox, ...(dark ? { darkSvg: path.darkSvg, darkViewBox: dark.viewBox } : {}),
+      tile: path.tile === true, frame, paint };
+  }
+  if (path.tile !== undefined) fail(`${at}.tile`, 'applies only to svg paths');
+  if (path.darkSvg !== undefined) fail(`${at}.darkSvg`, 'applies only to svg paths');
   const icon = path.icon;
   const viewBox = icon?.viewBox;
   if (!isRecord(icon) || !Array.isArray(viewBox) || viewBox.length !== 4 || !viewBox.every(value => inRange(value, -maxExtent, maxExtent))
@@ -363,7 +629,7 @@ function inspectStyle(style, at, fail) {
   return undefined;
 }
 
-function inspectShape(shape, at, categories, fail, budget) {
+function inspectShape(shape, at, categories, fail, budget, stored = false) {
   if (!isRecord(shape)) {
     fail(at, 'must be an object');
     return undefined;
@@ -371,6 +637,7 @@ function inspectShape(shape, at, categories, fail, budget) {
   unknownKeys(shape, shapeKeys, at, fail);
   if (!matches(shape.id, namePattern)) fail(`${at}.id`, 'must match [a-z][a-z0-9-]{0,31}');
   if (!isLabel(shape.name)) fail(`${at}.name`, `must be text of at most ${packLimits.label} characters`);
+  if (shape.fullName !== undefined && !isLabel(shape.fullName)) fail(`${at}.fullName`, `must be text of at most ${packLimits.label} characters`);
   if (!categories.has(shape.category)) fail(`${at}.category`, 'must name a declared category');
   if (shape.keywords !== undefined && (!Array.isArray(shape.keywords) || shape.keywords.length > packLimits.keywords
     || !shape.keywords.every(keyword => isLabel(keyword, packLimits.keyword)))) {
@@ -391,7 +658,7 @@ function inspectShape(shape, at, categories, fail, budget) {
     fail(`${at}.geometry`, `must be a list of 1 to ${packLimits.paths} paths`);
     return undefined;
   }
-  const paths = shape.geometry.map((path, index) => inspectPath(path, `${at}.geometry[${index}]`, names, fail, budget));
+  const paths = shape.geometry.map((path, index) => inspectPath(path, `${at}.geometry[${index}]`, names, fail, budget, stored));
   const seen = new Set();
   let ports = [];
   if (shape.ports !== undefined) {
@@ -399,15 +666,15 @@ function inspectShape(shape, at, categories, fail, budget) {
     else ports = shape.ports.map((port, index) => inspectPort(port, `${at}.ports[${index}]`, names, fail, seen));
   }
   const textBox = inspectBox(shape.textBox ?? defaultTextBox, `${at}.textBox`, names, fail);
-  return { params, paths, ports, textBox, outline: shape.outline === 'box' || paths[0]?.icon ? 'box' : 'path' };
+  return { params, paths, ports, textBox, outline: shape.outline === 'box' || paths[0]?.icon || paths[0]?.svg ? 'box' : 'path' };
 }
 
-function inspectPack(input) {
+function inspectPack(input, stored = false) {
   const errors = [];
   const fail = (path, message) => {
     errors.push(`${path}: ${message}`);
   };
-  const { data: pack, error } = cloneData(input);
+  const { data: pack, error } = stored ? { data: input } : cloneData(input);
   if (error) return { errors: [error] };
   if (!isRecord(pack)) return { errors: ['pack: must be an object'] };
   unknownKeys(pack, packKeys, 'pack', fail);
@@ -417,6 +684,14 @@ function inspectPack(input) {
     if (!isLabel(pack[key])) fail(key, `must be text of at most ${packLimits.label} characters`);
   }
   if (pack.description !== undefined && !isLabel(pack.description, 400)) fail('description', 'must be text of at most 400 characters');
+  if (pack.iconSet !== undefined) {
+    if (!isRecord(pack.iconSet)) fail('iconSet', 'must declare a provider and optional fragment');
+    else {
+      unknownKeys(pack.iconSet, new Set(['provider', 'fragment']), 'iconSet', fail);
+      if (!['azure', 'aws', 'google'].includes(pack.iconSet.provider)) fail('iconSet.provider', 'must be azure, aws or google');
+      if (pack.iconSet.fragment !== undefined && typeof pack.iconSet.fragment !== 'boolean') fail('iconSet.fragment', 'must be a boolean');
+    }
+  }
   const categories = new Set();
   if (!Array.isArray(pack.categories) || !pack.categories.length || pack.categories.length > packLimits.categories) {
     fail('categories', `must be a list of 1 to ${packLimits.categories} categories`);
@@ -433,16 +708,17 @@ function inspectPack(input) {
     fail('shapes', `must be a list of 1 to ${packLimits.shapes} shapes`);
     return { errors };
   }
-  const budget = { icon: 0 };
+  const budget = { icon: 0, svg: 0 };
   const ids = new Set();
   const compiled = pack.shapes.map((shape, index) => {
     if (typeof shape?.id === 'string') {
       if (ids.has(shape.id)) fail(`shapes[${index}].id`, `repeats shape "${shape.id}"`);
       ids.add(shape.id);
     }
-    return inspectShape(shape, `shapes[${index}]`, categories, fail, budget);
+    return inspectShape(shape, `shapes[${index}]`, categories, fail, budget, stored);
   });
   if (budget.icon > packLimits.iconTotal) fail('shapes', `icon paths must total at most ${packLimits.iconTotal} characters`);
+  if (budget.svg > packLimits.svgTotal) fail('shapes', `SVG artwork must total at most ${packLimits.svgTotal} bytes`);
   return { errors, pack, compiled };
 }
 
@@ -484,7 +760,7 @@ export function registerPack(pack) {
     const more = errors.length > 5 ? `; and ${errors.length - 5} more` : '';
     throw new Error(`Invalid shape pack ${label}: ${errors.slice(0, 5).join('; ')}${more}`);
   }
-  if (packs.has(data.id)) throw new Error(`Shape pack "${data.id}" is already registered`);
+  if (packs.has(data.id) || deviceIconPacks.has(data.id) || projectIconPacks.has(data.id)) throw new Error(`Shape pack "${data.id}" is already registered`);
   const entries = data.shapes.map((shape, index) => {
     const ref = canonicalRef(data.id, shape.id);
     const resolved = deepFreeze({ ...shape, ref, pack: data.id });
@@ -509,6 +785,64 @@ export function unregisterPack(id) {
   return true;
 }
 
+function registeredIconPack(pack, stored = false) {
+  const { errors, pack: data, compiled } = inspectPack(pack, stored);
+  if (errors.length) throw new Error(`Invalid icon set: ${errors.slice(0, 5).join('; ')}`);
+  if (!data.iconSet || packs.has(data.id)) throw new Error(`Icon set "${data.id}" needs iconSet metadata and an unoccupied pack ID`);
+  const entries = data.shapes.map((shape, index) => ({ ref: `${data.id}.${shape.id}`, shape: deepFreeze({ ...shape, ref: `${data.id}.${shape.id}`, pack: data.id }), compiled: compiled[index] }));
+  return { source: data, pack: deepFreeze({ ...data, shapes: entries.map(entry => entry.shape) }), entries };
+}
+
+function iconRegistry() {
+  iconShapes.clear();
+  for (const id of new Set([...deviceIconPacks.keys(), ...projectIconPacks.keys()])) {
+    const device = deviceIconPacks.get(id);
+    const project = projectIconPacks.get(id);
+    const base = device?.pack ?? project.pack;
+    for (const entry of [...(device?.entries ?? []), ...(project?.entries ?? [])]) iconShapes.set(entry.ref, entry);
+    if (device && project) {
+      const categories = new Map(device.pack.categories.map(category => [category.id, category]));
+      for (const category of project.pack.categories) if (!categories.has(category.id)) categories.set(category.id, category);
+      const shapes = new Map(device.pack.shapes.map(shape => [shape.id, shape]));
+      for (const shape of project.pack.shapes) shapes.set(shape.id, shape);
+      iconShapes.set(id, { pack: deepFreeze({ ...base, categories: [...categories.values()], shapes: [...shapes.values()] }) });
+    } else iconShapes.set(id, { pack: base });
+  }
+  geometryCache.clear();
+  registryVersion++;
+}
+
+/** Device sets are global to this host; project fragments can overlay matching refs without removing them. */
+export function registerDeviceIconPack(pack, { stored = false } = {}) {
+  const registered = registeredIconPack(pack, stored);
+  deviceIconPacks.set(registered.pack.id, registered);
+  iconRegistry();
+  return registered.pack;
+}
+
+export function unregisterDeviceIconPack(id) {
+  if (!deviceIconPacks.delete(id)) return false;
+  iconRegistry();
+  return true;
+}
+
+export function registerProjectIconPack(pack, { stored = false } = {}) {
+  const registered = registeredIconPack(pack, stored);
+  projectIconPacks.set(registered.pack.id, registered);
+  iconRegistry();
+  return registered.pack;
+}
+
+export function projectIconPack(id) {
+  return projectIconPacks.get(id)?.source ?? null;
+}
+
+export function unregisterProjectIconPack(id) {
+  if (!projectIconPacks.delete(id)) return false;
+  iconRegistry();
+  return true;
+}
+
 /** Changes when a pack is registered or removed, so geometry caches can invalidate without copying a drawing. */
 export function packRegistryVersion() {
   return registryVersion;
@@ -516,12 +850,18 @@ export function packRegistryVersion() {
 
 /** Registered packs in registration order; each shape carries its canonical `ref`. */
 export function listPacks() {
-  return [...packs.values()];
+  return [...packs.values(), ...[...new Set([...deviceIconPacks.keys(), ...projectIconPacks.keys()])].map(id => iconShapes.get(id).pack)];
+}
+
+export function listDeviceIconPacks() {
+  return [...deviceIconPacks.values()].map(entry => entry.pack);
 }
 
 function entryOf(ref) {
   if (typeof ref !== 'string') return undefined;
-  return shapes.get(Object.hasOwn(classicShapeRefs, ref) ? classicShapeRefs[ref] : ref);
+  const key = Object.hasOwn(classicShapeRefs, ref) ? classicShapeRefs[ref] : ref;
+  if (shapes.has(key)) return shapes.get(key);
+  return iconShapes.get(key)?.shape ? iconShapes.get(key) : undefined;
 }
 
 /** The frozen shape definition for a ref such as `rect` or `flowchart.document`, or undefined. */
@@ -759,6 +1099,23 @@ function evaluateGeometry(compiled, width, height, scope) {
   const numeric = [];
   const paths = compiled.paths.map(path => {
     const output = { d: '', ...path.paint };
+    if (path.svg) {
+      const [fx, fy, fw, fh] = path.frame ? path.frame.map(fn => fn(scope)) : [0, 0, width, height];
+      const [, , vw, vh] = path.viewBox;
+      const scale = Math.max(0, Math.min(fw / vw, fh / vh));
+      output.svg = path.svg;
+      if (path.darkSvg) {
+        output.darkSvg = path.darkSvg;
+        const [, , dw, dh] = path.darkViewBox;
+        const darkScale = Math.max(0, Math.min(fw / dw, fh / dh));
+        output.darkImage = { x: round(fx + (fw - dw * darkScale) / 2), y: round(fy + (fh - dh * darkScale) / 2),
+          width: round(dw * darkScale), height: round(dh * darkScale) };
+      }
+      output.tile = path.tile;
+      output.image = { x: round(fx + (fw - vw * scale) / 2), y: round(fy + (fh - vh * scale) / 2),
+        width: round(vw * scale), height: round(vh * scale) };
+      return output;
+    }
     if (path.icon) {
       const [fx, fy, fw, fh] = path.frame ? path.frame.map(fn => fn(scope)) : [0, 0, width, height];
       const [vx, vy, vw, vh] = path.icon.viewBox;
@@ -775,7 +1132,7 @@ function evaluateGeometry(compiled, width, height, scope) {
     output.d = pathData(commands);
     return output;
   });
-  const outline = compiled.outline === 'box' ? boxOutline(width, height) : outlineOf(numeric[0], width, height);
+  const outline = compiled.outline === 'box' || !numeric[0] ? boxOutline(width, height) : outlineOf(numeric[0], width, height);
   const centre = [width / 2, height / 2];
   const explicit = new Map(compiled.ports.map(port => [port.id, port]));
   const ports = Object.entries(sides).map(([id, direction]) => {
@@ -825,7 +1182,7 @@ export function shapeGeometryOf(object) {
 
 function searchScore(shape, packName, categoryName, token) {
   const name = shape.name.toLowerCase();
-  const keywords = (shape.keywords ?? []).map(keyword => keyword.toLowerCase());
+  const keywords = [...(shape.keywords ?? []), ...(shape.fullName ? [shape.fullName] : [])].map(keyword => keyword.toLowerCase());
   if (name === token || shape.id === token) return 100;
   if (name.startsWith(token) || shape.id.startsWith(token)) return 70;
   if (name.split(/[^a-z0-9]+/).some(word => word.startsWith(token))) return 55;

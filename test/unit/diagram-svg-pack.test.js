@@ -3,7 +3,7 @@ const test = require('node:test');
 const { svgDocument, svgFixture, svgPath } = require('../fixtures/diagram-svg-fixtures.js');
 
 const modulePath = '../../scripts/diagram-svg-pack.mjs';
-const convert = async (source, options) => (await import(modulePath)).convertSvg(source, options);
+const convert = async (source, options) => (await import(modulePath)).convertSvg(source, { paths: true, ...options });
 
 test('each supported SVG element is translated to bounded icon geometry', async () => {
   const result = await convert(svgFixture('elements'));

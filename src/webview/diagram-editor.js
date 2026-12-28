@@ -53,7 +53,7 @@
     studio.store = store;
     const packs = model.createDiagramPackManager({
       registry: model, builtIns: model.builtInShapePacks,
-      request,
+      request, project: () => root.LedgerBoardDiagramLinksProject,
       storage: {
         getItem: (key) => root.localStorage?.getItem(key),
         setItem: (key, value) => {
@@ -97,6 +97,9 @@
     let sampleContext = null;
     const sampleContexts = new Map();
     let realChanged = false;
+    let iconSharing = null;
+    const sharedIcons = new Set();
+    let iconFailure = "";
     const printHost = document.getElementById("studioPrint");
     const printMedia = root.matchMedia?.("print");
 
@@ -140,6 +143,8 @@
       openVersion,
       openProposalReview,
       request,
+      loadIcons: loadDeviceIcons,
+      shareIcons: afterIconShare,
       confirmDiscard,
       createNew,
       current,
@@ -290,7 +295,40 @@
 
     function show() {
       mountCanvas();
-      if (!sampleMode && document.body.dataset.sample !== "true") void packs.refresh();
+      if (!sampleMode && document.body.dataset.sample !== "true") {
+        void packs.refresh();
+      }
+    }
+
+    function loadDeviceIcons(providers) {
+      const assets = root.LedgerBoardDiagramAssets;
+      if (!assets?.loadIconStore) return Promise.resolve();
+      const api = assets.loadIconStore();
+      return api.loadDeviceIconPacks(api.createIconDeviceStore({ request, standalone }), providers).then(() => store.emit("packs"));
+    }
+
+    function shareIcons() {
+      if (sampleMode || !file?.gallery || !doc() || !model.ensureIconFragments) return Promise.resolve();
+      const refs = Object.values(doc().pages ?? {}).flatMap(page => Object.values(page.objects ?? {}))
+        .filter(object => object.kind === "shape" && /^(?:azure|aws|google)-icons\./.test(object.shape) && model.resolveShape(object.shape))
+        .map(object => object.shape).filter(ref => !sharedIcons.has(ref));
+      if (!refs.length) return iconSharing ?? Promise.resolve();
+      if (iconSharing) return iconSharing.then(shareIcons);
+      iconSharing = model.ensureIconFragments(refs, { request, manager: packs }).then(() => {
+        for (const ref of refs) sharedIcons.add(ref);
+        iconFailure = "";
+        model.invalidateProjectIconFragments?.({ clearRegistry: false });
+      }).finally(() => { iconSharing = null; });
+      return iconSharing;
+    }
+
+    function afterIconShare() {
+      return shareIcons().catch(error => {
+        if (iconFailure !== error.message) {
+          iconFailure = error.message;
+          showToast("The drawing is saved, but an icon could not be shared. LedgerBoard will try again.", "warning");
+        }
+      });
     }
 
     // ---- Messages -------------------------------------------------------
@@ -322,13 +360,30 @@
       if (!banner) return;
       const document = store.getState().document;
       const missing = packs.state().ready ? model.missingShapePacks(document, model) : [];
-      const signature = missing.join("\n");
+      const refs = new Map();
+      for (const page of Object.values(document?.pages ?? {})) for (const object of Object.values(page.objects ?? {})) {
+        if (object.kind !== "shape" || typeof object.shape !== "string" || model.resolveShape(object.shape)) continue;
+        const id = object.shape.split(".")[0];
+        if (!refs.has(id)) refs.set(id, new Set());
+        refs.get(id).add(object.shape);
+      }
+      const signature = missing.map(id => `${id}:${refs.get(id)?.size ?? 0}`).join("\n");
       if (signature === missingPackSignature && (!signature || banner.has("missing-packs"))) return;
       missingPackSignature = signature;
       if (!missing.length) { banner.hide("missing-packs"); return; }
+      const official = missing.filter(id => /^(?:azure|aws|google)-icons$/.test(id));
+      const names = { 'azure-icons': 'Azure', 'aws-icons': 'AWS', 'google-icons': 'Google Cloud' };
+      const vendors = { 'azure-icons': 'Microsoft’s', 'aws-icons': 'Amazon’s', 'google-icons': 'Google Cloud’s' };
+      const counts = official.map(id => `${refs.get(id)?.size ?? 1} ${names[id]} ${(refs.get(id)?.size ?? 1) === 1 ? 'icon' : 'icons'}`);
+      const total = official.reduce((count, id) => count + (refs.get(id)?.size ?? 1), 0);
+      const message = official.length
+        ? `${counts.join(' and ')} ${total === 1 ? 'is' : 'are'} missing on this computer. Add ${official.length === 1 ? vendors[official[0]] : 'the official'} icons to see ${total === 1 ? 'it' : 'them'}.`
+        : `Some shape packs are missing: ${missing.join(", ")}. Drawings keep their placeholders.`;
       banner.show("missing-packs", {
-        tone: "warning", message: `Missing shape packs: ${missing.join(", ")}. Drawings keep their placeholders.`,
-        actions: [{ label: "Manage packs…", primary: true, onSelect: () => studio.packsUi?.open({ manager: packs, announce, standalone, missing }) }],
+        tone: "warning", message,
+        actions: official.length ? official.map((id, index) => ({ label: index ? `Add ${names[id]} icons` : "Add icons", primary: index === 0,
+          onSelect: () => { void studio.library?.addIcons?.(id.split("-")[0], { manager: packs, announce, showToast, standalone }).catch(fail); } }))
+          : [{ label: "Manage packs…", primary: true, onSelect: () => studio.packsUi?.open({ manager: packs, announce, standalone, missing }) }],
       });
     }
 
@@ -774,6 +829,7 @@
           savedSource = accepted;
           savedDocument = result.renames ? renamedDocument(written, result.renames) : written;
           savedAt = Date.now();
+          void afterIconShare();
           return true;
         }
         const message = result.message || "The diagram was not saved.";
@@ -792,7 +848,9 @@
     async function flush() {
       if (samplePaused()) return { ok: false, reason: "sample" };
       store.pending.flushAll();
-      return settle();
+      const result = await settle();
+      if (result.ok && iconSharing) await afterIconShare();
+      return result;
     }
 
     /** Waits for autosave to write everything it can after pending inputs were committed. */
@@ -1048,6 +1106,7 @@
     }
 
     function loadDocument(next, hostFile, saved, { keepSelection = false } = {}) {
+      sharedIcons.clear();
       loadToken++;
       changeSequence++;
       root.clearTimeout(autosaveTimer);
@@ -1072,6 +1131,11 @@
       scheduleAutosave();
       watchFile();
       onStateChange();
+      if (Object.values(next.pages ?? {}).some(page => Object.values(page.objects ?? {}).some(object => /^(?:azure|aws|google)-icons\./.test(object.shape)))) {
+        const providers = [...new Set(Object.values(next.pages ?? {}).flatMap(page => Object.values(page.objects ?? {}))
+          .map(object => object.shape?.split('-')[0]).filter(provider => ['azure', 'aws', 'google'].includes(provider)))];
+        void packs.refresh().then(() => loadDeviceIcons(providers)).then(afterIconShare).catch(fail);
+      }
     }
 
     /**
@@ -2053,8 +2117,35 @@
     }
 
     async function rasterizePng({ width, height, svg }) {
+      const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
+      const outer = parsed.documentElement;
+      const images = [...outer.querySelectorAll("image")];
+      const ratio = Math.max(1, width / (Number(outer.getAttribute("width")) || width));
+      const rasterized = new Map();
+      for (const node of images) {
+        const href = node.getAttribute("href") || node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+        if (!href?.startsWith("data:image/svg+xml;base64,")) continue;
+        const w = Math.max(1, Math.ceil((Number(node.getAttribute("width")) || 1) * ratio));
+        const h = Math.max(1, Math.ceil((Number(node.getAttribute("height")) || 1) * ratio));
+        const key = `${href}:${w}:${h}`;
+        if (!rasterized.has(key)) {
+          const picture = new Image();
+          picture.src = href;
+          await picture.decode();
+          const art = document.createElement("canvas");
+          art.width = w;
+          art.height = h;
+          const ink = art.getContext("2d");
+          if (!ink) throw new Error("PNG rendering is unavailable in this editor.");
+          ink.drawImage(picture, 0, 0, w, h);
+          rasterized.set(key, art.toDataURL("image/png"));
+        }
+        const url = rasterized.get(key);
+        node.setAttribute("href", url);
+        if (node.hasAttributeNS("http://www.w3.org/1999/xlink", "href")) node.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", url);
+      }
       const image = new Image();
-      image.src = svgDataUrl(svg);
+      image.src = svgDataUrl(images.length ? new XMLSerializer().serializeToString(outer) : svg);
       await image.decode();
       const canvas = document.createElement("canvas");
       canvas.width = width;

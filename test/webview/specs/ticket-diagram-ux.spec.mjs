@@ -369,7 +369,7 @@ for (const viewport of [phone, { width: 360, height: 640 }]) {
         };
       });
     });
-    for (const [provider, name] of [['shapes', 'Shapes'], ['azure', 'Azure'], ['aws', 'AWS'], ['google', 'Google']]) {
+    for (const [provider, name] of [['shapes', 'Shapes'], ['azure', 'Azure'], ['aws', 'AWS'], ['google', 'Google Cloud']]) {
       await tabs.getByRole('tab', { name, exact: true }).click();
       await expect.poll(async () => (await row()).filter((item) => item.name && item.left >= item.bodyLeft - 1
         && item.right <= item.bodyRight + 1 && item.top >= item.bodyTop - 1 && item.labelBottom <= item.bodyBottom + 1).length)

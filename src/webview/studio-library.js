@@ -79,7 +79,9 @@
         return svg;
       }
       const plan = m.libraryPreview(ref, { cell, padding, strokeWidth, fill });
-      const record = plan && m.renderObject(plan.page, "preview", { theme: m.libraryPreviewTheme });
+      const dark = root.LedgerBoardDiagramLinks?.prefersDark?.() === true;
+      const theme = dark && m.darkTheme ? { ...m.libraryPreviewTheme, background: m.darkTheme.background } : m.libraryPreviewTheme;
+      const record = plan && m.renderObject(plan.page, "preview", { theme });
       if (!record) throw new Error(`No preview for ${ref}`);
       svg.append(recordToSvg(record));
     } catch {
@@ -92,13 +94,63 @@
 
   /** A cached, cloned preview of `ref` drawn in a `cell`-unit square. */
   function preview(ref, version, cell = CELL, options) {
-    const key = `${ref}@${version}|${cell}|${options?.padding ?? 3}|${options?.strokeWidth ?? 1.5}|${options?.fill ?? ""}`;
+    const key = `${ref}@${version}|${cell}|${options?.padding ?? 3}|${options?.strokeWidth ?? 1.5}|${options?.fill ?? ""}|${root.LedgerBoardDiagramLinks?.prefersDark?.() === true}`;
     if (!previews.has(key)) previews.set(key, buildPreview(ref, cell, options));
     return previews.get(key).cloneNode(true);
   }
 
   function packVersion(entry) {
     return model().listPacks().find((pack) => pack.id === entry.pack)?.version ?? "0";
+  }
+
+  function browserIconFiles(folder = false) {
+    const { el } = dom();
+    const input = el("input", { type: "file", accept: folder ? undefined : ".zip", multiple: !folder, hidden: true,
+      "aria-hidden": "true", tabindex: "-1", ...(folder ? { webkitdirectory: true } : {}) });
+    document.body.append(input);
+    return new Promise(resolve => {
+      input.addEventListener("change", () => {
+        const files = [...(input.files ?? [])];
+        input.remove();
+        resolve(files);
+      }, { once: true });
+      input.addEventListener("cancel", () => { input.remove(); resolve([]); }, { once: true });
+      input.click();
+    });
+  }
+
+  async function addIcons(provider, { manager, standalone = false, announce = () => undefined, showToast = () => undefined, folder = false } = {}) {
+    const assets = root.LedgerBoardDiagramAssets;
+    const files = assets.loadProjectFiles();
+    const model = assets.loadIconSets();
+    let inputs;
+    if (!standalone && manager?.pickIcons) {
+      const reply = await manager.pickIcons(provider, folder);
+      if (reply?.cancelled) return;
+      if (reply?.ok) inputs = reply.inputs;
+      else if (reply?.code !== "unsupported") throw new Error(reply?.message || "The icons could not be opened.");
+    }
+    if (!inputs) {
+      const picked = await browserIconFiles(folder);
+      if (!picked.length) return;
+      if (folder) inputs = [{ provider, files: picked.map(file => ({ path: file.webkitRelativePath || file.name, file })) }];
+      else inputs = picked.map(file => ({ file, provider }));
+    }
+    const device = model.createIconDeviceStore({ request: (type, data) => manager?.request?.(type, data), standalone });
+    const progress = ({ current, total, added }) => {
+      if (added) return;
+      if (current % 16 === 0 || current === 0) announce(`Reading icons: ${current} of ${total}…`);
+    };
+    const result = await model.addIconSets({ provider, inputs, device, progress });
+    if (manager) manager.signal?.();
+    void root.LedgerBoardStudio?.editor?.shareIcons?.();
+    for (const item of result) {
+      const message = model.iconMessage(item);
+      announce(message);
+      showToast(message, item.stored === false ? "warning" : "success");
+    }
+    root.LedgerBoardDiagramLinksInvalidate?.();
+    return result;
   }
 
   function mount(ctx = {}) {
@@ -157,11 +209,22 @@
     const tabs = el("div", { class: "studio-lib-tabs", role: "tablist", "aria-label": "Shape libraries" },
       ...[["shapes", "Shapes"], ["azure", "Azure"], ["aws", "AWS"], ["google", "Google"]].map(([key, name]) => el("button", {
         type: "button", role: "tab", class: "studio-lib-tab", "aria-selected": String(key === provider), tabindex: key === provider ? "0" : "-1",
+        ...(key === "google" ? { "aria-label": "Google Cloud" } : {}),
         dataset: { provider: key }, onClick: () => setProvider(key),
       }, name)));
     const packsButton = el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
-      "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Packs…");
-    const cloudNote = el("p", { class: "studio-lib-cloud-note", hidden: true }, "Uses built-in service icons until official icons are added.");
+      "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Shapes and icons");
+    const cloudNote = el("p", { class: "studio-lib-cloud-note", hidden: true });
+    const cloudActions = el("div", { class: "studio-lib-cloud-actions", hidden: true });
+    const cloudHeading = el("strong", {}, "Use the vendor’s own icons");
+    const cloudLink = el("a", { target: "_blank", rel: "noopener noreferrer" }, "Download them");
+    const cloudTerms = el("details", { class: "studio-lib-cloud-terms" }, el("summary", {}, "Terms"), el("p", {}));
+    const cloudFooterTerms = el("details", { class: "studio-lib-cloud-terms", hidden: true }, el("summary", {}, "Terms"), el("p", {}));
+    const cloudAdd = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--primary" }, "Add icons");
+    const cloudFolder = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--ghost" }, "or a folder");
+    const cloudProgress = el("p", { class: "studio-lib-cloud-progress", role: "status", "aria-live": "polite" });
+    cloudActions.append(cloudHeading, el("p", {}, "1. ", cloudLink), el("p", { class: "studio-lib-cloud-step" }, "2. Add the ZIP"),
+      el("div", { class: "studio-lib-cloud-buttons" }, cloudAdd, cloudFolder), cloudTerms);
     const searchField = el("div", { class: "studio-lib-search-field" },
       icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
       el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton);
@@ -170,8 +233,8 @@
     const recentSection = el("section", { class: "studio-lib-section", dataset: { section: "recent" }, hidden: true });
     const resultsSection = el("section", { class: "studio-lib-section studio-lib-results", dataset: { section: "results" }, hidden: true, "aria-live": "off" });
     const packsHost = el("div", { class: "studio-lib-packs" });
-    const body = el("div", { class: "studio-lib-body studio-scroll", id: `${id}Body` }, recentSection, resultsSection, packsHost);
-    const footer = el("div", { class: "studio-lib-footer" }, cloudNote, packsButton);
+    const body = el("div", { class: "studio-lib-body studio-scroll", id: `${id}Body` }, cloudActions, cloudProgress, recentSection, resultsSection, packsHost);
+    const footer = el("div", { class: "studio-lib-footer" }, cloudNote, cloudFooterTerms, packsButton);
     const wrapper = el("div", { class: "studio-lib" }, head, body, footer);
     clear(container).append(wrapper);
     container.classList.add("studio-lib-panel");
@@ -198,8 +261,9 @@
       const entry = entries.get(button.dataset.key ?? button.dataset.ref);
       if (entry) {
         const service = entry.ref?.startsWith("services.");
-        holder.append(preview(entry.ref, packVersion(entry), service ? 56 : CELL, {
-          ...(service ? { padding: 1 } : {}),
+        const official = /^(?:azure|aws|google)-icons\./.test(entry.ref);
+        holder.append(preview(entry.ref, packVersion(entry), official || service ? 64 : CELL, {
+          ...(official ? { padding: 0.5 } : service ? { padding: 1 } : {}),
           ...(entry.fill ? { fill: entry.fill } : {}),
         }));
       }
@@ -210,7 +274,7 @@
       entries.set(key, entry);
       const label = m.libraryEntryLabel(entry);
       const button = el("button", {
-        type: "button", class: "studio-lib-item", draggable: "true", tabindex: "-1", title: `${entry.name} — ${entry.packName}`,
+        type: "button", class: "studio-lib-item", draggable: "true", tabindex: "-1", title: `${entry.fullName ?? entry.name} — ${entry.packName}`,
         "aria-label": label, dataset: { ref: entry.ref, key, nav: "item", ...(entry.text !== undefined ? { text: entry.text } : {}) },
       }, el("span", { class: "studio-lib-preview", "aria-hidden": "true" }), el("span", { class: "studio-lib-name", "aria-hidden": "true" }, entry.name));
       if (observer) observer.observe(button);
@@ -242,11 +306,11 @@
       ];
     }
 
-    function toggle({ key, label, count, level, region, thumb, onOpen, fallback = true }) {
+    function toggle({ key, label, count, level, region, thumb, onOpen, fallback = true, accessible }) {
       const open = phone || isExpanded(key, fallback);
       const button = el("button", {
         type: "button", class: `studio-lib-toggle studio-lib-toggle--${level}`, "aria-expanded": String(open), tabindex: "-1",
-        "aria-controls": region.id, dataset: { nav: "header", key },
+        "aria-controls": region.id, ...(accessible ? { "aria-label": accessible } : {}), dataset: { nav: "header", key },
       },
       icon("chevron-right", { size: 14, className: "studio-lib-chevron" }),
       thumb ?? null,
@@ -269,10 +333,58 @@
     function syncPhoneLayout() {
       const parent = phone ? searchRow : footer;
       if (packsButton.parentElement !== parent) parent.append(packsButton);
-      footer.hidden = phone;
-      cloudNote.hidden = phone || provider === "shapes";
+      const actionsParent = phone ? footer : body;
+      if (cloudActions.parentElement !== actionsParent) actionsParent.prepend(cloudActions);
+      footer.hidden = phone && (provider === "shapes" || Boolean(query) && !installed());
+      cloudNote.hidden = provider === "shapes" || !installed();
+      cloudActions.hidden = provider === "shapes" || Boolean(query) || installed();
       recentSection.hidden = phone || Boolean(query) || !recentSection.querySelector("[data-nav='item']");
     }
+
+    function installed() {
+      return provider !== "shapes" && m.listDeviceIconPacks().some(pack => pack.id === `${provider}-icons`);
+    }
+
+    function cloudInfo() {
+      if (provider === "shapes") return;
+      const model = m.iconProviders?.[provider];
+      if (!model) return;
+      cloudLink.href = model.url;
+      cloudLink.setAttribute("aria-label", `Download them: official ${model.name} icons`);
+      cloudHeading.textContent = provider === "azure" ? "Use Microsoft’s own icons" : provider === "aws" ? "Use Amazon’s own icons" : "Use Google Cloud’s own icons";
+      cloudTerms.querySelector("p").textContent = model.terms;
+      cloudFooterTerms.querySelector("p").textContent = model.terms;
+    }
+
+    function iconLoadError(error) {
+      const message = error?.message || "The icon sets on this device could not be read. Add the ZIP again.";
+      cloudProgress.textContent = message;
+      announce(message);
+    }
+
+    async function pickIcons(folder = false) {
+      cloudAdd.disabled = true;
+      cloudFolder.disabled = true;
+      cloudProgress.textContent = "Reading icons…";
+      try {
+        const result = await addIcons(provider, { manager, standalone: ctx.standalone, folder, showToast: ctx.showToast, announce: (text) => {
+          cloudProgress.textContent = text;
+          announce(text);
+        } });
+        const temporary = result?.find(item => item.stored === false);
+        if (temporary) cloudProgress.textContent = root.LedgerBoardDiagram.iconMessage(temporary);
+        else if (!result || result.length) cloudProgress.textContent = "";
+        refreshIfChanged();
+      } catch (error) {
+        cloudProgress.textContent = error.message ?? String(error);
+        announce(cloudProgress.textContent);
+      } finally {
+        cloudAdd.disabled = false;
+        cloudFolder.disabled = false;
+      }
+    }
+    cloudAdd.addEventListener("click", () => void pickIcons());
+    cloudFolder.addEventListener("click", () => void pickIcons(true));
 
     function packThumb(section) {
       const first = section.groups[0]?.shapes[0];
@@ -329,7 +441,7 @@
           return left < 0 ? right < 0 ? 0 : 1 : right < 0 ? -1 : left - right;
         });
       } catch (error) {
-        return [{ id: "packs", name: "Shape packs", count: 0, groups: [], error: `Packs could not be read: ${error.message}` }];
+        return [{ id: "packs", name: "Shapes and icons", count: 0, groups: [], error: `Packs could not be read: ${error.message}` }];
       }
     }
 
@@ -342,8 +454,15 @@
         region.append(grid(group.shapes, group.name));
       };
       const node = el("section", { class: "studio-lib-section studio-lib-cloud-group", dataset: { section: key } },
-        toggle({ key, label: group.name, level: "pack", region, onOpen: fill }), region);
+        toggle({ key, label: group.name, count: group.closed || group.shapes.length > 40 ? group.shapes.length : undefined,
+          level: "pack", region, onOpen: fill, fallback: !group.closed && group.shapes.length <= 40,
+          accessible: group.closed || group.shapes.length > 40 ? `${group.name} ${group.shapes.length} shapes` : undefined }), region);
       return node;
+    }
+
+    function cloudAll(section) {
+      return el("section", { class: "studio-lib-section studio-lib-cloud-all" },
+        el("h2", { class: "studio-lib-heading" }, section.name), ...section.groups.map(cloudSection));
     }
 
     function setProvider(next) {
@@ -355,6 +474,8 @@
         tab.tabIndex = selected ? 0 : -1;
       }
       body.scrollLeft = 0;
+      cloudInfo();
+      if (provider !== "shapes") void ctx.editor?.loadIcons?.([provider]).then(refreshIfChanged).catch(iconLoadError);
       buildPacks();
     }
 
@@ -366,10 +487,16 @@
       } catch {
         packs = [];
       }
-      signature = m.librarySignature(packs, manager?.hiddenIds?.() ?? []);
+      signature = paletteSignature(packs);
       const sections = provider === "shapes" ? readSections() : m.cloudLibrarySections(provider, manager?.palette?.() ?? packs);
+      const installedPack = m.listDeviceIconPacks().find(pack => pack.id === `${provider}-icons`);
+      if (provider !== "shapes") cloudNote.textContent = installedPack
+        ? `${installedPack.shapes.length} official ${m.iconProviders[provider].name} ${installedPack.shapes.length === 1 ? 'icon' : 'icons'}`
+        : "";
+      cloudFooterTerms.hidden = provider === "shapes" || !installedPack;
       const nodes = provider === "shapes" ? [...quickShapes(), ...sections
-        .filter(section => !["azure-groups", "aws-groups", "cloud-boundaries"].includes(section.id)).map(packSection)] : sections.map(cloudSection);
+        .filter(section => !["azure-groups", "aws-groups", "cloud-boundaries"].includes(section.id)).map(packSection)]
+        : sections.map(section => section.all ? cloudAll(section) : cloudSection(section));
       packsHost.classList.toggle("studio-lib-cloud", provider !== "shapes");
       syncPhoneLayout();
       clear(packsHost).append(...nodes);
@@ -384,11 +511,15 @@
     function refreshIfChanged() {
       let current = "";
       try {
-        current = m.librarySignature(m.listPacks(), manager?.hiddenIds?.() ?? []);
+        current = paletteSignature(m.listPacks());
       } catch {
         current = "";
       }
       if (current !== signature) buildPacks();
+    }
+
+    function paletteSignature(packs) {
+      return `${m.librarySignature(packs, manager?.hiddenIds?.() ?? [])}|${m.listDeviceIconPacks().map(pack => `${pack.id}:${pack.shapes.length}`).join(',')}`;
     }
 
     function renderRecents() {
@@ -429,6 +560,8 @@
 
     function setQuery(value, { focus = false } = {}) {
       query = String(value ?? "").trim();
+      if (query) void ctx.editor?.loadIcons?.().then(refreshIfChanged).catch(iconLoadError);
+      cloudActions.hidden = provider === "shapes" || Boolean(query) || installed();
       if (search.value !== value) search.value = value;
       clearButton.hidden = !search.value;
       resultsSection.hidden = !query;
@@ -873,5 +1006,5 @@
     return { api };
   }
 
-  studio.library = Object.freeze({ mount, MIME, MIME_NAME, MIME_KEY });
+  studio.library = Object.freeze({ mount, addIcons, MIME, MIME_NAME, MIME_KEY });
 })(window);

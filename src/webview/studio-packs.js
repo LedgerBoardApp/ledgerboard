@@ -9,14 +9,10 @@
   const active = new WeakMap();
   const dom = () => studio.dom;
   const guides = [
-    { id: "azure", title: "Azure", message: "No Azure icon pack is installed. The built-in Azure groups are boundaries, not service icons. " },
-    { id: "aws", title: "AWS", message: "No AWS icon pack is installed. The built-in AWS groups are boundaries, not service icons. " },
+    { id: "azure", title: "Azure" },
+    { id: "aws", title: "AWS" },
+    { id: "google", title: "Google Cloud" },
   ];
-
-  function hasIconPack(entries, provider) {
-    return entries.some((entry) => entry.status === "Installed" && typeof entry.id === "string"
-      && entry.id !== `${provider}-groups` && (entry.id === provider || entry.id.startsWith(`${provider}-`)));
-  }
 
   function field(label, value) {
     const { el } = dom();
@@ -26,6 +22,10 @@
   function messageList(messages) {
     const { el } = dom();
     return el("ul", { class: "studio-pack-errors" }, messages.slice(0, 5).map((message) => el("li", {}, message)));
+  }
+
+  function firstSwitch(dialog) {
+    return dialog.querySelector("[data-pack-hide]") ?? dialog.querySelector('[data-testid="studio-pack-close"]');
   }
 
   function filePicker() {
@@ -54,23 +54,25 @@
     if (!manager) return null;
     if (active.has(manager)) {
       const dialog = active.get(manager);
-      if (dialog.open) { dialog.focus(); return dialog; }
+      if (dialog.open) { firstSwitch(dialog)?.focus(); return dialog; }
       active.delete(manager);
     }
     const { el, clear } = dom();
     const returnFocus = document.activeElement;
     const dialog = el("dialog", { class: "studio-dialog studio-pack-dialog", "aria-labelledby": "studioPackTitle", "data-testid": "studio-pack-manager" });
     active.set(manager, dialog);
-    const title = el("h2", { id: "studioPackTitle", class: "studio-dialog-title" }, "Shape packs");
-    const intro = el("p", { class: "studio-dialog-text" }, "Built-in and local packs. Files are shared in diagrams/packs/; palette choices stay on this device.");
+    const title = el("h2", { id: "studioPackTitle", class: "studio-dialog-title" }, "Shapes and icons");
+    const intro = el("p", { class: "studio-dialog-text" }, "Show or hide sets on this device. Only the icons used in drawings are shared with the project. Removing a set never changes a drawing.");
     const status = el("p", { class: "studio-pack-status", role: "status" });
     const list = el("div", { class: "studio-pack-list" });
-    const guideItems = guides.map(({ id, title, message }) => {
-      const link = el("a", { href: `https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/${id}.md`,
-        target: "_blank", rel: "noopener noreferrer" }, `${title} icon import guide`);
-      return { id, link, paragraph: el("p", { class: "studio-pack-guide" }, message, link) };
-    });
-    const add = el("button", { type: "button", class: "studio-btn studio-btn--primary", "data-testid": "studio-pack-add" }, "Add pack…");
+    const guide = el("p", { class: "studio-pack-guide" }, "Add Azure, AWS and Google Cloud icons from their tabs. Guides: ");
+    for (const [index, { id, title }] of guides.entries()) {
+      if (index) guide.append(", ");
+      guide.append(el("a", { href: `https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/${id}.md`,
+        target: "_blank", rel: "noopener noreferrer", "aria-label": `${title} icon import guide` }, title));
+    }
+    guide.append(".");
+    const add = el("button", { type: "button", class: "studio-btn studio-btn--ghost", "data-testid": "studio-pack-add" }, "Add pack…");
     const close = el("button", { type: "button", class: "studio-btn", "data-testid": "studio-pack-close" }, "Close");
     const actions = el("div", { class: "studio-dialog-actions" }, add, close);
     let actionError = "";
@@ -90,34 +92,72 @@
       const name = entry.title || entry.name || entry.id;
       const heading = el("h3", { class: "studio-pack-name" }, name);
       const meta = el("dl", { class: "studio-pack-meta" },
-        field("Version", entry.version), field("Shapes", entry.shapes || 0),
+        field("Version", entry.version),
         field("Licence", entry.license), field("Origin", entry.origin));
-      const details = el("div", { class: "studio-pack-details" }, heading, meta);
+      const details = el("div", { class: "studio-pack-details" }, heading,
+        el("p", { class: "studio-pack-filename" }, `${entry.shapes || 0} shapes`), el("details", {}, el("summary", {}, "Details"), meta));
       if (!builtin) details.append(el("p", { class: "studio-pack-filename" }, `packs/${entry.name}`));
       const badge = el("span", { class: "studio-pack-badge" }, builtin ? "Built-in" : entry.status);
       if (entry.errors?.length) details.append(messageList(entry.errors));
       const controls = el("div", { class: "studio-pack-controls" });
       if (builtin || entry.status === "Installed") {
-        const checkbox = el("input", { type: "checkbox", checked: manager.hidden(entry.id), "data-pack-hide": entry.id });
+        const checkbox = el("input", { type: "checkbox", role: "switch", checked: !manager.hidden(entry.id), "data-pack-hide": entry.id });
         checkbox.addEventListener("change", () => {
-          const persistent = manager.hide(entry.id, checkbox.checked);
-          say(`${name} ${checkbox.checked ? "hidden from" : "shown in"} the palette${persistent ? "" : " for this session"}. Drawings still render.`);
+          const persistent = manager.hide(entry.id, !checkbox.checked);
+          say(`${name} ${checkbox.checked ? "shown in" : "hidden from"} the palette${persistent ? "" : " for this session"}. Drawings still render.`);
         });
-        controls.append(el("label", { class: "studio-pack-hide" }, checkbox, "Hide from palette"));
+        controls.append(el("label", { class: "studio-pack-hide" }, checkbox, "Show"));
       }
       if (!builtin) {
         const remove = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--danger",
           "aria-label": `Remove ${name}`, "data-pack-remove": entry.name }, "Remove");
-        remove.addEventListener("click", () => void removePack(entry, name));
+        remove.addEventListener("click", () => { remove.focus(); void removePack(entry, name, remove); });
         controls.append(remove);
       }
       return el("section", { class: "studio-pack-row", "data-pack": entry.id || entry.name }, badge, details, controls);
     }
 
-    function render() {
+    function iconRow(pack, device) {
+      const name = pack.name;
+      const heading = el("h3", { class: "studio-pack-name" }, name);
+      const details = el("div", { class: "studio-pack-details" }, heading,
+        el("p", { class: "studio-pack-filename" }, `${pack.shapes.length} icons`),
+        el("details", {}, el("summary", {}, "Details"), el("dl", { class: "studio-pack-meta" },
+          field("Version", pack.version), field("Licence", pack.license), field("Origin", pack.origin))));
+      const checkbox = el("input", { type: "checkbox", role: "switch", checked: !manager.hidden(pack.id), "data-pack-hide": pack.id });
+      checkbox.addEventListener("change", () => {
+        manager.hide(pack.id, !checkbox.checked);
+        say(`${name} ${checkbox.checked ? "shown in" : "hidden from"} the palette. Drawings still render.`);
+      });
+      const controls = el("div", { class: "studio-pack-controls" }, el("label", { class: "studio-pack-hide" }, checkbox, "Show"));
+      if (device) {
+        const remove = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--danger",
+          "aria-label": `Remove icons from this device: ${name}`, "data-icon-remove": pack.iconSet.provider }, "Remove");
+        remove.addEventListener("click", async () => {
+          remove.focus();
+          try {
+            const api = root.LedgerBoardDiagram;
+            const store = api.createIconDeviceStore({ request: manager.request, standalone });
+            await store.remove(pack.iconSet.provider);
+            api.unregisterDeviceIconPack(pack.id);
+            api.markIconDeviceLoaded(pack.iconSet.provider, false);
+            manager.signal();
+            root.LedgerBoardDiagramLinksInvalidate?.();
+            say(`${name} removed from this device. Drawings are unchanged.`);
+          } catch (error) { showError(error.message ?? String(error)); }
+        });
+        controls.append(remove);
+      }
+      return el("section", { class: "studio-pack-row", "data-pack": pack.id }, el("span", { class: "studio-pack-badge" }, device ? "On this device" : "Shared in project"), details, controls);
+    }
+
+    function render({ preserveFocus = true } = {}) {
       const focused = dialog.contains(document.activeElement) ? document.activeElement : null;
       const key = focused?.dataset?.packHide ? ["packHide", focused.dataset.packHide]
-        : focused?.dataset?.packRemove ? ["packRemove", focused.dataset.packRemove] : null;
+        : focused?.dataset?.packRemove ? ["packRemove", focused.dataset.packRemove]
+          : focused?.dataset?.iconRemove ? ["iconRemove", focused.dataset.iconRemove] : null;
+      const focusedRow = focused?.closest("[data-pack]");
+      const index = focusedRow ? [...list.children].indexOf(focusedRow) : 0;
       const state = manager.state();
       const error = actionError || state.error;
       status.textContent = error || (!state.rootAvailable ? "Choose a local folder before adding a pack." : "");
@@ -127,20 +167,32 @@
         id: pack.id, title: pack.name, version: pack.version, license: pack.license, origin: pack.origin, shapes: pack.shapes.length,
       }));
       const entries = manager.entries();
-      clear(list).append(...builtins.map((entry) => row(entry, true)), ...entries.map((entry) => row(entry, false)));
-      if (!entries.length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
-      const focusedGuide = guideItems.find(({ link }) => document.activeElement === link);
-      for (const guide of guideItems) guide.paragraph.hidden = hasIconPack(entries, guide.id);
-      if (focusedGuide?.paragraph.hidden) add.focus();
-      if (key) dialog.querySelector(`[data-${key[0] === "packHide" ? "pack-hide" : "pack-remove"}="${CSS.escape(key[1])}"]`)?.focus();
+      const model = root.LedgerBoardDiagram;
+      const devices = new Set(model.listDeviceIconPacks().map(pack => pack.id));
+      const iconPacks = model.listPacks().filter(pack => pack.iconSet);
+      const custom = entries.filter(entry => !entry.iconSet?.fragment);
+      clear(list).append(...iconPacks.filter(pack => devices.has(pack.id)).map(pack => iconRow(pack, true)),
+        ...custom.map(entry => row(entry, false)), ...iconPacks.filter(pack => !devices.has(pack.id)).map(pack => iconRow(pack, false)));
+      if (!custom.length && !iconPacks.length) list.append(el("p", { class: "studio-pack-empty" }, "No added sets."));
+      list.append(...builtins.map(entry => row(entry, true)));
+      if (preserveFocus && key) {
+        const attribute = { packHide: "pack-hide", packRemove: "pack-remove", iconRemove: "icon-remove" }[key[0]];
+        const target = dialog.querySelector(`[data-${attribute}="${CSS.escape(key[1])}"]`);
+        if (target) target.focus();
+        else {
+          const next = [...list.children].slice(index).map(entry => entry.querySelector("[data-pack-hide]")).find(Boolean);
+          (next ?? close).focus();
+        }
+      }
     }
 
-    async function removePack(entry, name) {
+    async function removePack(entry, name, trigger) {
       const confirmed = await studio.ui.dialog.confirm({
         title: "Remove shape pack?", message: `Remove ${name}? Drawings that use it will keep their placeholders.`,
         confirmLabel: "Remove", cancelLabel: "Cancel", danger: true,
       });
       if (!confirmed) return;
+      trigger.focus();
       const result = await manager.remove(entry.name);
       if (result?.ok) {
         actionError = "";
@@ -162,6 +214,23 @@
       }
       if (!reply?.ok) { showError(reply?.message || "The pack could not be opened."); return; }
       await preview(reply.file);
+    }
+
+    async function loadDevices() {
+      const focused = document.activeElement;
+      const follow = focused === firstSwitch(dialog);
+      try {
+        const model = root.LedgerBoardDiagramAssets?.loadIconStore?.() ?? root.LedgerBoardDiagram;
+        if (!model?.loadDeviceIconPacks) return;
+        await model.loadDeviceIconPacks(model.createIconDeviceStore({ request: manager.request, standalone }));
+        if (!dialog.open) return;
+        const same = follow && (focused === close ? document.activeElement === close
+          : document.activeElement?.dataset?.packHide === focused?.dataset?.packHide);
+        render({ preserveFocus: !same });
+        if (same) firstSwitch(dialog)?.focus();
+      } catch (error) {
+        if (dialog.open) showError(error?.message ?? "The icon sets on this device could not be read. Add the ZIP again.");
+      }
     }
 
     async function preview(file) {
@@ -204,12 +273,13 @@
       if (returnFocus?.isConnected && (document.activeElement === document.body || !document.activeElement)) returnFocus.focus({ preventScroll: true });
     }, { once: true });
     if (missing.length) intro.append(el("span", { class: "studio-pack-missing" }, ` Missing: ${missing.join(", ")}.`));
-    dialog.append(title, intro, status, list, ...guideItems.map(guide => guide.paragraph), actions);
+    dialog.append(title, intro, status, list, guide, actions);
     document.body.append(dialog);
     dialog.showModal();
-    add.focus();
-    unsub = manager.subscribe(render);
+    unsub = manager.subscribe(() => render());
     render();
+    firstSwitch(dialog)?.focus();
+    void loadDevices();
     return dialog;
   }
 

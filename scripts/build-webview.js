@@ -74,6 +74,10 @@ function inlineScript(source, moduleName, spaces = 6) {
   return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${body}\n    </script>`;
 }
 
+function compact(source, { identifiers = false } = {}) {
+  return transformSync(source, { charset: 'utf8', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: identifiers, legalComments: 'none' }).code;
+}
+
 function scriptWrapper(source) {
   let index = 0;
   while (index < source.length) {
@@ -130,6 +134,7 @@ const DIAGRAM_MODULES = [
   'diagram-layers.mjs',
   'diagram-packs.mjs',
   'diagram-pack-basic.mjs',
+  'diagram-icon-store.mjs',
   'diagram-pack-store.mjs',
   'diagram-geometry.mjs',
   'diagram-examples.mjs',
@@ -169,6 +174,8 @@ const THUMBNAIL_MODULES = [
   ['diagram-thumbnails-catalog', ['diagram-catalog.mjs']],
   ['diagram-thumbnails-routing', ['diagram-routing.mjs']],
   ['diagram-thumbnails-render', ['diagram-render.mjs']],
+  ['diagram-thumbnails-iconstore', ['diagram-icon-store.mjs']],
+  ['diagram-thumbnails-iconsets', ['diagram-icon-sets.mjs']],
 ];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
 const JSON_IMPORT_PATTERN = /^import ([A-Za-z_$][\w$]*) from '([^']+\.json)' with \{ type: 'json' \};\n/gm;
@@ -179,7 +186,7 @@ function bundleModules(fileNames, globalName, prior = [], { thumbnail = false } 
   const bodies = fileNames.map((fileName, position) => {
     const exported = [];
     let body = readSource(fileName)
-      .replace(JSON_IMPORT_PATTERN, (_, name, from) => `const ${name} = JSON.parse(${JSON.stringify(fs.readFileSync(path.resolve(SOURCE_ROOT, from), 'utf8').replace(/\r\n/g, '\n'))});\n`)
+      .replace(JSON_IMPORT_PATTERN, (_, name, from) => `const ${name} = JSON.parse(${JSON.stringify(JSON.stringify(JSON.parse(fs.readFileSync(path.resolve(SOURCE_ROOT, from), 'utf8'))))});\n`)
       .replace(IMPORT_PATTERN, (_, specifiers, from) => {
         const dependency = fileNames.indexOf(from);
         if (!prior.includes(from) && (dependency < 0 || dependency >= position)) {
@@ -233,7 +240,7 @@ function buildWebviewHtml(_options = {}) {
   }).code;
   const prior = [];
   const thumbnails = THUMBNAIL_MODULES.map(([name, files]) => {
-    const script = inlineScript(bundleModules(files, 'LedgerBoardDiagram', prior, { thumbnail: true }), name);
+    const script = inlineScript(compact(bundleModules(files, 'LedgerBoardDiagram', prior, { thumbnail: true })), name, 0);
     prior.push(...files);
     return script;
   }).join('\n');
@@ -248,7 +255,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_LANDING -->', indent(landing, 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
-    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineScript(bundleModules(['diagram-keyboard.mjs'], 'LedgerBoardKeyboard'), 'diagram-keyboard')],
+    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineScript(compact(bundleModules(['diagram-keyboard.mjs'], 'LedgerBoardKeyboard'), { identifiers: true }), 'diagram-keyboard', 0)],
     ['    <!-- LEDGERBOARD_ENTRY -->', inlineCritical('entry.js')],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineCritical('build-info.js')],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineCritical('storage-contract.js')],
@@ -263,7 +270,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_PROJECT_GITHUB -->', inlineCritical('project-github.js', 'project-github')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineCritical('google-drive-storage.js', 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_PROJECT_FILES -->', inlineCritical('project-files.js', 'project-files')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules', 0)],
     ['    <!-- LEDGERBOARD_DIAGRAM_LOADER -->', inlineCritical('diagram-loader.js')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineCritical('standalone.js')],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineCritical('context-menu-position.js')],

@@ -60,30 +60,7 @@
   }
 
   function iconInfo(page, id) {
-    const D = root?.LedgerBoardDiagram;
-    const object = page.objects[id];
-    if (object?.kind !== "shape") return null;
-    const definition = D?.resolveShape?.(object.shape);
-    if (!definition?.geometry?.some((path) => path.icon)) return null;
-    const geometry = D.shapeGeometry?.(object.shape, object.box[2], object.box[3], D.shapeParams?.(object));
-    const paths = new Set();
-    let bounds = null;
-    for (const [index, path] of definition.geometry.entries()) {
-      const transform = geometry?.paths[index]?.transform;
-      if (!path.icon || !transform) continue;
-      paths.add(geometry.paths[index].d);
-      const [vx, vy, width, height] = path.icon.viewBox;
-      const x = transform.x + vx * transform.scale;
-      const y = transform.y + vy * transform.scale;
-      const right = x + width * transform.scale;
-      const bottom = y + height * transform.scale;
-      bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], right), Math.max(bounds[3], bottom)] : [x, y, right, bottom];
-    }
-    if (!bounds) return null;
-    const cx = (bounds[0] + bounds[2]) / 2;
-    const cy = (bounds[1] + bounds[3]) / 2;
-    const center = D.localToWorld?.(object, [cx, cy]) ?? [object.box[0] + cx, object.box[1] + cy];
-    return { id, paths, bounds, cx, cy, center, extent: Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) };
+    return root?.LedgerBoardDiagram?.thumbnailIconInfo?.(page, id) ?? null;
   }
 
   function textVisible(record, scale, minimum = 4) {
@@ -259,7 +236,7 @@
       if (icon && record.tag === "path" && attrs?.transform && icon.paths.has(attrs.d) && factor !== 1) {
         attrs = { ...attrs, transform: `translate(${icon.cx} ${icon.cy}) scale(${factor}) translate(${-icon.cx} ${-icon.cy}) ${attrs.transform}` };
       }
-      if (icon && dark && record.attrs?.["data-object-id"] === id) {
+      if (icon && dark && record.attrs?.["data-object-id"] === id && icon.paths.size) {
         const [x, y] = page.objects[id].box;
         const width = (icon.bounds[2] - icon.bounds[0]) * factor * 0.9;
         const height = (icon.bounds[3] - icon.bounds[1]) * factor * 0.9;
@@ -409,7 +386,7 @@
     let linkedCache = null;
     const thumbnails = new Map();
     const reads = new Map();
-    const observed = new WeakMap();
+    let observed = new WeakMap();
     const intersections = new Map();
     let observer = null;
     let paintQueue = Promise.resolve();
@@ -422,6 +399,14 @@
         pending.set(requestId, { resolve, timer });
         post({ type, requestId, ...data });
       });
+    }
+    if (!landing) root.LedgerBoardDiagramLinksRequest = request;
+
+    function iconsChanged(mode = 1) {
+      if (landing) return;
+      // 1 clears project fragments; 2 tells the gallery; 3 does both.
+      if (mode & 1) root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+      if (mode & 2) root.document?.dispatchEvent?.(new root.Event("diagram-icons-changed"));
     }
 
     function handle(message) {
@@ -439,8 +424,9 @@
         void refresh({ fileId: message.fileId });
         return false;
       }
-      if (message?.type === "diagramTreeChanged" && !sampleMode && initialized) {
-        void refresh();
+      if (message?.type === "diagramTreeChanged" && !sampleMode) {
+        iconsChanged(3);
+        if (initialized) void refresh();
         return false;
       }
       return false;
@@ -589,6 +575,10 @@
     }
 
     function start(identity, { sample = false, poll = false } = {}) {
+      if (!landing) {
+        if (root.LedgerBoardDiagramLinksProject !== identity) iconsChanged();
+        root.LedgerBoardDiagramLinksProject = identity;
+      }
       if (!themeObserver && root.MutationObserver) {
         themeObserver = new root.MutationObserver(() => {
           const dark = prefersDark();
@@ -604,15 +594,13 @@
         themeObserver.observe(root.document.body, { attributes: true, attributeFilter: ["class"] });
       }
       if (sample !== sampleMode || board !== identity) {
-        if (sample !== sampleMode || identity !== board) {
-          files.clear(); cache.clear(); reads.clear(); signature = "";
-          linkedCache = null;
-          rootAvailable = true; folderExists = true;
-          ++refreshSequence;
-          refreshPending = null;
-          refreshAgain = null;
-          initialized = false;
-        }
+        files.clear(); cache.clear(); reads.clear(); signature = "";
+        linkedCache = null;
+        rootAvailable = true; folderExists = true;
+        ++refreshSequence;
+        refreshPending = null;
+        refreshAgain = null;
+        initialized = false;
         sampleMode = sample;
         board = identity;
         if (sampleMode) sampleIndex();
@@ -629,6 +617,10 @@
     }
 
     function reset() {
+      if (!landing) {
+        iconsChanged();
+        root.LedgerBoardDiagramLinksProject = null;
+      }
       files.clear();
       cache.clear();
       reads.clear();
@@ -761,7 +753,15 @@
       observer.observe(node);
     }
 
-    return { start, reset, refresh, handle, list, linked, find, source, read, request, set, apply, paint, describe, prefersDark,
+    function invalidatePictures() {
+      thumbnails.clear();
+      observed = new WeakMap();
+      root.LedgerBoardDiagram?.repaintIconPictures?.(files, paint);
+      iconsChanged(2);
+    }
+    if (!landing) root.LedgerBoardDiagramLinksInvalidate = invalidatePictures;
+
+    return { start, reset, refresh, handle, list, linked, find, source, read, request, set, apply, paint, describe, prefersDark, invalidatePictures,
       available: () => rootAvailable, folder: () => folderExists, label: () => rootLabel };
   }
 

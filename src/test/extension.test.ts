@@ -25,6 +25,10 @@ const { LEGACY_CONFIG, card } = require('../../test/fixtures/board-fixtures.js')
 const { shapePackFixture } = require('../../test/fixtures/diagram-fixtures.js') as {
 	shapePackFixture(id?: string, overrides?: Record<string, unknown>): Record<string, unknown>;
 };
+const { makeZip } = require('../../test/fixtures/project-files.js') as {
+	makeZip(entries: Array<{ name: string; source: string | Buffer; size?: number }>): Buffer;
+};
+const { ICON_FILE } = require('../../src/webview/project-files.js') as { ICON_FILE: number };
 
 async function removeFixture(uri: vscode.Uri): Promise<void> {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -1029,6 +1033,68 @@ suite('Extension Test Suite', function () {
 		assert.deepEqual(await requests.propose('diagram-1', payload), { ok: true, source: '{"ops":[]}' });
 	});
 
+	test('cloud icon sets stay in VS Code global storage and separate native pickers skip bad pictures', async () => {
+		await withWorkspace('diagram-icons-host', async (root) => {
+			const globalStorageUri = vscode.Uri.joinPath(root, 'global');
+			const context = { globalStorageUri };
+			const replies: Record<string, unknown>[] = [];
+			const panel = () => {
+				const instance = Object.create(BoardPanel.prototype) as BoardPanel;
+				Reflect.set(instance, 'context', context);
+				Reflect.set(instance, 'panel', { webview: { postMessage: async (value: Record<string, unknown>) => { replies.push(value); return true; } } });
+				return instance;
+			};
+			const send = async (instance: BoardPanel, message: Record<string, unknown>) => {
+				await Reflect.get(instance, 'handleDiagramMessage').call(instance, message);
+				return replies.at(-1);
+			};
+			const first = panel();
+			const pack = shapePackFixture('azure-icons', { iconSet: { provider: 'azure' } });
+			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '1' }), { type: 'diagramResult', requestId: '1', ok: true, providers: [] });
+			assert.deepEqual(await send(first, { type: 'diagramIconRead', requestId: 'missing', provider: 'azure' }), { type: 'diagramResult', requestId: 'missing', ok: true, pack: null });
+			assert.deepEqual(await send(first, { type: 'diagramIconWrite', requestId: '2', provider: 'azure', pack }), { type: 'diagramResult', requestId: '2', ok: true });
+			assert.deepEqual(await vscode.workspace.fs.readDirectory(globalStorageUri), [['azure.json', vscode.FileType.File]]);
+			assert.deepEqual(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(globalStorageUri, 'azure.json')))), pack);
+			const second = panel();
+			assert.deepEqual(await send(second, { type: 'diagramIconList', requestId: '3' }), { type: 'diagramResult', requestId: '3', ok: true, providers: ['azure'] });
+			assert.deepEqual(await send(second, { type: 'diagramIconRead', requestId: '4', provider: 'azure' }), { type: 'diagramResult', requestId: '4', ok: true, pack });
+			const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="M0 0h18v18H0z"/></svg>';
+			const folder = vscode.Uri.joinPath(root, 'Azure');
+			const zip = vscode.Uri.joinPath(root, 'azure.zip');
+			await vscode.workspace.fs.createDirectory(folder);
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'Key-Vault.svg'), Buffer.from(svg));
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'bad.svg'), Buffer.from([0xff]));
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'large.svg'), Buffer.alloc(ICON_FILE + 1));
+			await vscode.workspace.fs.writeFile(zip, makeZip([{ name: 'Icons/security/Key-Vault.svg', source: svg },
+				{ name: 'Icons/security/bad.svg', source: Buffer.from([0xff]) }, { name: 'Icons/security/large.svg', source: '', size: ICON_FILE + 1 }]));
+			const optionsSeen: vscode.OpenDialogOptions[] = [];
+			Reflect.set(second, 'pickDiagramIcons', async (options: vscode.OpenDialogOptions) => {
+				optionsSeen.push(options);
+				return options.canSelectFolders ? [folder] : [zip];
+			});
+			const picked = await send(second, { type: 'diagramIconOpen', requestId: '5', provider: 'azure' });
+			assert.equal(picked?.ok, true);
+			assert.deepEqual(picked?.inputs, [
+				{ provider: 'azure', files: [{ path: 'Icons/security/Key-Vault.svg', source: svg }], skipped: 2 },
+			]);
+			const pickedFolder = await send(second, { type: 'diagramIconOpen', requestId: '5f', provider: 'azure', folder: true });
+			assert.equal(pickedFolder?.ok, true);
+			assert.deepEqual(pickedFolder?.inputs, [
+				{ provider: 'azure', files: [{ path: 'Azure/Key-Vault.svg', source: svg }], skipped: 2 },
+			]);
+			assert.deepEqual(optionsSeen, [
+				{ canSelectFiles: true, canSelectFolders: false, canSelectMany: true, title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } },
+				{ canSelectFiles: false, canSelectFolders: true, canSelectMany: true, title: 'Add cloud icons', openLabel: 'Add icons' },
+			]);
+			assert.deepEqual(await send(second, { type: 'diagramIconDelete', requestId: '6', provider: 'azure' }), { type: 'diagramResult', requestId: '6', ok: true });
+			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '7' }), { type: 'diagramResult', requestId: '7', ok: true, providers: [] });
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(globalStorageUri, 'azure.json'), Buffer.from('{'));
+			const corrupt = await send(first, { type: 'diagramIconRead', requestId: 'corrupt', provider: 'azure' });
+			assert.equal(corrupt?.ok, false);
+			assert.match(String(corrupt?.message), /Azure icons stored on this device are unreadable/);
+		});
+	});
+
 	test('diagram model can cancel discovery and streaming and discard late replies', async () => {
 		type Model = Pick<vscode.LanguageModelChat, 'sendRequest'>;
 		let resolveDiscovery!: (models: Model[]) => void;
@@ -1705,25 +1771,26 @@ suite('Extension Test Suite', function () {
 	test('pack files enforce byte, count and total caps and never overwrite an invalid or oversized file', async () => {
 		await withWorkspace('diagram-pack-count', async (root) => {
 			const store = new DiagramFileStore();
-			for (let index = 0; index < 32; index++) {
+			await vscode.workspace.fs.createDirectory(diagramUri(root, 'packs'));
+			for (let index = 0; index < 2048; index++) {
 				const id = `pack${index}`;
-				await store.writePack(root, `${id}.ledgerpack.json`, JSON.stringify(shapePackFixture(id)));
+				await fs.writeFile(diagramUri(root, `packs/${id}.ledgerpack.json`).fsPath, '{}');
 			}
 			const listing = await store.listPacks(root);
-			assert.equal(listing.count, 32);
-			await rejectsDiagram(store.writePack(root, 'overflow.ledgerpack.json', JSON.stringify(shapePackFixture('overflow'))), 'invalid', /at most 32/);
+			assert.equal(listing.count, 2048);
+			await rejectsDiagram(store.writePack(root, 'overflow.ledgerpack.json', JSON.stringify(shapePackFixture('overflow'))), 'invalid', /at most 2048/);
 			await rejectsDiagram(store.writePack(root, 'large.ledgerpack.json', 'x'.repeat(4 * 1024 * 1024 + 1)), 'invalid', /4 MiB/);
-			assert.equal((await store.listPacks(root)).entries.length, 32);
+			assert.equal((await store.listPacks(root)).entries.length, 2048);
 		});
 		await withWorkspace('diagram-pack-total', async (root) => {
 			const store = new DiagramFileStore();
 			await vscode.workspace.fs.createDirectory(diagramUri(root, 'packs'));
-			for (let index = 0; index < 4; index++) {
+			for (let index = 0; index < 16; index++) {
 				await fs.writeFile(diagramUri(root, `packs/p${index}.ledgerpack.json`).fsPath, Buffer.alloc(4 * 1024 * 1024));
 			}
-			await rejectsDiagram(store.writePack(root, 'extra.ledgerpack.json', JSON.stringify(shapePackFixture('extra'))), 'invalid', /16 MiB/);
-			assert.equal((await store.listPacks(root)).total, 16 * 1024 * 1024);
-			assert.equal((await store.listPacks(root)).entries.length, 4);
+			await rejectsDiagram(store.writePack(root, 'extra.ledgerpack.json', JSON.stringify(shapePackFixture('extra'))), 'invalid', /64 MiB/);
+			assert.equal((await store.listPacks(root)).total, 64 * 1024 * 1024);
+			assert.equal((await store.listPacks(root)).entries.length, 16);
 			await fs.writeFile(diagramUri(root, 'packs/oversized.ledgerpack.json').fsPath, Buffer.alloc(4 * 1024 * 1024 + 1));
 			await rejectsDiagram(store.readPack(root, 'oversized.ledgerpack.json'), 'invalid', /4 MiB/);
 			assert.match((await store.listPacks(root)).entries.find(({ name }) => name === 'oversized.ledgerpack.json')?.error ?? '', /4 MiB/);

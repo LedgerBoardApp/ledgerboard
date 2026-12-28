@@ -3,7 +3,7 @@ import { lstat, mkdir, open, readdir, realpath, rmdir, unlink, writeFile } from 
 import path from 'node:path';
 
 import { scanJsonKeys } from '../src/webview/diagram-document.mjs';
-import { packLimits, validatePack } from '../src/webview/diagram-packs.mjs';
+import { inspectIconSvg, packByteLength, packLimits, validatePack } from '../src/webview/diagram-packs.mjs';
 
 export const svgLimits = Object.freeze({ fileBytes: 256 * 1024, files: 4096, entries: 20000, depth: 32, nodes: 8192, attributes: 128, tokens: 32768 });
 
@@ -758,25 +758,35 @@ function shapeOf(id, name, categoryId, keywords, size, paths) {
     id, name, category: categoryId, ...(keywords.length ? { keywords: [...new Set(keywords)].sort(compare) } : {}),
     size: [size, Math.min(packLimits.size, size + 24)], resize: 'aspect', outline: 'box',
     geometry: paths.map(entry => ({ ...entry, frame: { x: 0, y: 0, width: 'w', height: small ? 'h-min(24,h/4)' : 'h-24' } })),
-    ports: [{ id: 'north', x: 'w/2', y: 0, dir: 'north' }, { id: 'east', x: 'w', y: 'h/2', dir: 'east' },
-      { id: 'south', x: 'w/2', y: 'h', dir: 'south' }, { id: 'west', x: 0, y: 'h/2', dir: 'west' }],
+    ports: [{ id: 'north', x: 'w/2', y: 0, dir: 'north' }, { id: 'east', x: 'w', y: small ? '(h-min(24,h/4))/2' : '(h-24)/2', dir: 'east' },
+      { id: 'south', x: 'w/2', y: small ? 'h-min(24,h/4)' : 'h-24', dir: 'south' }, { id: 'west', x: 0, y: small ? '(h-min(24,h/4))/2' : '(h-24)/2', dir: 'west' }],
     textBox: { x: 2, y: small ? 'h-min(22,h/4)' : 'h-22', width: 'w-4', height: small ? 'min(22,h/4)' : 22 },
   };
 }
 
 export function convertSvg(source, options = {}) {
-  const root = xml(source);
-  const box = viewBox(root);
-  const result = geometryPaths(root, box);
   const id = options.id ?? 'fixture';
   const name = options.name ?? 'Fixture';
   const size = options.size ?? 64;
   if (!idPattern.test(id)) fail(`Invalid shape id "${id}"`);
   text(name, 'shape name');
   if (!Number.isInteger(size) || size < 1 || size > packLimits.size) fail(`--size must be an integer from 1 to ${packLimits.size}`);
-  if (result.skipped.length) return { status: 'skipped', reasons: result.skipped };
   const keywords = options.keywords ?? [];
   if (!Array.isArray(keywords) || keywords.length > packLimits.keywords || keywords.some(word => blank(word) || word.trim().length > packLimits.keyword)) fail('mapping keywords must contain at most 24 words of at most 40 characters');
+  if (!options.paths) {
+    inspectIconSvg(source);
+    const root = /<svg\b[^>]*>/i.exec(source)?.[0];
+    if (!root) fail('SVG root must be an svg element');
+    if (!/<(?:path|rect|circle|ellipse|line|polyline|polygon|use|image|text)\b/i.test(source)) return { status: 'skipped', reasons: ['SVG has no drawable geometry'] };
+    const shape = shapeOf(id, name, options.category ?? 'icons', keywords.map(word => word.trim()), size,
+      [{ svg: source, ...(options.tile ? { tile: true } : {}), frame: { x: 0, y: 0, width: 'w', height: size < 32 ? 'h-min(24,h/4)' : 'h-24' } }]);
+    shape.labelTitle = true;
+    return { status: 'exact', reasons: [], shape };
+  }
+  const root = xml(source);
+  const box = viewBox(root);
+  const result = geometryPaths(root, box);
+  if (result.skipped.length) return { status: 'skipped', reasons: result.skipped };
   const shape = shapeOf(id, name, options.category ?? 'icons', keywords.map(word => word.trim()), size, result.paths);
   return { status: result.approximations.length ? 'approximated' : 'exact', reasons: result.approximations, shape };
 }
@@ -978,10 +988,10 @@ function argumentsOf(args) {
     const option = rest[index];
     const equals = option.indexOf('=');
     const key = equals < 0 ? option : option.slice(0, equals);
-    if (!['--id', '--name', '--license', '--origin', '--map', '--size', '--split', '--strict'].includes(key)) fail(`Unknown option "${key}"`);
+    if (!['--id', '--name', '--license', '--origin', '--map', '--size', '--split', '--strict', '--paths'].includes(key)) fail(`Unknown option "${key}"`);
     if (Object.hasOwn(flags, key)) fail(`Duplicate option "${key}"`);
-    if (key === '--strict') {
-      if (equals >= 0) fail('--strict takes no value');
+    if (key === '--strict' || key === '--paths') {
+      if (equals >= 0) fail(`${key} takes no value`);
       flags[key] = true;
     } else {
       const value = equals >= 0 ? option.slice(equals + 1) : rest[++index];
@@ -1000,20 +1010,23 @@ function argumentsOf(args) {
   if (!Number.isInteger(size) || size < 1 || size > packLimits.size) fail(`--size must be an integer from 1 to ${packLimits.size}`);
   if (flags['--split'] !== undefined && !['category', 'count'].includes(flags['--split'])) fail('--split must be category or count');
   return { input, output, id: flags['--id'], name: flags['--name'].trim(), license: flags['--license'].trim(), origin: flags['--origin'].trim(),
-    map: flags['--map'], size, split: flags['--split'] ?? 'count', strict: flags['--strict'] === true };
+    map: flags['--map'], size, split: flags['--split'] ?? 'count', strict: flags['--strict'] === true, paths: flags['--paths'] === true };
 }
 
-function bins(shapes, { size = packLimits.shapes, icon = packLimits.iconTotal } = {}) {
+function bins(shapes, { size, icon } = {}) {
   const groups = [];
   let current = [];
   let iconLength = 0;
   const categories = new Set();
+  const original = shapes.some(shape => shape.geometry.some(entry => entry.svg !== undefined));
+  size ??= original ? packLimits.shapes : 512;
+  icon ??= original ? packLimits.svgTotal : packLimits.iconTotal;
   function reset() { current = []; iconLength = 0; categories.clear(); }
   for (const shape of shapes) {
-    const length = shape.geometry.reduce((sum, entry) => sum + entry.icon.d.length, 0);
+    const length = shape.geometry.reduce((sum, entry) => sum + (entry.svg ? packByteLength(JSON.stringify(entry.svg)) + 2 : entry.icon.d.length), 0);
     const nextCategories = new Set(categories);
     nextCategories.add(shape.category);
-    if (current.length && (current.length >= size || iconLength + length > icon || nextCategories.size > packLimits.categories)) {
+    if (current.length && (current.length >= size || iconLength + length > Math.min(icon, packLimits.bytes - 65536) || nextCategories.size > packLimits.categories)) {
       groups.push(current);
       reset();
       categories.add(shape.category);
@@ -1106,7 +1119,8 @@ export async function packFromSvg(args) {
   const shapes = [];
   for (const file of metadataFor(files, ruleset)) {
     const source = await read(file.path, svgLimits.fileBytes);
-    const result = convertSvg(source, { id: file.id, name: file.friendly, category: file.category.id, keywords: file.fields.keywords, size: options.size });
+    const result = convertSvg(source, { id: file.id, name: file.friendly, category: file.category.id, keywords: file.fields.keywords,
+      size: options.size, paths: options.paths, tile: /_dark\.svg$/i.test(file.name) });
     const icon = { file: file.name, id: file.id, status: result.status, reasons: result.reasons };
     icons.push(icon);
     if (result.shape) {

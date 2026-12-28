@@ -128,11 +128,11 @@ subsequent list, read, write and delete requests operate only inside the root `d
 The host never follows links, including a linked `packs/` folder or linked pack file.
 
 `diagramPackList` never creates anything. It lists recognized filenames and reports an `error` for
-a linked, non-file, invalidly named or oversized entry without reading it. It stats at most 32
-recognized entries, reports `truncated` when more exist, and reports `count` (33 when capped) and
-`total` bytes across the checked files. The cap is 32 files and 16 MiB total; each file is at most
+a linked, non-file, invalidly named or oversized entry without reading it. It stats at most 2,048
+recognized entries, reports `truncated` when more exist, and reports `count` (2,049 when capped) and
+`total` bytes across the checked files. The cap is 2,048 files and 64 MiB total; each file is at most
 4 MiB. A global cap is reported as `error`; the webview does not read or register a new batch while
-it is exceeded, but can still refresh previously installed files within the 16 MiB read budget.
+it is exceeded.
 The host also stops after 5,000 directory entries to bound work in an ordinary folder named `packs`;
 it reports that limit rather than guessing about entries it did not inspect.
 

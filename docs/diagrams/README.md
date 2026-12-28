@@ -22,7 +22,7 @@ easy to review, diff and merge in Git.
   saved. There is no save button to forget.
 - **Shape packs.** The shape library has eight built-in packs: Basic shapes, Flowchart, Symbols,
   Annotation, Azure groups, AWS groups (legacy boundary frames), Cloud boundaries (Azure, AWS and
-  Google Cloud) and Services (original vendor-neutral service icons). **Packs…**
+  Google Cloud) and Services (original vendor-neutral service icons). **Shapes and icons**
   installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
   missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
@@ -113,7 +113,7 @@ The Studio fills the window under the header and has four areas:
   for it and stays open until you close it.
 
 In a window 720 pixels wide or less the sidebar and Format panel open over the canvas. On a phone the
-shape palette sits at the bottom; swipe across shapes in every tab, and **Packs…** sits beside
+shape palette sits at the bottom; swipe across shapes in every tab, and **Shapes and icons** sits beside
 search without taking another row. Format covers that palette, not the selected drawing.
 
 ### Manage diagrams and folders
@@ -178,6 +178,9 @@ It offers **Empty page**, **Flowchart**, **Swimlanes**, **Decision tree**, **Seq
 in the current folder. It is titled after the starting point; if that name is taken, the usual
 `2`, `3` suffix rules apply. The new drawing has its own ID and is independent of the reference.
 The grid is local and does not fetch templates.
+When a cloud icon set is on this device, **Use official icons** is checked by default for the
+cloud starting points. The choice is remembered; clear it to use the original built-in artwork.
+Only the icons used in a new drawing are shared with its project.
 
 The starting points are editable. The cloud drawings have right-angled lines with rounded
 corners that stay tidy as you move the services. Sequence, Swimlanes and Screen sketch keep their
@@ -220,7 +223,7 @@ Then come Basic shapes, Flowchart, Symbols, Annotation, Services and any added p
 Up to eight recently used shapes appear above them when you reopen the palette or switch back to
 Shapes; the list does not move while you draw. The phone palette omits section headings and
 recently used shapes. Type in **Search shapes** to search every library.
-The **Azure**, **AWS** and **Google** tabs start with their boundaries, then named services in
+The **Azure**, **AWS** and **Google Cloud** tabs start with their boundaries, then named services in
 groups. Cloud tabs use original, built-in service icons until official icons are added; each service
 keeps its provider's name on the canvas.
 
@@ -242,13 +245,13 @@ add the shape and start typing its text.
 
 ### Install and manage shape packs
 
-In **Shapes**, choose **Packs…** to see built-in and installed packs, with their name, version,
-shape count, licence, origin and status. Choose **Add pack…**, select a local `.ledgerpack.json`
+In **Shapes**, choose **Shapes and icons** to see built-in and installed sets, with their name,
+count and a **Show** switch. Version, licence and origin are under **Details**. Choose **Add pack…**, select a local `.ledgerpack.json`
 file, review its provenance and choose **Install pack** to copy it unchanged into `diagrams/packs/`.
 Nothing is copied or registered before confirmation; invalid files show their first five errors.
 Commit that file to share it with the team. It is available in the next session in both hosts.
 
-**Hide from palette** is a preference on this device: it hides a pack from categories, library search
+Turning **Show** off is a preference on this device: it hides a pack from categories, library search
 and quick create without changing drawings. **Remove** asks first, then removes the local file;
 drawings that use it keep their placeholders. A non-blocking notice names missing packs used by the
 open drawing and offers **Manage packs…**. The root `packs/` is hidden from the diagram tree when
@@ -256,15 +259,20 @@ empty or holding only pack files; an existing root `packs/` containing ordinary 
 still works. Nested folders such as `Team/packs/` are always ordinary diagram folders. See
 [Installing a pack](packs.md#installing-a-pack) for limits, collisions and provenance.
 
+On the **Azure**, **AWS** and **Google Cloud** tabs, **Add icons** opens the vendor ZIP picker;
+**or a folder** opens a separate picker for an unpacked folder. The set stays on this device; a drawing shares only the icons it uses in
+`diagrams/packs/`. The [Azure](packs/azure.md), [AWS](packs/aws.md) and
+[Google Cloud](packs/google.md) guides link to the official downloads and terms.
+
 The built-in **Azure groups** pack provides Subscription, Resource group, Virtual network, Subnet,
 Region and Availability zone boundaries without vendor artwork. The
-[Azure import guide](packs/azure.md) explains how to build service icon packs locally; the manager
+[Azure import guide](packs/azure.md) explains how to add service icons; the manager
 links to it while no Azure icon pack is installed. The [sample drawing](packs/azure-sample.ledgerdraw)
 uses only boundaries and basic shapes and opens without downloaded icons.
 
 The built-in **AWS groups** pack provides AWS Cloud, Region, Availability Zone, VPC, public subnet,
 private subnet, security group and Auto Scaling group frames without vendor artwork. The
-[AWS import guide](packs/aws.md) explains how to build service and resource icon packs locally; the
+[AWS import guide](packs/aws.md) explains how to add service and resource icons; the
 manager links to it while no AWS icon pack is installed. The [sample drawing](packs/aws-sample.ledgerdraw)
 uses only group frames and basic shapes and opens without downloaded icons.
 
@@ -908,9 +916,9 @@ when ready.
 In Find, <kbd>Enter</kbd> and <kbd>Shift</kbd>+<kbd>Enter</kbd> select the next and previous match;
 <kbd>Esc</kbd> closes the bar without clearing the selection.
 
-In the **Shapes** library, <kbd>Tab</kbd> reaches **Packs…**; <kbd>Enter</kbd> opens it.
+In the **Shapes** library, <kbd>Tab</kbd> reaches **Shapes and icons**; <kbd>Enter</kbd> opens it.
 In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through **Add pack…**,
-**Hide from palette**, **Remove** and **Close**; <kbd>Space</kbd> toggles a checkbox,
+**Show**, **Remove** and **Close**; <kbd>Space</kbd> toggles a switch,
 <kbd>Enter</kbd> activates a button, and <kbd>Esc</kbd> closes the dialog.
 
 **Text editing**

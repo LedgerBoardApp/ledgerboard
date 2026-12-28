@@ -206,6 +206,20 @@
     return root.LedgerBoardProjectFiles;
   }
 
+  function loadIconStore() {
+    if (!root.LedgerBoardDiagram?.iconPackId) {
+      loadThumbnails();
+      activate(thumbnailScript("diagram-thumbnails-iconstore"));
+    }
+    return root.LedgerBoardDiagram;
+  }
+
+  function loadIconSets() {
+    const D = loadIconStore();
+    if (!D.readIconSet) activate(thumbnailScript("diagram-thumbnails-iconsets"));
+    return root.LedgerBoardDiagram;
+  }
+
   function loadTreeRules() {
     if (root.LedgerBoardDiagramTreeRules) return root.LedgerBoardDiagramTreeRules;
     const source = document.getElementById("ledgerboardDiagramScripts")?.content.querySelector('script[data-ledgerboard-module="diagram-tree-rules"]');
@@ -264,12 +278,15 @@
 
   async function registerThumbnailPacks(document) {
     const D = root.LedgerBoardDiagram;
-    for (const id of neededPacks(document)) {
+    const needed = neededPacks(document);
+    for (const id of needed) {
       if (!D.builtInShapePacks?.some((pack) => pack.id === id)) continue;
       if (D.listPacks?.().some((pack) => pack.id === id)) continue;
       await breathe();
       D.registerBuiltInShapePacks([id]);
     }
+    if (needed.some(id => id.endsWith("-icons")))
+      await loadIconStore().loadDocumentIconFragments(document);
   }
 
   function load() {
@@ -301,5 +318,5 @@
     return root.LedgerBoardDiagram;
   }
 
-  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadGoogleDrive, loadProjectFiles, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
+  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadGoogleDrive, loadProjectFiles, loadIconStore, loadIconSets, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
 })(window);

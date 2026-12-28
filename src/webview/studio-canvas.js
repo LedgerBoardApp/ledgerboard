@@ -520,7 +520,7 @@
         let fresh = !entry || entry.deferred || entry.locked !== locked || (entry.object !== object && (preview || !sameContent(entry, object)));
         let deps = null;
         let key = null;
-        const lightweight = cull.on && cull.window && (layoutSession || entry?.deferred);
+        const lightweight = cull.on && cull.window && (layoutSession || !entry || entry.deferred);
         const extent = lightweight ? layoutExtent(scope, id, object) : null;
         const outside = lightweight && extent && !m.canvasOverlaps(extent, cull.window.bounds);
         if (outside && fresh) {

@@ -59,12 +59,27 @@
   line-height: 1.4;
 }
 
+.studio-lib-cloud-actions { display: grid; gap: 3px; margin: 6px 10px; padding: 7px; font-size: 11px; border: 1px solid var(--line); border-radius: 8px; }
+.studio-lib-cloud-actions[hidden] { display: none; }
+.studio-lib-cloud-actions a { color: var(--focus); text-decoration: underline; }
+.studio-lib-cloud-actions p { margin: 0; color: var(--ink-soft); }
+.studio-lib-cloud-actions button { justify-self: start; }
+.studio-lib-cloud-buttons { display: flex; align-items: center; gap: 6px; }
+.studio-lib-cloud-buttons .studio-btn--ghost { padding: 0 2px; color: var(--ink-soft); }
+.studio-lib-cloud-terms { color: var(--ink-soft); font-size: 10px; }
+.studio-lib-cloud-terms summary { min-width: 24px; min-height: 24px; line-height: 24px; cursor: pointer; color: var(--focus); }
+.studio-lib-cloud-progress { margin: 2px 10px; color: var(--ink-soft); font-size: 11px; }
+.studio-lib-cloud-progress:empty { display: none; }
+
 .studio-lib-footer {
   display: grid;
   flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px;
   padding: 4px 10px 6px;
 }
+.studio-lib-footer .studio-lib-cloud-terms { grid-column: 2; }
+.studio-lib-footer .studio-lib-cloud-terms[hidden] { display: none; }
 
 .studio-lib-quick-heading {
   margin: 10px 0 2px 7px;
@@ -102,6 +117,7 @@
 }
 
 .studio-lib-packs-button {
+  grid-column: 1 / -1;
   justify-self: start;
   min-height: 24px;
   margin: 0;
@@ -110,14 +126,30 @@
   font-size: 11px;
 }
 
-.studio-lib-item[data-ref^="services."] .studio-lib-preview { width: 56px; height: 32px; overflow: hidden; }
-.studio-lib-item[data-ref^="services."] .studio-lib-svg { width: 56px; height: 56px; align-self: start; }
+.studio-lib-item[data-ref^="services."] .studio-lib-preview { width: 64px; height: 36px; overflow: hidden; }
+.studio-lib-item[data-ref^="services."] .studio-lib-svg { width: 64px; height: 64px; align-self: start; }
+.studio-lib-item[data-ref^="azure-icons."] .studio-lib-preview,
+.studio-lib-item[data-ref^="aws-icons."] .studio-lib-preview,
+.studio-lib-item[data-ref^="google-icons."] .studio-lib-preview { width: 64px; height: 40px; overflow: hidden; }
+.studio-lib-item[data-ref^="azure-icons."] .studio-lib-svg,
+.studio-lib-item[data-ref^="aws-icons."] .studio-lib-svg,
+.studio-lib-item[data-ref^="google-icons."] .studio-lib-svg { width: 64px; height: 64px; align-self: start; }
+.studio-lib-cloud-all > .studio-lib-heading { padding: 8px 6px 2px; color: var(--ink); font-size: 12px; font-weight: 700; }
+.studio-lib-cloud-all .studio-lib-cloud-group { margin-left: 7px; }
+.studio-lib-cloud-all .studio-lib-count { display: inline; margin-left: auto; color: var(--ink-soft); font-size: 10px; }
 
 .studio-pack-dialog {
   max-height: min(720px, calc(100vh - 32px));
   padding: 18px;
-  overflow: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
+
+.studio-pack-dialog:not([open]) { display: none; }
+.studio-pack-dialog .studio-pack-list { overflow: auto; min-height: 0; }
+.studio-pack-dialog .studio-dialog-actions { flex: 0 0 auto; margin-top: 12px; }
+.studio-pack-dialog .studio-pack-details summary { cursor: pointer; color: var(--focus); font-size: 12px; }
 
 .studio-pack-dialog > .studio-dialog-text {
   margin: 8px 0 12px;
@@ -145,8 +177,8 @@
 
 .studio-pack-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -154,6 +186,8 @@
 
 .studio-pack-badge {
   align-self: start;
+  grid-column: 2;
+  grid-row: 1;
   color: var(--ink-soft);
   font-size: 11px;
   font-weight: 700;
@@ -163,6 +197,8 @@
   margin: 0 0 4px;
   font-size: 13px;
 }
+
+.studio-pack-details { grid-column: 1; grid-row: 1 / span 2; }
 
 .studio-pack-meta {
   display: grid;
@@ -212,6 +248,7 @@
 
 .studio-pack-controls {
   grid-column: 2;
+  grid-row: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -224,6 +261,12 @@
   gap: 5px;
   font-size: 12px;
 }
+
+.studio-pack-hide input { appearance: none; width: 28px; height: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); position: relative; cursor: pointer; }
+.studio-pack-hide input::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 10px; border-radius: 50%; background: var(--ink-soft); }
+.studio-pack-hide input:checked { background: var(--focus); border-color: var(--focus); }
+.studio-pack-hide input:checked::after { left: auto; right: 2px; background: var(--surface); }
+.studio-pack-hide input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .studio-pack-errors {
   margin: 4px 0;
@@ -3265,20 +3308,21 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    gap: 4px;
-    padding: 5px 8px;
+    gap: 2px;
+    padding: 3px 8px;
   }
 
   .studio[data-phone="true"][data-home="false"] .studio-lib-tabs {
     margin: 0;
   }
 
+  .studio[data-phone="true"][data-home="false"] .studio-lib-tab { min-height: 26px; }
+
   .studio[data-phone="true"][data-home="false"] .studio-lib-search-input {
     min-height: 29px;
   }
 
-  .studio[data-phone="true"][data-home="false"] .studio-lib-search-hint,
-  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-note {
+  .studio[data-phone="true"][data-home="false"] .studio-lib-search-hint {
     display: none;
   }
 
@@ -3288,11 +3332,21 @@
     padding-inline: 5px;
   }
 
+  .studio[data-phone="true"][data-home="false"] .studio-lib-footer { padding: 0 8px 2px; gap: 0; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0; padding: 0; border: 0; font-size: 10px; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-actions[hidden] { display: none; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-actions > strong,
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-step { display: none; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-buttons { gap: 4px; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-actions button { min-height: 24px; padding: 0 4px; font-size: 11px; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-actions .studio-lib-cloud-terms { position: relative; margin-left: auto; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-actions .studio-lib-cloud-terms[open] p { position: absolute; right: 0; bottom: 100%; z-index: 3; width: min(250px, 85vw); margin: 0; padding: 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--low); }
+
   .studio[data-phone="true"][data-home="false"] .studio-lib-body {
     display: flex;
     align-items: flex-start;
     gap: 2px;
-    padding: 3px 8px;
+    padding: 0 8px;
     overflow-x: auto;
     overflow-y: hidden;
     scroll-padding-inline: 8px;
@@ -3324,6 +3378,10 @@
     scroll-snap-align: start;
   }
 
+  .studio[data-phone="true"][data-home="false"] .studio-lib-cloud .studio-lib-preview { height: 36px; overflow: hidden; }
+  .studio[data-phone="true"][data-home="false"] .studio-lib-item[data-ref^="azure-icons."] .studio-lib-preview,
+  .studio[data-phone="true"][data-home="false"] .studio-lib-item[data-ref^="aws-icons."] .studio-lib-preview,
+  .studio[data-phone="true"][data-home="false"] .studio-lib-item[data-ref^="google-icons."] .studio-lib-preview { height: 40px; }
   .studio[data-phone="true"][data-home="false"] .studio-lib-empty { flex: 1 0 100%; }
 }
 
@@ -4450,6 +4508,8 @@
 }
 
 .studio-start-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; }
+.studio-start-official { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.studio-start-official input { accent-color: var(--violet); }
 .studio-start-card { display: grid; grid-template-rows: auto 32px; min-width: 0; padding: 0; overflow: hidden; color: var(--ink); background: transparent; border: 2px solid transparent; border-radius: 17px; font: 700 15px/1.2 var(--font); text-align: left; }
 .studio-start-card:hover { background: var(--lilac-2); border-color: var(--lilac); }
 .studio-start-card[data-start="blank"], .studio-start-card:focus-visible { border-color: var(--violet); }

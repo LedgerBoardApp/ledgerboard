@@ -3258,7 +3258,6 @@
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
       ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed."
       : mode === "open" ? "Pick a ZIP copy or the files of a project. It becomes a copy in this browser." : "Download a copy";
-    elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "No account needed" : "Download a copy";
     elements.projectPlaceZip.parentElement.hidden = mode !== "open" || !state.directoryCanChoose;
     elements.projectPlaceOneDrive.querySelector("span").textContent = mode === "open"
       ? projectOpenSigned ? "Your projects are below." : "Sign in to see your projects." : "Open it on any computer you sign in to.";
@@ -3269,7 +3268,7 @@
       if (mode === "place" && state.project?.place === place || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
       const label = button.querySelector("small");
-      if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "No account needed" : "Download a copy";
+      if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "No account needed" : "One ZIP file with everything in it.";
       if (place === "onedrive" && mode === "place" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
       else if (place === "onedrive") label.textContent = mode === "open" ? "Apps / LedgerBoard" : "A folder for your project";
       if (place === "github") label.textContent = state.project?.place === "github" && mode === "place" && state.project.path?.length
@@ -4874,9 +4873,10 @@
 
   async function importFiles(files, { ticket = null } = {}) {
     if (!files.length) return;
-    let classified;
+    let reader, classified;
     try {
-      classified = await window.LedgerBoardDiagramAssets.loadProjectFiles().classify(files);
+      reader = window.LedgerBoardDiagramAssets.loadProjectFiles();
+      classified = await reader.classify(files);
     } catch (error) {
       if (["missing-bundle-file", "duplicate-import-file", "file-encoding"].includes(error.code)) {
         fileImportFailure(error);
@@ -4885,6 +4885,10 @@
     }
     if (classified.kind === "other") {
       showToast(classified.message, "warning");
+      return;
+    }
+    if (classified.kind === "icons") {
+      await reader.importIcons(classified.files, diagramLinks, standalone, diagramEditor, showToast);
       return;
     }
     if (classified.kind === "diagrams") {
@@ -5007,16 +5011,20 @@
       }
       return;
     }
-    if (state.dirtyBoard || state.dirtyConfig) {
+    if (state.dirtyBoard || state.dirtyConfig || state.saveInFlight) {
       state.exportPending = true;
-      if (state.saveInFlight && (isDraft() || state.project)) {
-        state.saveQueued = true;
-      } else {
-        persistChanges({ manual: !isDraft() });
-      }
+      if (!state.saveInFlight) persistChanges({ manual: !isDraft() });
       return;
     }
     vscode.postMessage({ type: "exportBundle" });
+  }
+
+  function finishPendingExport() {
+    if (!state.exportPending || state.dirtyBoard || state.dirtyConfig || state.pendingSave) return;
+    state.exportPending = false;
+    try { vscode.postMessage({ type: "exportBundle" }); }
+    catch (error) { showError(error); }
+    return true;
   }
 
   async function reloadRepository() {
@@ -11903,7 +11911,7 @@
       updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
       return;
     }
-    updateSaveState("pending", "Unsaved changes", "Saving shortly");
+    if (!state.storageRecovery) updateSaveState("pending", "Unsaved changes", "Saving shortly");
     state.autosaveTimer = window.setTimeout(() => {
       state.autosaveTimer = null;
       persistChanges();
@@ -11920,6 +11928,7 @@
       return;
     }
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig && !replaceInvalid)) {
+      if (state.board) finishPendingExport();
       return;
     }
     if (state.saveOutcomeUnknown) {
@@ -11945,8 +11954,7 @@
     }
     if (!manual && !retry && !state.storage?.capabilities?.conditionalWrite && !canAutosaveMove()) return;
     if (state.storageRecovery) {
-      updateSaveState("error", "Recovery required", "Compare or export the incomplete save before reloading");
-      if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+      if ((manual || retry) && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
       return;
     }
 
@@ -12248,11 +12256,8 @@
         "success",
       );
     }
-    if (state.exportPending && !state.dirtyBoard && !state.dirtyConfig && !state.saveQueued) {
-      state.exportPending = false;
-      vscode.postMessage({ type: "exportBundle" });
-      return;
-    }
+    if (!state.dirtyBoard && !state.dirtyConfig) state.saveQueued = false;
+    if (finishPendingExport()) return;
     if (state.pendingBoardLoad && !state.dirtyBoard && !state.dirtyConfig && !state.mergeConflicts.length && !state.saveQueued) {
       const next = state.pendingBoardLoad;
       state.pendingBoardLoad = null;
@@ -12396,6 +12401,8 @@
     state.pendingSave = null;
     state.saveInFlight = false;
     state.autoSaveMove = false;
+    if (state.exportPending && elements.projectPlaceDialog.open) projectPlaceMessage(message || "Could not save", "error");
+    state.exportPending = false;
     if (failure?.code === "stale-conflict" && state.mergeRetries >= MERGE_RETRY_LIMIT) {
       state.mergeAutoBlocked = true;
       failure.message = "The files kept changing while saving. Your edits are retained; compare the latest bundle or retry when it settles.";

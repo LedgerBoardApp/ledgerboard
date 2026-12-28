@@ -422,6 +422,7 @@
 
   function create({ editor, standalone = false, openProject, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, createTicket, ticketStatus, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
+    studio.standalone = standalone;
     const model = root.LedgerBoardDiagram ?? {};
     const { el, icon, svgEl } = studio.dom ?? {};
     const byId = (id) => root.document.getElementById(id);
@@ -537,8 +538,13 @@
     }
 
     async function newFromStart() {
-      await ensureStarted();
-      return newDiagram({ draft: false });
+      mounted.home?.opening?.(true);
+      try {
+        await ensureStarted();
+        return await newDiagram({ draft: false });
+      } finally {
+        mounted.home?.opening?.(false);
+      }
     }
 
     function thumbnail(path) {
@@ -942,6 +948,7 @@
       const stage = byId("studioStage");
       const active = root.document.activeElement;
       if (home) home.hidden = open;
+      mounted.home?.show?.();
       for (const id of ["studioCanvasHost", "studioDock", "studioPages"]) {
         const node = byId(id);
         if (node) node.inert = !open;
@@ -1035,6 +1042,7 @@
 
     function refreshChrome() {
       mounted.topbar?.render?.();
+      mounted.home?.show?.();
     }
 
     // ---- Host-driven reveal (VS Code "Show in Diagrams", file links) ----

@@ -111,6 +111,12 @@ GitHub App is limited to selected repositories and their contents.
 Removing a project from this device does not delete its OneDrive or GitHub copy. Safari may remove
 browser-only projects if you do not return for a week; an installed app does not show that warning.
 
+Official Azure, AWS and Google Cloud icon sets added from a vendor ZIP or folder are stored in
+IndexedDB on this device only, separately from project files. They are not uploaded; a project
+receives only icons used in its drawings. Remove a set under **Shapes and icons** without changing
+drawings. If the browser cannot keep a set, it remains available only for the current visit.
+The **Use official icons** choice for new cloud diagrams is remembered in this browser's local storage.
+
 Opening a ZIP copy or selected project files creates a separate working copy in this browser.
 Validation happens before it is stored. The copy includes only the board files and managed
 diagram files; unrelated archive contents are not read or stored. The original files are not

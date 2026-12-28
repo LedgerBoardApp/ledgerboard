@@ -299,8 +299,11 @@ test('ships Azure boundaries and AWS groups without bundling vendor artwork', ()
   assert.equal(validatePack(builtInShapePacks.find(entry => entry.id === 'aws-groups')).ok, true);
   assert.deepEqual(Array.from(aws.shapes, shape => shape.id), ['aws-cloud', 'region', 'availability-zone', 'vpc', 'public-subnet', 'private-subnet', 'security-group', 'auto-scaling-group']);
   assert.ok(aws.shapes.every(shape => shape.container && shape.geometry.every(path => !path.icon)));
-  assert.ok([...names].filter(name => /\.svg$/i.test(name)).every(name => !/azure|microsoft|icon-service|(?:Arch|Res)_.*_(?:16|32|48|64)/i.test(name)));
-  assert.doesNotMatch(html, /icon-service|Azure_Public_Service_Icons|arch-center\.azureedge\.net|(?:Arch|Res)_(?:AWS|Amazon)-|Icon-package_07312026/i);
+  const svgFiles = [...names].filter(name => /\.svg$/i.test(name));
+  const services = JSON.parse(readEntry('extension/images/service-icons/services.ledgerpack.json'));
+  const expected = ['extension/images/icon.svg', ...services.shapes.map(shape => `extension/images/service-icons/${shape.id}.svg`)];
+  assert.deepEqual(svgFiles.sort(), expected.sort(), 'Only the original logo and Services SVGs ship with the extension');
+  assert.doesNotMatch(html, /Azure_Public_Service_Icons|arch-center\.azureedge\.net|Icon-package_07312026/);
 });
 
 test('ships original cloud boundaries for Azure, AWS and Google Cloud', () => {

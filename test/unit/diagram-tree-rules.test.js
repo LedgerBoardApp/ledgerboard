@@ -366,18 +366,44 @@ test('pack writes validate before creation, reject collisions and caps, and chec
   await assert.rejects(rules.writePackFile({}, 'failed.ledgerpack.json', JSON.stringify(shapePackFixture('failed')), adapter, parsePackSource), /write failed/);
 });
 
+test('icon fragments can share distinct filenames without colliding or replacing project artwork', async () => {
+  const { parsePackSource } = await import('../../src/webview/diagram-packs.mjs');
+  const fragment = (id, art = '#123456') => JSON.stringify(shapePackFixture('azure-icons', { iconSet: { provider: 'azure', fragment: true },
+    shapes: [{ id, name: id, category: 'icons', size: [112, 104],
+      geometry: [{ svg: `<svg viewBox="0 0 8 8"><path fill="${art}" d="M0 0h8v8H0z"/></svg>` }] }],
+    categories: [{ id: 'icons', name: 'Icons' }] }));
+  const name = 'azure-icons-key-vault.ledgerpack.json';
+  const adapter = packAdapter([{ name, source: fragment('key-vault') }]);
+  assert.deepEqual(await rules.writePackFile({}, name, fragment('key-vault', '#654321'), adapter, parsePackSource), { name, existing: true });
+  assert.equal(adapter.writes.length, 0);
+  assert.match(adapter.files.get(name).source, /#123456/);
+  const second = 'azure-icons-ai-search.ledgerpack.json';
+  assert.deepEqual(await rules.writePackFile({}, second, fragment('ai-search'), adapter, parsePackSource), { name: second });
+  assert.deepEqual(adapter.writes, [second]);
+  adapter.files.set(name, { name, source: '{' });
+  await assert.rejects(rules.writePackFile({}, name, fragment('key-vault'), adapter, parsePackSource), /already exists/);
+  adapter.files.set(name, { name, source: fragment('different') });
+  await assert.rejects(rules.writePackFile({}, name, fragment('key-vault'), adapter, parsePackSource), /already exists/);
+  adapter.files.set(name, { name, source: fragment('key-vault') });
+  const manual = 'manual.ledgerpack.json';
+  adapter.files.set(manual, { name: manual, source: fragment('manual') });
+  assert.deepEqual(await rules.writePackFile({}, 'azure-icons-new.ledgerpack.json', fragment('new'), adapter, parsePackSource),
+    { name: 'azure-icons-new.ledgerpack.json' });
+  await assert.rejects(rules.writePackFile({}, 'azure-icons-manual.ledgerpack.json', fragment('manual'), adapter, parsePackSource), /already registered/);
+});
+
 test('pack counts, total bytes and directory scans are bounded without reading or writing beyond the caps', async () => {
   const { parsePackSource } = await import('../../src/webview/diagram-packs.mjs');
-  const count = packAdapter(Array.from({ length: 33 }, (_, index) => ({ name: `p${index}.ledgerpack.json`, source: '{' })));
+  const count = packAdapter(Array.from({ length: rules.PACK_COUNT_LIMIT + 1 }, (_, index) => ({ name: `p${index}.ledgerpack.json`, source: '{' })));
   const listing = await rules.listPackFiles({}, count);
-  assert.equal(listing.count, 33);
-  assert.equal(listing.entries.length, 32);
+  assert.equal(listing.count, rules.PACK_COUNT_LIMIT + 1);
+  assert.equal(listing.entries.length, rules.PACK_COUNT_LIMIT);
   assert.equal(listing.truncated, true);
-  assert.match(listing.error, /at most 32/);
-  await assert.rejects(rules.writePackFile({}, 'new.ledgerpack.json', JSON.stringify(shapePackFixture()), count, parsePackSource), /at most 32/);
-  const total = packAdapter(Array.from({ length: 4 }, (_, index) => ({ name: `p${index}.ledgerpack.json`, source: '{', size: rules.PACK_BYTE_LIMIT })));
+  assert.match(listing.error, /at most 2048/);
+  await assert.rejects(rules.writePackFile({}, 'new.ledgerpack.json', JSON.stringify(shapePackFixture()), count, parsePackSource), /at most 2048/);
+  const total = packAdapter(Array.from({ length: 16 }, (_, index) => ({ name: `p${index}.ledgerpack.json`, source: '{', size: rules.PACK_BYTE_LIMIT })));
   assert.equal((await rules.listPackFiles({}, total)).total, rules.PACK_TOTAL_BYTE_LIMIT);
-  await assert.rejects(rules.writePackFile({}, 'new.ledgerpack.json', JSON.stringify(shapePackFixture()), total, parsePackSource), /16 MiB/);
+  await assert.rejects(rules.writePackFile({}, 'new.ledgerpack.json', JSON.stringify(shapePackFixture()), total, parsePackSource), /64 MiB/);
   const scan = packAdapter(Array.from({ length: rules.PACK_SCAN_LIMIT + 1 }, (_, index) => ({ name: `ordinary${index}.txt`, source: '' })));
   assert.match((await rules.listPackFiles({}, scan)).error, /5,000/);
   await assert.rejects(rules.readPackFile({}, 'missing.ledgerpack.json', scan), /5,000/);

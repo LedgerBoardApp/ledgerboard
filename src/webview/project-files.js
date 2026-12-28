@@ -11,8 +11,14 @@
   const MAX_DIAGRAM = 4 * 1024 * 1024;
   const MAX_ENTRIES = 65535;
   const MAX_DIRECTORY = 64 * 1024 * 1024;
+  const ICON_ENTRIES = 12000;
+  const ICON_DIRECTORY = 2 * 1024 * 1024;
+  const ICON_ARCHIVE = 32 * 1024 * 1024;
+  const ICON_TOTAL = 16 * 1024 * 1024;
+  const ICON_FILE = 256 * 1024;
+  const ICON_FILES = 4096;
   const ZIP_ERROR = "This ZIP copy could not be opened.";
-  const OTHER = "Drop a LedgerBoard diagram, a ZIP copy, or the files of a project.";
+  const OTHER = "Drop a LedgerBoard diagram, a ZIP copy, the files of a project, or an Azure, AWS or Google Cloud icon set.";
   const canonical = new Map(BOARD.map((name) => [name.toLowerCase(), name]));
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const diagramDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -52,6 +58,18 @@
 
   function packPath(path) {
     return /^diagrams\/packs\/[^/]+\.ledgerpack\.json$/i.test(path);
+  }
+
+  function iconProvider(path) {
+    const value = String(path || "").toLowerCase();
+    if (/azure|microsoft|icon-service-/.test(value)) return "azure";
+    if (/aws|amazon|architecture-service-icons|architecture-group-icons|resource-icons|category-icons_|(?:^|\/)(?:arch_|res_)/.test(value)) return "aws";
+    if (/google|gcp|unique icons|category icons|pubsub|secret_manager|cloud_(?:run|storage|sql|functions|load_balancing)|bigquery|vertexai|memorystore|gke/.test(value)) return "google";
+    return null;
+  }
+
+  function iconPath(path) {
+    return /\.svg$/i.test(path) && !metadata(path);
   }
 
   function folderPath(path, root) {
@@ -185,7 +203,13 @@
   }
 
   async function bytes(file, start = 0, end = file.size) {
+    if (file.data instanceof Uint8Array) return file.data.subarray(start, end);
     return new Uint8Array(await file.slice(start, end).arrayBuffer());
+  }
+
+  async function memory(file) {
+    if (file.data instanceof Uint8Array || file.size > MAX_TOTAL) return file;
+    return { name: file.name, size: file.size, data: await bytes(file), ...(typeof file.slice === 'function' ? { slice: file.slice.bind(file) } : {}) };
   }
 
   async function magic(file) {
@@ -233,8 +257,9 @@
     return value;
   }
 
-  async function zip(file) {
+  async function directory(file, icons = false) {
     if (file.size < 22) throw invalid();
+    if (icons && file.size > ICON_ARCHIVE) throw invalid("This icon ZIP is too large.", "icon-too-large");
     const tail = await bytes(file, Math.max(0, file.size - 65557), file.size);
     let end = -1;
     for (let index = tail.length - 22; index >= 0; index--) {
@@ -245,7 +270,9 @@
     const length = u32(tail, end + 12);
     const offset = u32(tail, end + 16);
     if (count === 0xffff || length === 0xffffffff || offset === 0xffffffff) throw invalid("This ZIP copy is too large.");
-    if (count > MAX_ENTRIES || length > MAX_DIRECTORY || offset + length > Math.max(0, file.size - 65557) + end) throw invalid("This ZIP copy is too large.");
+    if (count > (icons ? ICON_ENTRIES : MAX_ENTRIES) || length > (icons ? ICON_DIRECTORY : MAX_DIRECTORY) || offset + length > Math.max(0, file.size - 65557) + end) {
+      throw invalid(icons ? "This icon ZIP has too many entries or is too large." : "This ZIP copy is too large.", icons ? "icon-too-large" : "invalid-zip");
+    }
     const directory = await bytes(file, offset, offset + length);
     const entries = [];
     const folderPaths = new Set();
@@ -274,6 +301,63 @@
       position += 46 + nameLength + extra + comment;
     }
     if (position !== directory.length) throw invalid();
+    return { entries, folderPaths, offset };
+  }
+
+  async function readEntry(file, entry, offset, icon = false) {
+    flag(entry.flags);
+    if (entry.method !== 0 && entry.method !== 8) throw invalid(icon ? "This icon ZIP uses an unsupported method." : "This ZIP copy uses an unsupported method.");
+    if (entry.local + 30 > offset) throw invalid();
+    const header = await bytes(file, entry.local, entry.local + 30);
+    if (u32(header, 0) !== 0x04034b50 || u16(header, 8) !== entry.method) throw invalid();
+    flag(u16(header, 6));
+    const nameLength = u16(header, 26);
+    const start = entry.local + 30 + nameLength + u16(header, 28);
+    if (nameLength && entry.local + 30 + nameLength <= offset) {
+      const name = await bytes(file, entry.local + 30, entry.local + 30 + nameLength);
+      if (pathOf(filename(name)) !== entry.path) throw invalid();
+    } else if (!nameLength) throw invalid();
+    if (start + entry.compressed > offset || entry.method === 0 && entry.compressed !== entry.size
+      || entry.compressed > (icon ? ICON_FILE * 2 : MAX_TOTAL * 2)) throw invalid();
+    const data = await bytes(file, start, start + entry.compressed);
+    const unpacked = entry.method === 8 ? await inflate(data, entry.size) : data;
+    if (unpacked.length !== entry.size || crc(unpacked) !== entry.checksum) throw invalid();
+    return unpacked;
+  }
+
+  async function iconArchive(file) {
+    if (file.size > ICON_ARCHIVE) throw invalid("This icon ZIP is too large.", "icon-too-large");
+    const input = await memory(file);
+    const { entries, offset } = await directory(input, true);
+    const pictures = entries.filter(entry => iconPath(entry.path));
+    const seen = new Set();
+    const usable = [];
+    let total = 0;
+    let skipped = 0;
+    for (const entry of pictures) {
+      const key = entry.path.normalize("NFC").toLowerCase();
+      if (seen.has(key)) throw invalid("This icon ZIP has duplicate filenames.", "duplicate-icon");
+      seen.add(key);
+      flag(entry.flags);
+      if (entry.size > ICON_FILE) { skipped++; continue; }
+      total += entry.size;
+      if (total > ICON_TOTAL) throw invalid("This icon ZIP is too large.", "icon-too-large");
+      usable.push(entry);
+    }
+    if (pictures.length > ICON_FILES) throw invalid("This icon ZIP has too many pictures.", "icon-too-large");
+    return {
+      entries: usable, skipped, provider: iconProvider(file.name) || pictures.map(entry => iconProvider(entry.path)).find(Boolean) || null,
+      read: async entry => {
+        if (!usable.includes(entry)) throw invalid();
+        try { return text(await readEntry(input, entry, offset, true), true); }
+        catch (error) { if (error instanceof TypeError) throw invalid(`${entry.path} is not UTF-8 text.`, "file-encoding"); throw error; }
+      },
+    };
+  }
+
+  async function zip(file, parsed) {
+    const input = await memory(file);
+    const { entries, folderPaths, offset } = parsed ?? await directory(input);
     const root = rootOf(entries.map((entry) => entry.path));
     if (root === null) throw invalid("This ZIP copy has no BOARD.md.", "missing-bundle-file");
     const selected = new Map();
@@ -288,23 +372,7 @@
     }
     const files = new Map();
     for (const [path, entry] of selected) {
-      flag(entry.flags);
-      if (entry.method !== 0 && entry.method !== 8) throw invalid("This ZIP copy uses an unsupported method.");
-      if (entry.local + 30 > offset) throw invalid();
-      const header = await bytes(file, entry.local, entry.local + 30);
-      if (u32(header, 0) !== 0x04034b50 || u16(header, 8) !== entry.method) throw invalid();
-      flag(u16(header, 6));
-      const nameLength = u16(header, 26);
-      const start = entry.local + 30 + nameLength + u16(header, 28);
-      if (nameLength && entry.local + 30 + nameLength <= offset) {
-        const name = await bytes(file, entry.local + 30, entry.local + 30 + nameLength);
-        if (pathOf(filename(name)) !== entry.path) throw invalid();
-      } else if (!nameLength) throw invalid();
-      if (start + entry.compressed > offset || entry.method === 0 && entry.compressed !== entry.size
-        || entry.compressed > MAX_TOTAL * 2) throw invalid();
-      const data = await bytes(file, start, start + entry.compressed);
-      const unpacked = entry.method === 8 ? await inflate(data, entry.size) : data;
-      if (unpacked.length !== entry.size || crc(unpacked) !== entry.checksum) throw invalid();
+      const unpacked = await readEntry(input, entry, offset);
       if (path.startsWith("diagrams/") && diagramPath(path) && entry.size > MAX_DIAGRAM) throw invalid("A diagram in this ZIP copy is too large.");
       try { files.set(path, text(unpacked, diagramPath(path))); }
       catch (error) { if (error instanceof TypeError) throw invalid(`${path} is not UTF-8 text.`, "file-encoding"); throw error; }
@@ -328,13 +396,32 @@
     const input = Array.from(files || []).filter((file) => file && typeof file.size === "number" && typeof file.slice === "function");
     const folderInput = Array.isArray(files?.folders) ? files.folders : [];
     if (!input.length) return { kind: "other", message: OTHER };
+    const archives = [];
     for (const file of input) {
-      if (await magic(file)) return input.length === 1 ? zip(file) : { kind: "other", message: "Drop one ZIP copy at a time." };
+      if (await magic(file)) {
+        const memoryFile = await memory(file);
+        const raw = await directory(memoryFile);
+        const pictures = raw.entries.filter(entry => iconPath(entry.path));
+        if (raw.entries.some(entry => boardName(entry.path) === BOARD[0]) && input.length === 1) return zip(memoryFile, raw);
+        if (pictures.length || iconProvider(file.name)) {
+          if (file.size > ICON_ARCHIVE) throw invalid("This icon ZIP is too large.", "icon-too-large");
+          archives.push({ file: memoryFile, provider: iconProvider(file.name) || pictures.map(entry => iconProvider(entry.path)).find(Boolean) || null });
+        } else if (input.length === 1) return zip(memoryFile, raw);
+        else return { kind: "other", message: "Drop one ZIP copy at a time." };
+      }
     }
+    if (archives.length) return { kind: "icons", files: archives };
     const paths = new Map();
     for (const file of input) {
       const path = pathOf(nameOf(file));
       if (!metadata(path)) paths.set(file, path);
+    }
+    const pictures = [...paths].filter(([, path]) => iconPath(path));
+    if (pictures.length) {
+      const provider = pictures.map(([, path]) => iconProvider(path)).find(Boolean);
+      if (provider && ![...paths.values()].some(path => boardName(path) || diagramPath(path))) {
+        return { kind: "icons", files: [{ files: pictures.map(([file, path]) => ({ file, path })), provider }] };
+      }
     }
     const root = rawRoot([...paths.values()]);
     if (root !== null) {
@@ -393,5 +480,20 @@
     return { kind: "other", message: OTHER };
   }
 
-  return Object.freeze({ BOARD, MAX_TOTAL, MAX_DIAGRAM, MAX_ENTRIES, OTHER, classify, diagram, diagramName, dropped, dropTarget });
+  async function importIcons(inputs, links, standalone = false, editor, toast = () => undefined) {
+    try {
+      const model = globalThis.LedgerBoardDiagramAssets.loadIconSets();
+      const device = model.createIconDeviceStore({ request: links?.request, standalone });
+      const result = await model.addIconSets({ inputs, device, progress: ({ current, total, added }) => {
+        if (!added && current % 64 === 0) toast(`Reading icons: ${current} of ${total}…`);
+      } });
+      for (const item of result) toast(model.iconMessage(item), item.stored === false ? "warning" : "success");
+      links?.invalidatePictures?.();
+      editor?.store.emit("packs");
+      void editor?.shareIcons?.();
+    } catch (error) { toast(error.message || "The icon set could not be added.", "error"); }
+  }
+
+  return Object.freeze({ BOARD, MAX_TOTAL, MAX_DIAGRAM, MAX_ENTRIES, ICON_ENTRIES, ICON_ARCHIVE, ICON_TOTAL, ICON_FILE, ICON_FILES,
+    OTHER, classify, diagram, diagramName, dropped, dropTarget, iconArchive, iconProvider, iconPath, importIcons });
 });

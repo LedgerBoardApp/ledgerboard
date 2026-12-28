@@ -105,18 +105,24 @@ test.describe('shape pack folder-handle host', () => {
       .toMatchObject({ ok: false, code: 'error', message: /write failure/ });
     expect((await diagramHost(page, { type: 'diagramPackList' })).entries).toEqual([]);
     await injectDiagramFailures(page);
-    for (let index = 0; index < 32; index++) {
-      const id = `pack${index}`;
-      expect(await diagramHost(page, { type: 'diagramPackWrite', name: `${id}.ledgerpack.json`, source: source(id) })).toMatchObject({ ok: true });
-    }
+    await page.evaluate(async () => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('workspace');
+      const folder = await (await root.getDirectoryHandle('diagrams')).getDirectoryHandle('packs');
+      for (let index = 0; index < 2048; index++) {
+        const handle = await folder.getFileHandle(`pack${index}.ledgerpack.json`, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write('{}');
+        await writable.close();
+      }
+    });
     expect(await diagramHost(page, { type: 'diagramPackWrite', name: 'overflow.ledgerpack.json', source: source('overflow') }))
-      .toMatchObject({ ok: false, code: 'invalid', message: /at most 32/ });
-    expect((await diagramHost(page, { type: 'diagramPackList' })).entries).toHaveLength(32);
+      .toMatchObject({ ok: false, code: 'invalid', message: /at most 2048/ });
+    expect((await diagramHost(page, { type: 'diagramPackList' })).entries).toHaveLength(2048);
     await page.evaluate(async () => {
       const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('workspace');
       const folder = await (await root.getDirectoryHandle('diagrams')).getDirectoryHandle('packs');
       for await (const handle of folder.values()) await folder.removeEntry(handle.name);
-      for (let index = 0; index < 4; index++) {
+      for (let index = 0; index < 16; index++) {
         const handle = await folder.getFileHandle(`size${index}.ledgerpack.json`, { create: true });
         const writable = await handle.createWritable();
         await writable.write(new Uint8Array(4 * 1024 * 1024));
@@ -124,7 +130,7 @@ test.describe('shape pack folder-handle host', () => {
       }
     });
     expect(await diagramHost(page, { type: 'diagramPackWrite', name: 'extra.ledgerpack.json', source: source('extra') }))
-      .toMatchObject({ ok: false, code: 'invalid', message: /16 MiB/ });
-    expect((await diagramHost(page, { type: 'diagramPackList' })).total).toBe(16 * 1024 * 1024);
+      .toMatchObject({ ok: false, code: 'invalid', message: /64 MiB/ });
+    expect((await diagramHost(page, { type: 'diagramPackList' })).total).toBe(64 * 1024 * 1024);
   });
 });

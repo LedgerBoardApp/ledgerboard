@@ -137,7 +137,7 @@ export default [
     rules: javascriptRules,
   },
   {
-    files: ["src/webview/diagram-pack-basic.mjs"],
+    files: ["src/webview/diagram-pack-basic.mjs", "src/webview/diagram-icon-sets.mjs"],
     languageOptions: { ecmaVersion: 2025 },
   },
   {

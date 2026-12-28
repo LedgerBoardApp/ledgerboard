@@ -17,7 +17,7 @@ function source(id, overrides) {
   return JSON.stringify(pack(id, overrides));
 }
 
-async function setup(t, initial = [], { builtIns = true } = {}) {
+async function setup(t, initial = [], { builtIns = true, project } = {}) {
   const [registry, basic, store] = await modules;
   const files = new Map(initial.map(([name, value]) => [name, value]));
   const events = [];
@@ -26,6 +26,7 @@ async function setup(t, initial = [], { builtIns = true } = {}) {
   const manager = store.createDiagramPackManager({
     registry,
     builtIns: builtIns ? basic.builtInShapePacks : [],
+    project,
     request: async (type, payload) => {
       requests.push([type, payload]);
       if (type === 'diagramPackList') return { ok: true, rootAvailable: true, entries: [...files].map(([name, value]) => ({ name, size: value.length })) };
@@ -70,6 +71,51 @@ test('pack sources are strict bounded UTF-8 JSON and only the first five validat
   assert.equal(result.errors.length, 5);
   assert.equal(result.totalErrors, 7);
   assert.equal(result.ok, false);
+});
+
+test('the same fragment filename in a different project reloads its own artwork', async t => {
+  let project = 'first';
+  const icon = colour => JSON.stringify(shapePackFixture('azure-icons', { iconSet: { provider: 'azure', fragment: true },
+    shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'icons', size: [112, 104],
+      geometry: [{ svg: `<svg viewBox="0 0 8 8"><path fill="${colour}" d="M0 0h8v8H0z"/></svg>` }] }],
+    categories: [{ id: 'icons', name: 'Icons' }] }));
+  const name = 'azure-icons-key-vault.ledgerpack.json';
+  const { manager, files, registry, requests } = await setup(t, [[name, icon('#123456')]], { project: () => project });
+  t.after(() => registry.unregisterProjectIconPack('azure-icons'));
+  await manager.refresh();
+  assert.match(registry.resolveShape('azure-icons.key-vault').geometry[0].svg, /#123456/);
+  project = 'second';
+  files.set(name, icon('#654321'));
+  await manager.refresh();
+  assert.match(registry.resolveShape('azure-icons.key-vault').geometry[0].svg, /#654321/);
+  assert.equal(requests.filter(([type]) => type === 'diagramPackRead').length, 2);
+});
+
+test('fragment host errors and registration failures are shown and never silently replace art', async () => {
+  const [registry, , store] = await modules;
+  const fragment = shapePackFixture('azure-icons', { iconSet: { provider: 'azure', fragment: true },
+    shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'icons', size: [112, 104],
+      geometry: [{ svg: '<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>' }] }],
+    categories: [{ id: 'icons', name: 'Icons' }] });
+  const name = 'azure-icons-key-vault.ledgerpack.json';
+  const failure = store.createDiagramPackManager({ registry: { ...registry, registerProjectIconPack: () => { throw new Error('Registration refused'); } },
+    request: async type => type === 'diagramPackList' ? { ok: true, entries: [{ name, size: 100 }] }
+      : { ok: true, file: { source: JSON.stringify(fragment) } } });
+  await failure.refresh();
+  assert.equal(failure.entries()[0].status, 'Invalid');
+  assert.match(failure.entries()[0].errors[0], /Registration refused/);
+  const unreadable = store.createDiagramPackManager({ registry, request: async type => type === 'diagramPackList'
+    ? { ok: true, entries: [{ name, size: 101 }] } : { ok: false, message: 'Host refused' } });
+  await unreadable.refresh();
+  assert.match(unreadable.entries()[0].errors[0], /Host refused/);
+  const missing = store.createDiagramPackManager({ registry, request: async type => type === 'diagramPackList'
+    ? { ok: true, entries: [{ name, size: 102 }] } : { ok: false } });
+  await missing.refresh();
+  assert.match(missing.entries()[0].errors[0], /could not be read/);
+  const cap = store.createDiagramPackManager({ registry, request: async () => ({ ok: true, entries: [{ name, size: 103 }], error: 'Folder full' }) });
+  await cap.refresh();
+  assert.equal(cap.entries()[0].status, 'Not loaded');
+  assert.match(cap.entries()[0].errors[0], /Folder full/);
 });
 
 test('pack byte counts match UTF-8 for ASCII, multibyte and surrogate data in both shared modules', async () => {
@@ -155,7 +201,7 @@ test('global caps do not read a new oversized batch or partially register it', a
       return { ok: true, rootAvailable: true, entries: [
         { name: 'known.ledgerpack.json', size: files.get('known.ledgerpack.json').length },
         ...[0, 1, 2, 3].map(index => ({ name: `bulk${index}.ledgerpack.json`, size: 4 * 1024 * 1024 })),
-      ], total: 16 * 1024 * 1024 + 1, count: 5 };
+      ], total: 64 * 1024 * 1024 + 1, count: 5 };
     }
     return { ok: true, file: { name: payload.name, source: files.get(payload.name) } };
   };
@@ -165,7 +211,7 @@ test('global caps do not read a new oversized batch or partially register it', a
   assert.equal(requests.filter(([type]) => type === 'diagramPackRead').length, 0);
   assert.equal(registry.resolveShape('bulk0.box'), undefined);
   assert.equal(capped.entries().filter(entry => entry.status === 'Not loaded').length, 5);
-  assert.match(capped.state().error, /16 MiB/);
+  assert.match(capped.state().error, /64 MiB/);
 });
 
 test('confirmed adds and removals use the host, and failed requests preserve the registry', async (t) => {
@@ -262,8 +308,8 @@ test('missing refs name only unregistered packs across all pages and never name 
 test('the pack folder naming and cap rules are shared and distinct from diagrams', () => {
   assert.equal(rules.PACK_FOLDER, 'packs');
   assert.equal(rules.PACK_EXTENSION, '.ledgerpack.json');
-  assert.equal(rules.PACK_COUNT_LIMIT, 32);
-  assert.equal(rules.PACK_TOTAL_BYTE_LIMIT, 16 * 1024 * 1024);
+  assert.equal(rules.PACK_COUNT_LIMIT, 2048);
+  assert.equal(rules.PACK_TOTAL_BYTE_LIMIT, 64 * 1024 * 1024);
   assert.equal(rules.PACK_SCAN_LIMIT, 5000);
   assert.equal(rules.PACK_BYTE_LIMIT, 4 * 1024 * 1024);
   assert.equal(rules.isPackFolderName('PaCkS'), true);
@@ -382,7 +428,7 @@ test('refreshes coalesce, surface generic failures and do not register a changed
   const manager = store.createDiagramPackManager({
     registry, builtIns: basic.builtInShapePacks,
     request: async (type) => type === 'diagramPackList'
-      ? { ok: true, entries: [{ name: 'known.ledgerpack.json', size: 100 }], ...(capped ? { total: 16 * 1024 * 1024 + 1 } : {}) }
+      ? { ok: true, entries: [{ name: 'known.ledgerpack.json', size: 100 }], ...(capped ? { total: 64 * 1024 * 1024 + 1 } : {}) }
       : { ok: true, file: { source: text } },
   });
   t.after(() => registry.unregisterPack('old'));
@@ -419,6 +465,18 @@ test('manager fallbacks report host failures and do not claim an unlisted write 
   assert.match((await absent.remove('sample.ledgerpack.json')).message, /could not be removed/);
 });
 
+test('the native icon picker and host request are forwarded without project writes', async () => {
+  const [registry, , store] = await modules;
+  const requests = [];
+  const manager = store.createDiagramPackManager({ registry, request: async (type, payload) => {
+    requests.push([type, payload]);
+    return { ok: true, files: [] };
+  } });
+  assert.deepEqual(await manager.pickIcons('azure'), { ok: true, files: [] });
+  assert.deepEqual(await manager.request('diagramIconRead', { provider: 'azure' }), { ok: true, files: [] });
+  assert.deepEqual(requests, [['diagramIconOpen', { provider: 'azure' }], ['diagramIconRead', { provider: 'azure' }]]);
+});
+
 test('storage, listing caps, sort ties and thrown strings have safe fallback paths', async (t) => {
   const [registry, basic, store] = await modules;
   const manager = store.createDiagramPackManager({
@@ -443,10 +501,10 @@ test('storage, listing caps, sort ties and thrown strings have safe fallback pat
   assert.equal(cap.state().error, 'Explicit cap');
   const count = store.createDiagramPackManager({
     registry, builtIns: basic.builtInShapePacks,
-    request: async () => ({ ok: true, count: 33, entries: [] }),
+    request: async () => ({ ok: true, count: 2049, entries: [] }),
   });
   await count.refresh();
-  assert.match(count.state().error, /32/);
+  assert.match(count.state().error, /2048/);
   const failure = store.createDiagramPackManager({
     registry, builtIns: basic.builtInShapePacks,
     request: async () => {

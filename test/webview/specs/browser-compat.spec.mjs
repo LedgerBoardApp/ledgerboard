@@ -2,10 +2,13 @@ import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
 
 import { makeZip } from '../../fixtures/project-files.js';
+import { shapePackFixture } from '../../fixtures/diagram-fixtures.js';
+import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { createBundle } from '../harness/bundle.mjs';
 import { columnCardIds, openBoard, setHarnessTheme } from './helpers.mjs';
-import { openCanvas, pageOrder, waitForAdded } from './studio-canvas-fixture.mjs';
+import { emptyDiagram, openCanvas, pageOrder, waitForAdded } from './studio-canvas-fixture.mjs';
 import { diagramSource } from './studio-chrome-fixture.mjs';
+import { chooseFromMenu, exports, openSeeded, openStudio } from './studio-persistence-helpers.mjs';
 
 const model = createRequire(import.meta.url)('../../../src/webview/board-model.js');
 const zipDeadline = 15_000;
@@ -56,6 +59,39 @@ test('a library shape still lands when WebKit hides its drag MIME types', async 
   expect(result).toEqual([false, false]);
   const [shape] = await waitForAdded(page, before, 1);
   expect(shape.kind).toBe('diamond');
+});
+
+test('PNG export paints the centre of an isolated SVG image in every engine', async ({ page }) => {
+  await openStudio(page);
+  const art = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g"><stop stop-color="#123456"/></linearGradient><clipPath id="c"><path d="M0 0h64v64H0z"/></clipPath><mask id="m"><path fill="white" d="M0 0h64v64H0z"/></mask></defs><style>.same{fill:url(#g)}</style><path class="same" clip-path="url(#c)" mask="url(#m)" d="M0 0h64v64H0z"/></svg>';
+  const pack = shapePackFixture('pixel', { shapes: [{ id: 'icon', name: 'Pixel', category: 'items', keywords: [], size: [64, 88], geometry: [{ svg: art }] }] });
+  await page.evaluate((source) => {
+    window.ledgerboardHarness.seedDiagramPacks([{ name: 'pixel.ledgerpack.json', source }]);
+    window.ledgerboardHarness.signalDiagramTreeChange();
+  }, JSON.stringify(pack));
+  const document = emptyDiagram();
+  document.pages.p1.objects = { icon: { kind: 'shape', shape: 'pixel.icon', box: [0, 0, 64, 88] } };
+  document.pages.p1.order = ['icon'];
+  await openSeeded(page, 'Pixel.ledgerdraw', writeDiagram(document));
+  await expect(page.locator('#studioScene image')).toHaveCount(1);
+  await chooseFromMenu(page, 'topbar-share', 'PNG image');
+  const dialog = page.getByRole('dialog', { name: 'Export PNG' });
+  await dialog.getByRole('button', { name: 'Export PNG' }).click();
+  await expect.poll(async () => (await exports(page)).length).toBe(1);
+  const [result] = await exports(page);
+  expect(result.format).toBe('png');
+  const pixel = await page.evaluate(async (source) => {
+    const image = new window.Image();
+    image.src = `data:image/png;base64,${source}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(52, 52, 1, 1).data];
+  }, result.source);
+  expect(pixel).toEqual([18, 52, 86, 255]);
 });
 
 test('the project picker and global file drop work without a folder chooser', async ({ page }) => {

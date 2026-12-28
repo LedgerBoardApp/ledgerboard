@@ -66,6 +66,55 @@ const host = {
   },
 };
 
+const cloudTemplates = Object.freeze({
+  'hosting-on-azure': 'azure', 'company-network': 'azure', 'aks-baseline': 'azure', 'chat-with-data': 'azure',
+  'hosting-on-aws': 'aws', 'three-tier': 'aws', 'newsletter-on-aws': 'aws',
+  'hosting-on-gcp': 'google', 'signup-reporting': 'google',
+});
+const hostOfficial = Object.freeze({
+  azure: { visitors: 'users', edge: 'front-door', site: 'static-web-apps', signin: 'external-identities', gateway: 'api-management',
+    pages: 'container-apps', api: 'container-apps', replica: 'postgresql', accounts: 'postgresql', events: 'service-bus',
+    mailer: 'function-app', secrets: 'key-vault', monitor: 'application-insights', emails: 'storage-account' },
+  aws: { visitors: 'users', edge: 'cloudfront', site: 's3', signin: 'cognito', gateway: 'api-gateway', pages: 'fargate', api: 'fargate',
+    replica: 'aurora', accounts: 'aurora', events: 'sqs', mailer: 'lambda', secrets: 'secrets-manager', monitor: 'cloudwatch', emails: 's3' },
+  google: { edge: 'cloud-cdn', site: 'cloud-storage', signin: 'identity-platform', gateway: 'apigee', pages: 'gke', api: 'gke',
+    replica: 'alloydb', accounts: 'alloydb', events: 'pub-sub', mailer: 'run-functions', secrets: 'secret-manager', monitor: 'monitoring', emails: 'cloud-storage' },
+});
+const templateOfficial = Object.freeze({
+  'hosting-on-azure': hostOfficial.azure, 'hosting-on-aws': hostOfficial.aws, 'hosting-on-gcp': hostOfficial.google,
+  'company-network': { onprem: 'expressroute-circuits', vpn: 'virtual-network-gateways', fw: 'firewall', bastion: 'bastions',
+    dns: 'dns-private-resolver', agw: 'application-gateway', aks: 'aks', vm: 'virtual-machine', sql: 'sql-managed-instance' },
+  'aks-baseline': { user: 'users', agw: 'application-gateway', aks: 'aks', fw: 'firewall',
+    acr: 'container-registry', kv: 'key-vault', sql: 'sql-database', mon: 'monitor' },
+  'chat-with-data': { user: 'users', app: 'app-service', agent: 'foundry-agent-service', model: 'foundry',
+    search: 'ai-search', cosmos: 'cosmos-db', blob: 'storage-account', kv: 'key-vault' },
+  'three-tier': { user: 'users', dns: 'route-53', elb: 'application-load-balancer', a1: 'fargate', a2: 'fargate', d1: 'aurora', d2: 'aurora' },
+  'newsletter-on-aws': { site: 'users', api: 'api-gateway', fn: 'lambda', bus: 'eventbridge', q: 'sqs',
+    sfn: 'step-functions', sns: 'sns', ddb: 'dynamodb' },
+  'signup-reporting': { ps: 'pub-sub', df: 'dataflow', bq: 'bigquery', lk: 'looker', vx: 'vertex-ai', gcs: 'cloud-storage', obs: 'monitoring' },
+});
+
+export function cloudTemplateProvider(id) {
+  return cloudTemplates[id] ?? null;
+}
+
+export function officialExampleIcons(document, id, available) {
+  const provider = cloudTemplateProvider(id);
+  if (!provider) return document;
+  const shapes = available?.find(pack => pack.id === `${provider}-icons`)?.shapes ?? [];
+  if (!shapes.length) return document;
+  const copy = structuredClone(document);
+  const explicit = templateOfficial[id];
+  for (const page of Object.values(copy.pages ?? {})) {
+    for (const [key, object] of Object.entries(page.objects ?? {})) {
+      if (object.kind !== 'shape' || !object.shape?.startsWith('services.')) continue;
+      const match = explicit?.[key] ? shapes.find(shape => shape.id === explicit[key]) : null;
+      if (match) object.shape = `${provider}-icons.${match.id}`;
+    }
+  }
+  return copy;
+}
+
 const hostAt = {
   visitors: [0, 1, 'Visitors'], edge: [0.94, 1, 'Edge'], site: [0.94, 0, 'Website'],
   signin: [1.82, 0, 'Sign-in'], gateway: [1.82, 1, 'Public API'], pages: [3.06, 0, 'Account pages'],

@@ -485,6 +485,9 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /working copy in this browser's IndexedDB/);
   assert.match(privacy, /tokens stay in the current tab's memory, never in the working copy/);
   assert.match(privacy, /Google Drive is not\s+offered on public Pages/);
+  assert.match(privacy, /official Azure, AWS and Google Cloud icon sets.*IndexedDB on this device only/is);
+  assert.match(privacy, /Remove a set under \*\*Shapes and icons\*\* without changing\s+drawings/);
+  assert.match(privacy, /\*\*Use official icons\*\* choice.*local storage/);
   const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
   assert.match(browserSupport, /detects browser capabilities and secure context support/);
   assert.match(browserSupport, /Files and browser copies/);

@@ -89,6 +89,7 @@
     const cleanups = [];
     const thumbs = new Map();
     const loading = new Map();
+    let iconGeneration = 0;
     // Hosts do not always report a new modified time after an autosave, so each save bumps a revision.
     const revisions = new Map();
     let lastSave = null;
@@ -108,6 +109,7 @@
     let destroyed = false;
     let renderPending = null;
     let dragged = null;
+    let startingDiagram = false;
 
     function treeFor(entries, fallback = { children: [] }) {
       const tree = D.buildDiagramTree?.(entries) ?? fallback;
@@ -268,7 +270,7 @@
 
     // ---- Thumbnails ----
     function thumbKey(file) {
-      return `${file.fileId}:${file.modified ?? ""}:${revisions.get(file.fileId) ?? 0}:${dark ? "dark" : "light"}`;
+      return `${file.fileId}:${file.modified ?? ""}:${revisions.get(file.fileId) ?? 0}:${dark ? "dark" : "light"}:${iconGeneration}`;
     }
 
     function remember(key, description) {
@@ -298,7 +300,17 @@
           let description;
           try {
             const source = ctx.sample?.active() ? ctx.sample.source?.(file.fileId) : directory?.readSource ? await directory.readSource(file) : null;
-            description = source === null ? { kind: "unreadable" } : describeThumbnail(source, darkNow);
+            if (source === null) description = { kind: "unreadable" };
+            else {
+              const assets = root.LedgerBoardDiagramAssets;
+              const read = assets.loadModel().readDiagram(source);
+              if (read.kind !== "editable") description = { kind: "unsupported" };
+              else {
+                await assets.loadThumbnailsAsync();
+                await assets.registerThumbnailPacks(read.document);
+                description = describeThumbnail(source, darkNow);
+              }
+            }
           } catch {
             description = { kind: "unreadable" };
           }
@@ -708,7 +720,25 @@
       const entries = (current.entries ?? []).map((entry) => `${entry.path}|${entry.fileId ?? ""}|${entry.modified ?? ""}|${revisions.get(entry.fileId) ?? 0}`).join("\n");
       const linked = current.linked ? [...current.linked].sort().join("\n") : "-";
       return [current.status, current.rootAvailable, current.rootLabel, current.error, search, kind, metadataSignature, current.filter?.ticketId,
-        current.returnTicket, current.linkedStatus, linked, dark, entries].join("\u0001");
+        current.returnTicket, current.linkedStatus, linked, dark, visible(), entries].join("\u0001");
+    }
+
+    function visible() {
+      return !startingDiagram && !container.closest("[hidden]");
+    }
+
+    function startingGrid(rooted) {
+      if (!visible()) {
+        if (startingDiagram && !container.closest("[hidden]")) replaceContent(skeleton());
+        else replaceContent();
+        return;
+      }
+      const grid = content.querySelector(".studio-start-wrapper") ?? studio.templates?.startingGrid?.({ store, newDiagram, announce });
+      if (!grid) return;
+      if (!rooted) { replaceContent(grid); return; }
+      const empty = content.querySelector(".studio-home__empty") ?? el("div", { class: "studio-home__empty" });
+      if (empty.firstElementChild !== grid) empty.replaceChildren(grid);
+      replaceContent(empty);
     }
 
     function focusCard(path, control = "open", section = lastSection) {
@@ -725,6 +755,7 @@
     }
 
     function replaceContent(...nodes) {
+      if (nodes.length === content.childNodes.length && nodes.every((node, index) => node === content.childNodes[index])) return;
       const active = root.document.activeElement;
       const card = content.contains(active) ? active.closest(".studio-home__card") : null;
       const path = card?.dataset.path;
@@ -789,11 +820,11 @@
         return;
       }
       if (!rooted) {
-        replaceContent(...[studio.templates?.startingGrid?.({ store, newDiagram, announce })].filter(Boolean));
+        startingGrid(false);
         return;
       }
       if (!total) {
-        replaceContent(el("div", { class: "studio-home__empty" }, studio.templates?.startingGrid?.({ store, newDiagram, announce })));
+        startingGrid(true);
         return;
       }
       const view = filtered(current);
@@ -960,11 +991,25 @@
     const onDrag = (event) => { dragged = event.detail?.path ? { path: event.detail.path, type: event.detail.type || "file" } : null; };
     root.document?.addEventListener("studio-diagram-drag", onDrag);
     cleanups.push(() => root.document?.removeEventListener("studio-diagram-drag", onDrag));
+    const onIcons = () => {
+      iconGeneration++;
+      thumbs.clear();
+      loading.clear();
+      render({ force: true });
+    };
+    root.document?.addEventListener("diagram-icons-changed", onIcons);
+    cleanups.push(() => root.document?.removeEventListener("diagram-icons-changed", onIcons));
 
     render({ force: true });
 
     const api = {
       render: () => render({ force: true }),
+      show: () => render(),
+      opening(value) {
+        if (startingDiagram === value) return;
+        startingDiagram = value;
+        render();
+      },
       clearFilters: () => clearSearch(false),
       reset() {
         clearSearch(false);

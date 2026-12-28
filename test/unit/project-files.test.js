@@ -14,6 +14,28 @@ const drawing = '["ledgerdraw",2,{"id":"d1","title":"First","tickets":[] }]\n["p
 const file = (name, source, path = '') => Object.assign(new File([source], name), path ? { webkitRelativePath: path } : {});
 const zip = (entries, options, name = 'copy.zip') => file(name, makeZip(entries, options));
 
+test('global icon imports share a single announcement and invalidate pictures after adding', async () => {
+  const previous = globalThis.LedgerBoardDiagramAssets;
+  const calls = [];
+  globalThis.LedgerBoardDiagramAssets = { loadIconSets: () => ({
+    createIconDeviceStore: options => { calls.push(options); return 'device'; },
+    addIconSets: async ({ inputs, device, progress }) => {
+      assert.deepEqual(inputs, ['input']); assert.equal(device, 'device');
+      progress({ current: 0, total: 2 }); progress({ current: 1, total: 2 });
+      return [{ provider: 'azure', count: 1, skipped: 9 }];
+    },
+    iconMessage: item => `${item.count} ${item.provider}. ${item.skipped} skipped.`,
+  }) };
+  try {
+    const messages = [];
+    const request = () => {};
+    await project.importIcons(['input'], { request, invalidatePictures: () => calls.push('pictures') }, true,
+      { store: { emit: event => calls.push(event) }, shareIcons: () => calls.push('share') }, (...args) => messages.push(args));
+    assert.deepEqual(messages, [['Reading icons: 0 of 2…'], ['1 azure. 9 skipped.', 'success']]);
+    assert.deepEqual(calls, [{ request, standalone: true }, 'pictures', 'packs', 'share']);
+  } finally { globalThis.LedgerBoardDiagramAssets = previous; }
+});
+
 test('classifies diagrams by their contents and recognizes multiple picked diagrams', async () => {
   const first = file('drawing.txt', drawing);
   const second = file('different.json', JSON.stringify({ version: 1, id: 'other', title: 'Other', tickets: [], pages: { page: { name: 'Page', objects: {}, order: [] } }, pageOrder: ['page'] }));
@@ -128,4 +150,71 @@ test('refuses traversal, duplicate project files, and nested competing boards', 
   await assert.rejects(project.classify([zip([...entries, entries[0]])]), { code: 'duplicate-import-file' });
   await assert.rejects(project.classify([zip([...entries, { name: 'another/BOARD.md', source: bundle.boardSource }])]),
     { message: 'This copy has more than one BOARD.md.' });
+});
+
+test('classifies vendor ZIPs together and exposes their central directory without reading artwork', async () => {
+  const svg = '<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>';
+  const azure = zip([{ name: 'Azure_Public_Service_Icons/Icons/security/10245-icon-service-Key-Vaults.svg', source: svg }], {}, 'azure.zip');
+  const google = zip([{ name: 'Unique Icons/BigQuery/BigQuery.svg', source: svg }], {}, 'core.zip');
+  const result = await project.classify([azure, google]);
+  assert.equal(result.kind, 'icons');
+  assert.deepEqual(result.files.map(item => item.provider), ['azure', 'google']);
+  const archive = await project.iconArchive(azure);
+  assert.equal(archive.entries.length, 1);
+  assert.equal(await archive.read(archive.entries[0]), svg);
+  await assert.rejects(project.iconArchive(zip([{ name: 'Icons/same.svg', source: svg }, { name: 'Icons/same.svg', source: svg }], {}, 'azure.zip')),
+    { message: 'This icon ZIP has duplicate filenames.' });
+  assert.equal((await project.classify([file('key.svg', svg, 'Azure_Public_Service_Icons/Icons/security/key.svg')])).kind, 'icons');
+});
+
+test('vendor and project ZIPs read once into memory rather than slicing each picture in Safari', async () => {
+  const svg = '<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>';
+  const tracked = (name, data) => {
+    const calls = [];
+    const input = file(name, data);
+    return { calls, input: { name, size: input.size, slice(start, end) { calls.push([start, end]); return input.slice(start, end); } } };
+  };
+  const vendor = tracked('azure.zip', makeZip(Array.from({ length: 20 }, (_, index) => ({ name: `Icons/${index}.svg`, source: svg }))));
+  const archive = await project.iconArchive(vendor.input);
+  await Promise.all(archive.entries.map(entry => archive.read(entry)));
+  assert.deepEqual(vendor.calls, [[0, vendor.input.size]]);
+  const copy = tracked('copy.zip', makeZip([
+    ...Object.entries(board()).map(([name, source]) => ({ name, source })),
+    ...Array.from({ length: 20 }, (_, index) => ({ name: `diagrams/packs/${index}.ledgerpack.json`, source: '{}' })),
+  ]));
+  assert.equal((await project.classify([copy.input])).kind, 'project');
+  assert.equal(copy.calls.filter(([start, end]) => start === 0 && end === copy.input.size).length, 1);
+  assert.ok(copy.calls.length <= 4, `The project ZIP made ${copy.calls.length} reads`);
+});
+
+test('a repository ZIP larger than 64 MiB reads only its directory and managed files', async () => {
+  const entries = Object.entries(board()).map(([name, source]) => ({ name: `repo/${name}`, source }));
+  entries.push({ name: 'repo/films/large.bin', source: '', size: 90 * 1024 * 1024, method: 99, flags: 1 });
+  const actual = makeZip(entries);
+  const central = actual.readUInt32LE(actual.length - 6);
+  const size = 90 * 1024 * 1024;
+  const logicalCentral = size - (actual.length - central);
+  actual.writeUInt32LE(logicalCentral, actual.length - 6);
+  const calls = [];
+  const input = { name: 'github-with-films.zip', size, slice(start, end) {
+    calls.push([start, end]);
+    return { async arrayBuffer() {
+      if (end - start > 1024 * 1024) throw new Error('The repository ZIP must not be read in full');
+      const result = new Uint8Array(end - start);
+      const copy = (from, to, offset) => {
+        const left = Math.max(start, from);
+        const right = Math.min(end, to);
+        if (right > left) result.set(actual.subarray(left - offset, right - offset), left - start);
+      };
+      copy(0, central, 0);
+      copy(logicalCentral, size, logicalCentral - central);
+      return result.buffer;
+    } };
+  } };
+  const result = await project.classify([input]);
+  assert.equal(result.kind, 'project');
+  assert.deepEqual([...result.files.keys()], project.BOARD);
+  assert.ok(calls.every(([start, end]) => end - start <= 1024 * 1024));
+  assert.ok(calls.reduce((total, [start, end]) => total + end - start, 0) < 1024 * 1024);
+  assert.ok(!calls.some(([start, end]) => start === 0 && end === size));
 });

@@ -2,135 +2,710 @@
   "version": "V25",
   "packId": "azure",
   "mapping": {
-    "**/*.svg": { "category": "Other", "keywords": ["Azure"] },
-    "**/ai + machine learning/*.svg": { "category": "AI", "keywords": ["Azure", "AI", "machine learning"] },
-    "**/analytics/*.svg": { "category": "Analytics", "keywords": ["Azure", "analytics", "data"] },
-    "**/app services/*.svg": { "category": "Web", "keywords": ["Azure", "web", "app"] },
-    "**/compute/*.svg": { "category": "Compute", "keywords": ["Azure", "compute"] },
-    "**/containers/*.svg": { "category": "Containers", "keywords": ["Azure", "containers"] },
-    "**/databases/*.svg": { "category": "Databases", "keywords": ["Azure", "database", "data"] },
-    "**/general/*.svg": { "category": "General", "keywords": ["Azure", "management"] },
-    "**/identity/*.svg": { "category": "Identity", "keywords": ["Azure", "identity"] },
-    "**/integration/*.svg": { "category": "Integration", "keywords": ["Azure", "integration", "messaging"] },
-    "**/monitor/*.svg": { "category": "Monitoring", "keywords": ["Azure", "monitoring"] },
-    "**/networking/*.svg": { "category": "Networking", "keywords": ["Azure", "networking"] },
-    "**/other/*.svg": { "category": "Other", "keywords": ["Azure"] },
-    "**/security/*.svg": { "category": "Security", "keywords": ["Azure", "security"] },
-    "**/storage/*.svg": { "category": "Storage", "keywords": ["Azure", "storage"] },
-    "**/web/*.svg": { "category": "Web", "keywords": ["Azure", "web", "app"] },
+    "**/*.svg": {
+      "category": "Other",
+      "keywords": [
+        "Azure"
+      ]
+    },
+    "**/ai + machine learning/*.svg": {
+      "category": "AI",
+      "keywords": [
+        "Azure",
+        "AI",
+        "machine learning"
+      ]
+    },
+    "**/analytics/*.svg": {
+      "category": "Analytics",
+      "keywords": [
+        "Azure",
+        "analytics",
+        "data"
+      ]
+    },
+    "**/app services/*.svg": {
+      "category": "Web",
+      "keywords": [
+        "Azure",
+        "web",
+        "app"
+      ]
+    },
+    "**/compute/*.svg": {
+      "category": "Compute",
+      "keywords": [
+        "Azure",
+        "compute"
+      ]
+    },
+    "**/containers/*.svg": {
+      "category": "Containers",
+      "keywords": [
+        "Azure",
+        "containers"
+      ]
+    },
+    "**/databases/*.svg": {
+      "category": "Databases",
+      "keywords": [
+        "Azure",
+        "database",
+        "data"
+      ]
+    },
+    "**/general/*.svg": {
+      "category": "General",
+      "keywords": [
+        "Azure",
+        "management"
+      ]
+    },
+    "**/identity/*.svg": {
+      "category": "Identity",
+      "keywords": [
+        "Azure",
+        "identity"
+      ]
+    },
+    "**/integration/*.svg": {
+      "category": "Integration",
+      "keywords": [
+        "Azure",
+        "integration",
+        "messaging"
+      ]
+    },
+    "**/iot/*.svg": {
+      "category": "IoT",
+      "keywords": [
+        "Azure",
+        "IoT"
+      ]
+    },
+    "**/iot/10162-icon-service-IoT-Hub.svg": {
+      "id": "iot-hub",
+      "name": "IoT Hub",
+      "category": "IoT",
+      "keywords": [
+        "Azure",
+        "IoT",
+        "devices",
+        "messaging"
+      ]
+    },
+    "**/monitor/*.svg": {
+      "category": "Monitoring",
+      "keywords": [
+        "Azure",
+        "monitoring"
+      ]
+    },
+    "**/networking/*.svg": {
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "networking"
+      ]
+    },
+    "**/other/*.svg": {
+      "category": "Other",
+      "keywords": [
+        "Azure"
+      ]
+    },
+    "**/security/*.svg": {
+      "category": "Security",
+      "keywords": [
+        "Azure",
+        "security"
+      ]
+    },
+    "**/storage/*.svg": {
+      "category": "Storage",
+      "keywords": [
+        "Azure",
+        "storage"
+      ]
+    },
+    "**/web/*.svg": {
+      "category": "Web",
+      "keywords": [
+        "Azure",
+        "web",
+        "app"
+      ]
+    },
     "**/ai + machine learning/03438-icon-service-Azure-OpenAI.svg": {
-      "id": "openai", "name": "Azure OpenAI", "category": "AI", "keywords": ["Azure", "OpenAI", "AI", "models"]
+      "id": "openai",
+      "name": "Azure OpenAI",
+      "category": "AI",
+      "keywords": [
+        "Azure",
+        "OpenAI",
+        "AI",
+        "models"
+      ]
     },
     "**/ai + machine learning/038470510-icon-service-Azure-Machine-Learning.svg": {
-      "id": "machine-learning", "name": "Azure Machine Learning", "category": "AI", "keywords": ["Azure", "machine learning", "ML", "models"]
+      "id": "machine-learning",
+      "name": "Azure Machine Learning",
+      "category": "AI",
+      "keywords": [
+        "Azure",
+        "machine learning",
+        "ML",
+        "models"
+      ]
     },
     "**/analytics/00606-icon-service-Azure-Synapse-Analytics.svg": {
-      "id": "synapse", "name": "Azure Synapse Analytics", "category": "Analytics", "keywords": ["Azure", "Synapse", "analytics", "data warehouse"]
+      "id": "synapse",
+      "name": "Azure Synapse Analytics",
+      "category": "Analytics",
+      "keywords": [
+        "Azure",
+        "Synapse",
+        "analytics",
+        "data warehouse"
+      ]
     },
     "**/analytics/00039-icon-service-Event-Hubs.svg": {
-      "id": "event-hubs", "name": "Event Hubs", "category": "Analytics", "keywords": ["Azure", "events", "streaming", "ingestion"]
+      "id": "event-hubs",
+      "name": "Event Hubs",
+      "category": "Analytics",
+      "keywords": [
+        "Azure",
+        "events",
+        "streaming",
+        "ingestion"
+      ]
     },
     "**/compute/10021-icon-service-Virtual-Machine.svg": {
-      "id": "virtual-machine", "name": "Virtual machine", "category": "Compute", "keywords": ["Azure", "VM", "virtual machine", "compute"]
+      "id": "virtual-machine",
+      "name": "Virtual machine",
+      "category": "Compute",
+      "keywords": [
+        "Azure",
+        "VM",
+        "virtual machine",
+        "compute"
+      ]
     },
     "**/compute/10029-icon-service-Function-Apps.svg": {
-      "id": "function-app", "name": "Function App", "category": "Compute", "keywords": ["Azure", "Functions", "serverless", "compute"]
+      "id": "function-app",
+      "name": "Function App",
+      "category": "Compute",
+      "keywords": [
+        "Azure",
+        "Functions",
+        "serverless"
+      ]
     },
     "**/compute/10025-icon-service-Availability-Sets.svg": {
-      "id": "availability-set", "name": "Availability set", "category": "Compute", "keywords": ["Azure", "availability set", "fault domain", "resilience"]
+      "id": "availability-set",
+      "name": "Availability set",
+      "category": "Compute",
+      "keywords": [
+        "Azure",
+        "availability set",
+        "fault domain",
+        "resilience"
+      ]
     },
     "**/containers/10023-icon-service-Kubernetes-Services.svg": {
-      "id": "kubernetes-service", "name": "Kubernetes service", "category": "Containers", "keywords": ["Azure", "AKS", "Kubernetes", "containers"]
+      "id": "aks",
+      "name": "Azure Kubernetes Service",
+      "category": "Containers",
+      "keywords": [
+        "Azure",
+        "AKS",
+        "Kubernetes",
+        "cluster"
+      ]
     },
     "**/containers/10105-icon-service-Container-Registries.svg": {
-      "id": "container-registry", "name": "Container registry", "category": "Containers", "keywords": ["Azure", "ACR", "registry", "images"]
+      "id": "container-registry",
+      "name": "Container registry",
+      "category": "Containers",
+      "keywords": [
+        "Azure",
+        "ACR",
+        "registry",
+        "images"
+      ]
     },
     "**/databases/10121-icon-service-Azure-Cosmos-DB.svg": {
-      "id": "cosmos-db", "name": "Azure Cosmos DB", "category": "Databases", "keywords": ["Azure", "Cosmos DB", "NoSQL", "database"]
+      "id": "cosmos-db",
+      "name": "Azure Cosmos DB",
+      "category": "Databases",
+      "keywords": [
+        "Azure",
+        "Cosmos DB",
+        "NoSQL"
+      ]
     },
     "**/databases/10130-icon-service-SQL-Database.svg": {
-      "id": "sql-database", "name": "Azure SQL Database", "category": "Databases", "keywords": ["Azure", "SQL", "database", "relational"]
+      "id": "sql-database",
+      "name": "Azure SQL Database",
+      "category": "Databases",
+      "keywords": [
+        "Azure",
+        "SQL",
+        "database",
+        "relational"
+      ]
     },
     "**/databases/10137-icon-service-Cache-Redis.svg": {
-      "id": "redis-cache", "name": "Azure Cache for Redis", "category": "Databases", "keywords": ["Azure", "Redis", "cache", "database"]
+      "id": "redis-cache",
+      "name": "Azure Cache for Redis",
+      "category": "Databases",
+      "keywords": [
+        "Azure",
+        "Redis",
+        "cache",
+        "database"
+      ]
     },
     "**/databases/03675-icon-service-Azure-Managed-Redis.svg": {
-      "id": "managed-redis", "name": "Azure Managed Redis", "category": "Databases", "keywords": ["Azure", "Redis", "managed", "cache"]
+      "id": "managed-redis",
+      "name": "Azure Managed Redis",
+      "category": "Databases",
+      "keywords": [
+        "Azure",
+        "Redis",
+        "managed",
+        "cache"
+      ]
     },
     "**/general/10002-icon-service-Subscriptions.svg": {
-      "id": "subscription", "name": "Subscriptions", "category": "General", "keywords": ["Azure", "subscription", "billing", "scope"]
+      "id": "subscription",
+      "name": "Subscriptions",
+      "category": "General",
+      "keywords": [
+        "Azure",
+        "subscription",
+        "billing",
+        "scope"
+      ]
     },
     "**/general/10007-icon-service-Resource-Groups.svg": {
-      "id": "resource-group", "name": "Resource groups", "category": "General", "keywords": ["Azure", "resource group", "resources", "lifecycle"]
+      "id": "resource-group",
+      "name": "Resource groups",
+      "category": "General",
+      "keywords": [
+        "Azure",
+        "resource group",
+        "resources",
+        "lifecycle"
+      ]
     },
     "**/general/10116-icon-service-Region-Management.svg": {
-      "id": "region-management", "name": "Region management", "category": "General", "keywords": ["Azure", "region", "location", "management"]
+      "id": "region-management",
+      "name": "Region management",
+      "category": "General",
+      "keywords": [
+        "Azure",
+        "region",
+        "location",
+        "management"
+      ]
     },
     "**/identity/10227-icon-service-Entra-Managed-Identities.svg": {
-      "id": "managed-identity", "name": "Microsoft Entra managed identities", "category": "Identity", "keywords": ["Azure", "Entra", "managed identity", "authentication"]
+      "id": "managed-identity",
+      "name": "Microsoft Entra managed identities",
+      "category": "Identity",
+      "keywords": [
+        "Azure",
+        "Entra",
+        "managed identity",
+        "authentication"
+      ]
     },
     "**/identity/10222-icon-service-Entra-Domain-Services.svg": {
-      "id": "entra-domain-services", "name": "Microsoft Entra Domain Services", "category": "Identity", "keywords": ["Azure", "Entra", "domain services", "directory"]
+      "id": "entra-domain-services",
+      "name": "Microsoft Entra Domain Services",
+      "category": "Identity",
+      "keywords": [
+        "Azure",
+        "Entra",
+        "domain services",
+        "directory"
+      ]
     },
     "**/integration/10836-icon-service-Azure-Service-Bus.svg": {
-      "id": "service-bus", "name": "Azure Service Bus", "category": "Integration", "keywords": ["Azure", "Service Bus", "messaging", "queue"]
+      "id": "service-bus",
+      "name": "Azure Service Bus",
+      "category": "Integration",
+      "keywords": [
+        "Azure",
+        "Service Bus",
+        "messaging",
+        "queue"
+      ]
     },
     "**/integration/02631-icon-service-Logic-Apps.svg": {
-      "id": "logic-app", "name": "Logic Apps", "category": "Integration", "keywords": ["Azure", "Logic Apps", "workflow", "integration"]
+      "id": "logic-app",
+      "name": "Logic Apps",
+      "category": "Integration",
+      "keywords": [
+        "Azure",
+        "Logic Apps",
+        "workflow",
+        "integration"
+      ]
     },
     "**/integration/10042-icon-service-API-Management-Services.svg": {
-      "id": "api-management", "name": "API Management", "category": "Integration", "keywords": ["Azure", "API", "gateway", "management"]
+      "id": "api-management",
+      "name": "API Management",
+      "category": "Integration",
+      "keywords": [
+        "Azure",
+        "API",
+        "gateway",
+        "management"
+      ]
     },
     "**/monitor/00001-icon-service-Monitor.svg": {
-      "id": "monitor", "name": "Azure Monitor", "category": "Monitoring", "keywords": ["Azure", "Monitor", "observability", "metrics"]
+      "id": "monitor",
+      "name": "Azure Monitor",
+      "category": "Monitoring",
+      "keywords": [
+        "Azure",
+        "Monitor",
+        "observability",
+        "metrics"
+      ]
     },
     "**/monitor/00012-icon-service-Application-Insights.svg": {
-      "id": "application-insights", "name": "Application Insights", "category": "Monitoring", "keywords": ["Azure", "telemetry", "APM", "observability"]
+      "id": "application-insights",
+      "name": "Application Insights",
+      "category": "Monitoring",
+      "keywords": [
+        "Azure",
+        "telemetry",
+        "APM",
+        "observability"
+      ]
     },
     "**/monitor/00009-icon-service-Log-Analytics-Workspaces.svg": {
-      "id": "log-analytics", "name": "Log Analytics workspace", "category": "Monitoring", "keywords": ["Azure", "logs", "analytics", "KQL"]
+      "id": "log-analytics",
+      "name": "Log Analytics workspace",
+      "category": "Monitoring",
+      "keywords": [
+        "Azure",
+        "logs",
+        "analytics",
+        "KQL"
+      ]
     },
     "**/networking/10061-icon-service-Virtual-Networks.svg": {
-      "id": "virtual-network", "name": "Virtual network", "category": "Networking", "keywords": ["Azure", "VNet", "virtual network", "address space"]
+      "id": "virtual-network",
+      "name": "Virtual network",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "VNet",
+        "virtual network",
+        "address space"
+      ]
     },
     "**/networking/02742-icon-service-Subnet.svg": {
-      "id": "subnet", "name": "Subnet", "category": "Networking", "keywords": ["Azure", "subnet", "network", "address range"]
+      "id": "subnet",
+      "name": "Subnet",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "subnet",
+        "network",
+        "address range"
+      ]
     },
     "**/networking/10062-icon-service-Load-Balancers.svg": {
-      "id": "load-balancer", "name": "Load balancer", "category": "Networking", "keywords": ["Azure", "load balancer", "traffic", "availability"]
+      "id": "load-balancer",
+      "name": "Load balancer",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "load balancer",
+        "traffic",
+        "availability"
+      ]
     },
     "**/networking/10076-icon-service-Application-Gateways.svg": {
-      "id": "application-gateway", "name": "Application Gateway", "category": "Networking", "keywords": ["Azure", "gateway", "web", "traffic"]
+      "id": "application-gateway",
+      "name": "Application Gateway",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "gateway",
+        "web",
+        "traffic"
+      ]
     },
     "**/networking/10084-icon-service-Firewalls.svg": {
-      "id": "firewall", "name": "Azure Firewall", "category": "Networking", "keywords": ["Azure", "firewall", "security", "traffic"]
+      "id": "firewall",
+      "name": "Azure Firewall",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "firewall",
+        "security",
+        "traffic"
+      ]
     },
     "**/networking/10064-icon-service-DNS-Zones.svg": {
-      "id": "dns-zone", "name": "DNS zone", "category": "Networking", "keywords": ["Azure", "DNS", "domain", "name resolution"]
+      "id": "dns-zone",
+      "name": "DNS zone",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "DNS",
+        "domain",
+        "name resolution"
+      ]
     },
     "**/networking/10067-icon-service-Network-Security-Groups.svg": {
-      "id": "network-security-group", "name": "Network security group", "category": "Networking", "keywords": ["Azure", "NSG", "security rules", "network"]
+      "id": "network-security-group",
+      "name": "Network security group",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "NSG",
+        "security rules",
+        "network"
+      ]
     },
     "**/other/00327-icon-service-Azure-Virtual-Desktop.svg": {
-      "id": "virtual-desktop", "name": "Azure Virtual Desktop", "category": "Other", "keywords": ["Azure", "AVD", "desktop", "remote"]
+      "id": "virtual-desktop",
+      "name": "Azure Virtual Desktop",
+      "category": "Other",
+      "keywords": [
+        "Azure",
+        "AVD",
+        "desktop",
+        "remote"
+      ]
     },
     "**/security/10245-icon-service-Key-Vaults.svg": {
-      "id": "key-vault", "name": "Key Vault", "category": "Security", "keywords": ["Azure", "Key Vault", "secrets", "certificates"]
+      "id": "key-vault",
+      "name": "Key Vault",
+      "category": "Security",
+      "keywords": [
+        "Azure",
+        "secrets",
+        "certificates"
+      ]
     },
     "**/storage/10086-icon-service-Storage-Accounts.svg": {
-      "id": "storage-account", "name": "Storage account", "category": "Storage", "keywords": ["Azure", "storage account", "blob", "files"]
+      "id": "storage-account",
+      "name": "Blob Storage",
+      "category": "Storage",
+      "keywords": [
+        "Azure",
+        "storage account",
+        "blob",
+        "object storage",
+        "files"
+      ]
     },
     "**/storage/10400-icon-service-Azure-Fileshares.svg": {
-      "id": "azure-files", "name": "Azure Files", "category": "Storage", "keywords": ["Azure", "Files", "SMB", "file share"]
+      "id": "azure-files",
+      "name": "Azure Files",
+      "category": "Storage",
+      "keywords": [
+        "Azure",
+        "Files",
+        "SMB",
+        "file share"
+      ]
     },
     "**/storage/10090-icon-service-Data-Lake-Storage-Gen1.svg": {
-      "id": "data-lake", "name": "Data Lake Storage Gen1", "category": "Storage", "keywords": ["Azure", "data lake", "storage", "analytics"]
+      "id": "data-lake",
+      "name": "Data Lake Storage Gen1",
+      "category": "Storage",
+      "keywords": [
+        "Azure",
+        "data lake",
+        "storage",
+        "analytics"
+      ]
     },
     "**/web/10035-icon-service-App-Services.svg": {
-      "id": "app-service", "name": "App Service", "category": "Web", "keywords": ["Azure", "web app", "hosting", "PaaS"]
+      "id": "app-service",
+      "name": "App Service",
+      "category": "Web",
+      "keywords": [
+        "Azure",
+        "web app",
+        "hosting",
+        "PaaS"
+      ]
     },
     "**/web/00046-icon-service-App-Service-Plans.svg": {
-      "id": "app-service-plan", "name": "App Service plan", "category": "Web", "keywords": ["Azure", "hosting plan", "scale", "web"]
+      "id": "app-service-plan",
+      "name": "App Service plan",
+      "category": "Web",
+      "keywords": [
+        "Azure",
+        "hosting plan",
+        "scale",
+        "web"
+      ]
+    },
+    "**/compute/00330-icon-service-Workspaces.svg": {
+      "id": "workspaces-00330",
+      "name": "Workspaces (00330)",
+      "category": "Compute",
+      "keywords": [
+        "Azure",
+        "workspaces"
+      ]
+    },
+    "**/compute/00400-icon-service-Workspaces.svg": {
+      "id": "workspaces-00400",
+      "name": "Workspaces (00400)",
+      "category": "Compute",
+      "keywords": [
+        "Azure",
+        "workspaces"
+      ]
+    },
+    "**/networking/02302-icon-service-Load-Balancer-Hub.svg": {
+      "id": "load-balancer-hub-classic",
+      "name": "Load Balancer Hub (classic)",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "load balancer",
+        "hub"
+      ]
+    },
+    "**/networking/029029174-icon-service-Load-Balancer-Hub.svg": {
+      "id": "load-balancer-hub",
+      "name": "Load Balancer Hub",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "load balancer",
+        "hub"
+      ]
+    },
+    "**/ai + machine learning/10044-icon-service-Cognitive-Search.svg": {
+      "id": "ai-search",
+      "name": "Azure AI Search",
+      "category": "AI",
+      "keywords": [
+        "Azure",
+        "search",
+        "Cognitive Search",
+        "indexing",
+        "vector"
+      ]
+    },
+    "**/networking/10073-icon-service-Front-Door-and-CDN-Profiles.svg": {
+      "id": "front-door",
+      "name": "Front Door",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "CDN",
+        "web",
+        "edge",
+        "routing"
+      ]
+    },
+    "**/other/02989-icon-service-Container-Apps-Environments.svg": {
+      "id": "container-apps",
+      "name": "Container Apps",
+      "category": "Containers",
+      "keywords": [
+        "Azure",
+        "ACA",
+        "serverless",
+        "environment"
+      ]
+    },
+    "**/web/01007-icon-service-Static-Apps.svg": {
+      "id": "static-web-apps",
+      "name": "Static Web Apps",
+      "category": "Web",
+      "keywords": [
+        "Azure",
+        "static site",
+        "hosting"
+      ]
+    },
+    "**/ai + machine learning/035746832-icon-service-AI-Foundry.svg": {
+      "id": "foundry",
+      "name": "AI Foundry",
+      "category": "AI",
+      "keywords": [
+        "Azure",
+        "Foundry",
+        "models",
+        "agents"
+      ]
+    },
+    "**/databases/10131-icon-service-Azure-Database-PostgreSQL-Server.svg": {
+      "id": "postgresql",
+      "name": "PostgreSQL",
+      "category": "Databases",
+      "keywords": [
+        "Azure",
+        "Postgres",
+        "SQL"
+      ]
+    },
+    "**/other/02579-icon-service-Private-Endpoints.svg": {
+      "id": "private-endpoint",
+      "name": "Private endpoint",
+      "category": "Networking",
+      "keywords": [
+        "Azure",
+        "private link",
+        "network"
+      ]
+    },
+    "**/integration/02987-icon-service-pubsub.svg": {
+      "id": "pubsub",
+      "name": "Web PubSub",
+      "category": "Integration",
+      "keywords": [
+        "Azure",
+        "PubSub",
+        "messaging"
+      ]
+    },
+    "**/other/033112809-icon-service-promethus.svg": {
+      "id": "prometheus",
+      "name": "Prometheus",
+      "category": "Other",
+      "keywords": [
+        "Azure",
+        "Prometheus",
+        "metrics"
+      ]
+    },
+    "**/identity/02251-icon-service-Entra-Privleged-Identity-Management.svg": {
+      "id": "privileged-identity-management",
+      "name": "Microsoft Entra Privileged Identity Management",
+      "category": "Identity",
+      "keywords": [
+        "Azure",
+        "PIM",
+        "privileged",
+        "identity"
+      ]
+    },
+    "**/ai + machine learning/10166-icon-service-Machine-Learning.svg": {
+      "id": "machine-learning-classic",
+      "name": "Machine Learning (classic)",
+      "category": "AI",
+      "keywords": [
+        "Azure",
+        "machine learning",
+        "classic"
+      ]
     }
   }
 }

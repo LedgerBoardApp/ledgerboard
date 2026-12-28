@@ -12,6 +12,12 @@ import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const { install } = fixture;
 const model = createRequire(import.meta.url)('../../../src/webview/board-model.js');
+const { shapePackFixture } = createRequire(import.meta.url)('../../fixtures/diagram-fixtures.js');
+const iconArt = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#123456" d="M0 0h8v8H0z"/></svg>';
+const iconPack = () => shapePackFixture('azure-icons', { name: 'Azure icons', iconSet: { provider: 'azure' },
+  categories: [{ id: 'security', name: 'Security' }], shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'security',
+    size: [112, 104], geometry: [{ svg: iconArt }] }] });
+const iconPath = 'diagrams/packs/azure-icons-key-vault.ledgerpack.json';
 test.use({ timezoneId: 'UTC' });
 
 async function fake(page, options = {}) {
@@ -542,6 +548,17 @@ test('a project moves between OneDrive and GitHub with board and diagrams intact
   await page.locator('#cardDiagramDraw').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await drawRectangle(page, [0, 0], [120, 60], 'Moves in a picture');
+  await page.evaluate(async (pack) => {
+    const model = window.LedgerBoardDiagramAssets.loadIconStore();
+    model.registerDeviceIconPack(pack);
+    await model.createIconDeviceStore({ standalone: true }).write('azure', pack);
+    window.LedgerBoardStudio.store.insertShape('azure-icons.key-vault', { box: [240, 0, 112, 104], text: 'Key Vault' });
+  }, iconPack());
+  await expect.poll(() => page.evaluate(async (path) => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const source = (await store.active()) ? await store.read((await store.active()).id, path) : null;
+    return source ? JSON.parse(source).shapes[0].geometry[0].svg : null;
+  }, iconPath)).toBe(iconArt);
   await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
   await page.locator('#draftSaveShortcut').click();
   await page.locator('#projectPlaceName').fill('Together');
@@ -557,6 +574,9 @@ test('a project moves between OneDrive and GitHub with board and diagrams intact
   const githubDiagram = await page.evaluate(() => [...window.__projectGithub.files].find(([path]) => path.startsWith('together/diagrams/') && path.endsWith('.ledgerdraw'))?.[1]);
   expect(githubDiagram).toContain('Moves in a picture');
   expect(githubDiagram).toContain('AO-001');
+  expect(githubDiagram).toContain('azure-icons.key-vault');
+  const githubPack = await page.evaluate((path) => window.__projectGithub.files.get(`together/${path}`), iconPath);
+  expect(JSON.parse(githubPack)).toMatchObject({ iconSet: { provider: 'azure', fragment: true }, shapes: [{ id: 'key-vault', geometry: [{ svg: iconArt }] }] });
   await boardAction(page, '#projectPlaceButton');
   await page.locator('#projectPlaceOneDrive').click();
   await expect(page.locator('#projectPlaceDialog')).toBeHidden();
@@ -565,6 +585,7 @@ test('a project moves between OneDrive and GitHub with board and diagrams intact
   expect(await page.evaluate(() => window.__projectGithub.files.get('together/BOARD.md'))).toContain('Moves together');
   const driveDiagram = await page.evaluate(() => Object.entries(window.__projectDrive.files()).find(([path]) => path.startsWith('Apps/LedgerBoard/Together/diagrams/') && path.endsWith('.ledgerdraw'))?.[1]);
   expect(driveDiagram).toBe(githubDiagram);
+  expect(await page.evaluate((path) => window.__projectDrive.files()[`Apps/LedgerBoard/Together/${path}`], iconPath)).toBe(githubPack);
 });
 
 test('a GitHub project moves to this computer without losing its board, diagram or GitHub copy', async ({ page }) => {

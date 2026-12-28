@@ -74,12 +74,15 @@ test('the bundle refuses out-of-order imports and duplicate export names', () =>
 
 test('picture loading follows the generated bundle order including the starting point dependency', () => {
   const loader = fs.readFileSync(repositoryPath('src', 'webview', 'diagram-loader.js'), 'utf8');
-  const order = THUMBNAIL_MODULES.map(([name]) => name.replace('diagram-thumbnails-', ''));
+  const order = THUMBNAIL_MODULES.filter(([name]) => !['diagram-thumbnails-iconstore', 'diagram-thumbnails-iconsets'].includes(name))
+    .map(([name]) => name.replace('diagram-thumbnails-', ''));
   const lists = [...loader.matchAll(/for \(const name of (\["model"[^\]]+\])\)/g)]
     .map((match) => JSON.parse(match[1]));
   assert.equal(lists.length, 2);
   assert.deepEqual(lists, [order, order]);
   assert.ok(order.indexOf('geometry') < order.indexOf('catalog'));
+  assert.match(loader, /function loadIconStore\(\)[\s\S]*?activate\(thumbnailScript\("diagram-thumbnails-iconstore"\)\)/);
+  assert.match(loader, /function loadIconSets\(\)[\s\S]*?loadIconStore\(\);[\s\S]*?activate\(thumbnailScript\("diagram-thumbnails-iconsets"\)\)/);
 });
 
 test('the shipped webview loads the diagram modules before the editor and the app, under the unchanged policy', () => {
@@ -97,7 +100,7 @@ test('the shipped webview loads the diagram modules before the editor and the ap
   for (const source of [bundle, editorSource]) {
     assert.doesNotMatch(source, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\s*\(/);
     assert.doesNotMatch(source, /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write|\beval\s*\(|new Function\b/);
-    assert.doesNotMatch(source, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
+    assert.doesNotMatch(source, /https?:\/\/(?!www\.w3\.org\/(?:2000\/svg|1999\/xlink))/);
   }
 });
 
@@ -205,7 +208,7 @@ test('both diagram hosts expose the same local pack protocol and only built-ins 
   assert.match(standalone, /folder-changed|packFolder/);
   assert.match(packs, /## Installing a pack/);
   assert.match(guide, /### Install and manage shape packs/);
-  assert.match(protocol, /32 files and 16 MiB/);
+  assert.match(protocol, /2,?048 files and 64 MiB/);
   assert.equal(Object.keys(require('../../package.json').dependencies ?? {}).length, 0);
   const window = {};
   vm.runInThisContext(`(function (window) {
