@@ -86,13 +86,16 @@ contains the three canonical files and the project's diagrams; it does not claim
 
 Every page accepts file drops: Home, Board, the sample, Diagrams, the drawing studio and Reports.
 An external diagram opens as **Open a file** does. Drop it on a ticket to add a copy to the
-project and link it to that ticket. Several diagrams go into the project together.
+project and link it to that ticket. Several diagrams go into the project together. On a ticket,
+**Pick a file** is below **Draw a new one** when there are no project diagrams, or the last entry
+in **Choose a diagram** and **Add another** when there are diagrams.
 
 In **Open a project**, **This computer** picks a folder in Chrome and Edge. In Firefox and
 Safari it opens the file picker for a ZIP copy or for `BOARD.md`, `KANBAN-CONFIG.md` and
 `KANBAN-HISTORY.md`. The diagrams folder is optional. The same files can be dropped, and a
-dropped folder includes its contents. **Open a ZIP copy** is also available below the place cards.
-LedgerBoard can open its own downloads and ZIPs made by Windows, macOS or GitHub.
+dropped folder includes its contents. Chrome and Edge also offer **Open a ZIP copy** below the
+place cards; in Firefox and Safari, **This computer** does both. LedgerBoard can open its own
+downloads and ZIPs made by Windows, macOS or GitHub.
 
 The files are validated before opening. A copy is kept in this browser, appears in **Continue**
 and among the projects, and can move to OneDrive or GitHub. Opening the same copy again makes

@@ -709,7 +709,7 @@
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "cardPanelMore", "cardPanelMenu", "cardPanelClose",
       "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError", "cardDescriptionError",
-      "cardDiagramContent", "cardDiagramHint", "cardDiagramLinks", "cardDiagramChoose", "cardDiagramDraw", "cardDiagramPick", "cardDiagramInput",
+      "cardDiagramContent", "cardDiagramHint", "cardDiagramLinks", "cardDiagramChoose", "cardDiagramDraw", "cardDiagramPick", "cardDiagramPickChoice", "cardDiagramInput",
       "cardDiagramPicker", "cardDiagramSearch", "cardDiagramChoices", "cardDiagramCancel", "cardDiagramPicture", "cardDiagramPictureLabel",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
@@ -1263,9 +1263,11 @@
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
     elements.projectPlaceZip.addEventListener("click", () => chooseImportFiles(elements.projectPlaceInput, ".zip,application/zip"));
     elements.projectPlaceInput.addEventListener("change", importSelectedFiles);
-    elements.cardDiagramPick.addEventListener("click", () => {
-      if (state.editingCardId) chooseImportFiles(elements.cardDiagramInput, ".ledgerdraw,.json", state.editingCardId);
-    });
+    for (const button of [elements.cardDiagramPick, elements.cardDiagramPickChoice]) {
+      button.addEventListener("click", () => {
+        if (state.editingCardId) chooseImportFiles(elements.cardDiagramInput, ".ledgerdraw,.json", state.editingCardId);
+      });
+    }
     elements.cardDiagramInput.addEventListener("change", importSelectedFiles);
     elements.boardOpenProjectButton.addEventListener("click", openProjectDialog);
     elements.projectFolderStart.addEventListener("click", () => {
@@ -4886,6 +4888,11 @@
     if (sampleActive()) { leaveSample({ home: true }); ticket = null; }
     if (elements.projectPlaceDialog.open) elements.projectPlaceDialog.close();
     if (ticket) {
+      if (diagramPickerTicket === ticket) {
+        diagramPickerTicket = null;
+        renderTicketDiagrams();
+        elements.cardDiagramChoose.focus();
+      }
       for (const file of files) {
         await changeDiagramLink({ ...file, name: managedDiagramName(file), gallery: false }, ticket, true);
       }
@@ -8951,7 +8958,8 @@
     const links = diagramLinks.linked(id);
     const list = diagramLinks.list();
     const available = diagramLinks.available() && diagramLinks.folder() && list.length > 0;
-    const picking = diagramPickerTicket === id;
+    if (!available && diagramPickerTicket === id) diagramPickerTicket = null;
+    const picking = available && diagramPickerTicket === id;
     const signature = `${id}:${available}:${links.map((file) => `${file.fileId}:${file.title}`).join("|")}:${list.map((file) => `${file.fileId}:${file.title}`).join("|")}:${picking}`;
     if (signature !== diagramPanelSignature) {
       diagramPanelSignature = signature;
@@ -8963,7 +8971,8 @@
       elements.cardDiagramChoose.hidden = !available || picking;
       elements.cardDiagramDraw.textContent = "Draw a new one";
       elements.cardDiagramDraw.hidden = links.length > 0 || picking;
-      elements.cardDiagramPick.hidden = !standalone;
+      elements.cardDiagramPick.hidden = !standalone || available;
+      elements.cardDiagramPickChoice.hidden = !standalone;
       elements.cardDiagramLinks.hidden = picking;
       elements.cardDiagramLinks.replaceChildren();
       for (const [index, file] of links.entries()) {
@@ -9026,6 +9035,7 @@
       name.textContent = file.title;
       button.append(name);
     }
+    elements.cardDiagramChoices.append(elements.cardDiagramPickChoice);
   }
 
   function toggleDiagramPicker() {

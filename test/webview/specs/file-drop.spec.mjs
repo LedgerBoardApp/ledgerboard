@@ -118,9 +118,11 @@ test('a ticket drop copies and links a diagram, and several diagrams go into the
   })).toEqual(['AO-001']);
 
   await openCardDialog(page, 'AO-002');
-  await expect(page.locator('#cardDiagramPick')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pick a file' })).toBeHidden();
+  await page.getByRole('button', { name: 'Choose a diagram' }).click();
+  await expect(page.locator('#cardDiagramChoices button').last()).toHaveText('Pick a file');
   const picked = page.waitForEvent('filechooser');
-  await page.locator('#cardDiagramPick').click();
+  await page.getByRole('button', { name: 'Pick a file' }).click();
   await (await picked).setFiles({ name: 'Picked.ledgerdraw', mimeType: 'text/plain', buffer: Buffer.from(diagramSource('picked', 'Picked')) });
   await expect(page.getByRole('button', { name: 'Picked, open linked diagram' })).toBeVisible();
   await expect.poll(() => page.evaluate(async () => {
@@ -144,6 +146,54 @@ test('a ticket drop copies and links a diagram, and several diagrams go into the
     const project = await store.active();
     return (await store.entries(project.id)).map((entry) => entry.path).filter((path) => ['diagrams/One.ledgerdraw', 'diagrams/Two.ledgerdraw'].includes(path)).sort();
   })).toEqual(['diagrams/One.ledgerdraw', 'diagrams/Two.ledgerdraw']);
+});
+
+test('the ticket keeps Pick a file below Draw when empty and last in the diagram list when there are choices', async ({ page }) => {
+  await openProject(page);
+  await openCardDialog(page, 'AO-001');
+  const draw = page.getByRole('button', { name: 'Draw a new one' });
+  const pick = page.getByRole('button', { name: 'Pick a file' });
+  await expect(draw).toBeVisible();
+  await expect(pick).toBeVisible();
+  const empty = await page.evaluate(() => {
+    const draw = document.querySelector('#cardDiagramDraw').getBoundingClientRect();
+    const pick = document.querySelector('#cardDiagramPick').getBoundingClientRect();
+    return { draw: draw.width, pick: pick.width, below: pick.top >= draw.bottom, background: getComputedStyle(document.querySelector('#cardDiagramPick')).backgroundColor };
+  });
+  expect(empty.draw).toBeGreaterThan(200);
+  expect(empty.pick).toBeLessThan(empty.draw);
+  expect(empty.below).toBe(true);
+  expect(empty.background).toBe('rgba(0, 0, 0, 0)');
+  await page.locator('#cardPanelClose').click();
+
+  expect(await drop(page, '[data-card-id="AO-001"] h3', [file('Ticket.ledgerdraw', diagramSource('ticket', 'Ticket'))])).toEqual({ enter: false, over: false, frame: 'ticket', drop: false });
+  await expect(page.locator('[data-card-id="AO-001"]').locator('..').locator('.card-linked-preview')).toBeVisible();
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(pick).toBeHidden();
+  await page.getByRole('button', { name: 'Add another' }).click();
+  await expect(page.locator('#cardDiagramChoices button').last()).toHaveText('Pick a file');
+  await page.getByRole('searchbox', { name: 'Find a diagram' }).fill('No match');
+  await expect(page.getByText('No diagrams match that name.')).toBeVisible();
+  await expect(page.locator('#cardDiagramChoices button').last()).toHaveText('Pick a file');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(pick).toBeHidden();
+  await page.locator('#cardPanelClose').click();
+
+  await openCardDialog(page, 'AO-002');
+  const choose = page.getByRole('button', { name: 'Choose a diagram' });
+  await expect(choose).toBeVisible();
+  await expect(draw).toBeVisible();
+  await expect(pick).toBeHidden();
+  const choices = await page.evaluate(() => {
+    const choose = document.querySelector('#cardDiagramChoose').getBoundingClientRect();
+    const draw = document.querySelector('#cardDiagramDraw').getBoundingClientRect();
+    return { top: Math.abs(choose.top - draw.top), beside: draw.left >= choose.right };
+  });
+  expect(choices.top).toBeLessThan(2);
+  expect(choices.beside).toBe(true);
+  await choose.click();
+  await expect(page.locator('#cardDiagramChoices button').last()).toHaveText('Pick a file');
 });
 
 test('an opened ZIP keeps its diagrams and opens a second copy without changing the first', async ({ page }) => {

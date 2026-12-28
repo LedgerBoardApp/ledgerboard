@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { makeZip } from '../../fixtures/project-files.js';
 import { createBundle } from '../harness/bundle.mjs';
 import { openCanvas, pageOrder, waitForAdded } from './studio-canvas-fixture.mjs';
+import { diagramSource } from './studio-chrome-fixture.mjs';
 import {
   boardAction,
   boardSource,
@@ -147,6 +148,29 @@ test.describe('board journeys across viewports and themes', () => {
     expect(accepted).toBe(false);
     await expect(page.locator('#toastRegion')).toContainText('Drop a LedgerBoard diagram');
     await expect(page.locator('#startHome')).toBeVisible();
+  });
+
+  test('a picked ZIP opens its linked ticket picture in every browser', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+    await page.goto('/?standalone');
+    await page.locator('#landingOpenMenuButton').click();
+    const bundle = createBundle(model);
+    const archive = makeZip([
+      { name: 'BOARD.md', source: bundle.boardSource },
+      { name: 'KANBAN-CONFIG.md', source: bundle.configSource },
+      { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+      { name: 'diagrams/Beds.ledgerdraw', source: diagramSource('beds', 'Beds', { tickets: ['AO-001'] }) },
+    ]);
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#projectPlaceComputer').click();
+    await (await chooser).setFiles({ name: 'garden.zip', mimeType: 'application/zip', buffer: archive });
+    await expect(page.locator('.kanban-card')).toHaveCount(6);
+    await expect(ticket(page, 'AO-001').locator('..').locator('.card-linked-preview .diagram-picture-art svg')).toBeVisible();
+    await expect.poll(() => page.evaluate(async () => {
+      const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+      const project = await store.active();
+      return (await store.entries(project.id)).map((entry) => entry.path).filter((path) => path.startsWith('diagrams/'));
+    })).toEqual(['diagrams/Beds.ledgerdraw']);
   });
 
   for (const [name, hash] of [['Home', ''], ['the board', '#board'], ['diagrams', '#diagrams']]) {

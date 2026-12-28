@@ -64,7 +64,9 @@ test('the ticket picker links once, supports Undo, and stores the picture prefer
   await card.locator('h3').click();
   await expect(page.getByText('If a picture would help, link one.')).toBeVisible();
   await expect(page.locator('#cardLinkedDiagrams')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pick a file' })).toBeHidden();
   await page.getByRole('button', { name: 'Choose a diagram' }).click();
+  await expect(page.getByRole('button', { name: 'Pick a file' })).toBeHidden();
   await page.getByRole('searchbox', { name: 'Find a diagram' }).fill('Launch');
   await page.getByRole('button', { name: 'Link Launch' }).click();
   await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual(['AO-001']);
@@ -87,6 +89,7 @@ test('the ticket picker links once, supports Undo, and stores the picture prefer
 test('drawing from a ticket saves its pending title and links the new file', async ({ page }) => {
   const errors = await board(page);
   await page.locator('[data-card-id="AO-001"] h3').click();
+  await expect(page.getByRole('button', { name: 'Pick a file' })).toBeHidden();
   await page.locator('#cardTitle').fill('Pending drawing title');
   await page.getByRole('button', { name: 'Draw a new one' }).click();
   await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Pending drawing title');
