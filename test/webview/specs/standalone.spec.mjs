@@ -1413,9 +1413,9 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   const archive = await readFile(await pendingDownload.path());
   expect(readStoredZip(archive).get('BOARD.md')).toContain('Pending local Google Drive export');
   await expect(page.locator('#directoryPermissionNote')).toContainText(
-    'complete pending provider bundle',
+    'A copy of the pending board files is downloaded. Provider content was not changed.',
   );
-  await expect(page.locator('#directoryPermissionNote')).not.toContainText('OneDrive bundle');
+  await expect(page.locator('#directoryPermissionNote')).not.toContainText('OneDrive');
 
   await boardAction(page, '#reloadButton');
   await expect(page.locator('#appConfirmDialog')).toBeVisible();
@@ -1590,7 +1590,7 @@ test('preserves an ambiguous partial folder save and forbids an unsafe retry', a
   await confirmReviewed(page);
 
   await expect(page.locator('#saveStateLabel')).toHaveText('Save outcome unknown');
-  await expect(page.locator('#saveStateDetail')).toContainText('Persisted files: BOARD.md');
+  await expect(page.locator('#saveStateDetail')).toContainText('Files saved: BOARD.md');
   await expect(page.locator('#saveStateDetail')).toContainText(
     'Remaining files: KANBAN-HISTORY.md',
   );
