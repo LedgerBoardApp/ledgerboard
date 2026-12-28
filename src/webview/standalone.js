@@ -4034,9 +4034,21 @@
         if (typeof message.expectedSource !== "string") throw new DiagramFileError("No diagram save base was supplied.", "error");
         const record = projectRecord;
         const path = diagramTreePaths.get(message.fileId);
-        const file = await saveDiagramHandle(handle, message.source, message.expectedSource);
+        let file;
+        let renames;
+        if (record && path) {
+          assertDiagramSource(message.source);
+          const store = getProjectStore();
+          const saved = await store.saveDiagram(record.id, `diagrams/${path}`, message.source, message.expectedSource);
+          if (!saved) throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
+          if (await store.read(record.id, `diagrams/${path}`) !== saved.source) {
+            throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
+          }
+          file = { fileId: message.fileId, name: handle.name, source: saved.source };
+          if (Object.keys(saved.renames).length) renames = saved.renames;
+        } else file = await saveDiagramHandle(handle, message.source, message.expectedSource);
         if (record && path) await getProjectStore().pending(record.id, null, { diagram: { path: `diagrams/${path}`, source: message.source } }, pendingOwner);
-        return { ok: true, file };
+        return { ok: true, file, ...(renames ? { renames } : {}) };
       }
       case "diagramSaveAs": {
         if (typeof window.showSaveFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };

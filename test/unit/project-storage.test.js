@@ -2236,6 +2236,63 @@ test('a link sent in an earlier attempt follows a local renumbering but a receiv
   assert.equal((await store.revision(record.id, theirs)).received, received);
 });
 
+test('a stale diagram save follows a cloud ticket rename and keeps its new shapes', async () => {
+  const { store, record, provider, base } = await boardSetup();
+  const path = 'diagrams/mine.ledgerdraw';
+  const expected = '["ledgerdraw",2,{"id":"mine","title":"Mine","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  const next = `${expected}["s","one","rect",0,0,120,60,{}]\n`;
+  const notices = [];
+  const sync = trackedSync({ store, provider, delay: 60_000, locks: strictLocks(), merge: model.mergeBoardBundles, onRemote: (value) => notices.push(value) });
+  sync.place(record.id, 'onedrive');
+  await store.write(record.id, path, expected);
+  await sync.flush(record.id);
+  await store.write(record.id, board, ticket(base.boardSource, 'Mine', 'AO-001'));
+  provider.files.set(board, { source: ticket(base.boardSource, 'Theirs', 'AO-001'), revision: 'outside' });
+  await sync.renameTickets(record.id, { 'AO-001': 'AO-002' }, base, { diagrams: false });
+  await sync.check(record.id, { force: true });
+  assert.equal((await store.read(record.id, path)).includes('"AO-002"'), true);
+  const saved = await store.saveDiagram(record.id, path, next, expected);
+  assert.equal(saved.source, next.replace('AO-001', 'AO-002'));
+  assert.deepEqual(saved.renames, { 'AO-001': 'AO-002' });
+  assert.equal(await store.read(record.id, path), saved.source);
+  assert.ok(notices.some((value) => value.kind === 'ticket-renamed' && value.diagrams?.includes(path) && value.announce === false));
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(path).source, saved.source);
+});
+
+test('a stale diagram save does not overwrite a real external edit or move a received link', async () => {
+  const { store, record, provider, base } = await boardSetup();
+  const path = 'diagrams/theirs.ledgerdraw';
+  const expected = '["ledgerdraw",2,{"id":"theirs","title":"Theirs","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  const edit = `${expected}["s","remote","rect",0,0,120,60,{}]\n`;
+  const next = `${expected}["s","local","rect",0,0,120,60,{}]\n`;
+  const sync = trackedSync({ store, provider, delay: 60_000, locks: strictLocks(), merge: model.mergeBoardBundles });
+  sync.place(record.id, 'onedrive');
+  await store.accept(record.id, [{ path, source: expected, revision: 'received' }]);
+  provider.files.set(path, { source: expected, revision: 'received' });
+  await store.write(record.id, board, ticket(base.boardSource, 'Mine', 'AO-001'));
+  provider.files.set(board, { source: ticket(base.boardSource, 'Theirs', 'AO-001'), revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  assert.deepEqual(await store.saveDiagram(record.id, path, next, expected), { source: next, renames: {} });
+  assert.equal(await store.read(record.id, path), next);
+  await store.write(record.id, path, edit);
+  assert.equal(await store.saveDiagram(record.id, path, next, expected), null);
+  assert.equal(await store.read(record.id, path), edit);
+});
+
+test('a diagram save follows stored ticket steps before the cloud scan reaches it', async () => {
+  const { store, record } = await boardSetup();
+  const path = 'diagrams/mine.ledgerdraw';
+  const expected = '["ledgerdraw",2,{"id":"mine","title":"Mine","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  await store.write(record.id, path, expected);
+  await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-001': 'AO-002' } }));
+  await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-002': 'AO-003' } }));
+  const saved = await store.saveDiagram(record.id, path, expected, expected);
+  assert.equal(saved.source, expected.replace('AO-001', 'AO-003'));
+  assert.deepEqual(saved.renames, { 'AO-001': 'AO-003' });
+  assert.equal(await store.read(record.id, path), saved.source);
+});
+
 test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {
   const { store, record, provider, sync } = await boardSetup();
   const local = await store.read(record.id, board);

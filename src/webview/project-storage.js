@@ -741,6 +741,34 @@
       if (source !== "" || current) notify(id, path);
     }
 
+    async function saveDiagram(id, path, source, expected) {
+      if (typeof path !== "string" || !diagram(path)) throw failure("NotAllowedError", "This file is not a LedgerBoard diagram.");
+      if (typeof source !== "string" || typeof expected !== "string") throw new TypeError("A diagram save requires its previous and next text.");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await read(id, path);
+        if (current === null) return null;
+        const saved = await revision(id, path);
+        const baseline = diagramTickets(saved?.received);
+        const known = (await renames(id)).steps?.reduce((names, step) => {
+          for (const [old, next] of Object.entries(step.numbers || {})) {
+            if (old === next) continue;
+            for (const key of Object.keys(names)) if (names[key] === old) names[key] = next;
+            names[old] = next;
+          }
+          return names;
+        }, {}) ?? {};
+        const links = diagramTickets(expected).filter((ticket) => Object.hasOwn(known, ticket) && !baseline.includes(ticket));
+        const names = Object.fromEntries(links.map((ticket) => [ticket, known[ticket]]));
+        const previous = renameDiagramTickets(expected, names);
+        if (current !== expected && current !== previous) return null;
+        const next = renameDiagramTickets(source, names);
+        if (current === next) return { source: next, renames: names };
+        const applied = await accept(id, [{ path, source: next, base: saved?.source ?? null, revision: saved?.revision, expected: current, local: true }]);
+        if (applied.length) return { source: next, renames: names };
+      }
+      return null;
+    }
+
     async function recoverDiagram(id, value) {
       if (!diagram(value?.path) || typeof value.source !== "string") return false;
       const path = value.path;
@@ -1135,7 +1163,7 @@
     }
 
     return Object.freeze({
-      open, create, update, active, activate, pending, pendingNow, pendingNotes, conflicts, conflict, renames, saves, unsure, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, recoverDiagram, remove, batch, board, commit, accept, copy, erase,
+      open, create, update, active, activate, pending, pendingNow, pendingNotes, conflicts, conflict, renames, saves, unsure, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, saveDiagram, recoverDiagram, remove, batch, board, commit, accept, copy, erase,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       get persistent() { return persistent; },
       close() { broadcast?.close(); disconnect(); },
@@ -1878,6 +1906,7 @@
 
     async function renameTickets(id, renames, bundle, { diagrams = true } = {}) {
       if (!renames || !Object.keys(renames).length) return;
+      const paths = new Set();
       for (const file of diagrams ? await store.entries(id) : []) {
         if (!diagram(file.path)) continue;
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -1885,11 +1914,18 @@
           if (current === null) break;
           const revision = await store.revision(id, file.path);
           const baseline = diagramTickets(revision?.received);
-          const links = diagramTickets(current).filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket));
-          if (!links.length) break;
+          const tickets = diagramTickets(current);
+          const links = tickets.filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket));
+          if (!links.length) {
+            if (diagramTickets(revision?.source).some((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket) && tickets.includes(renames[ticket]))) paths.add(file.path);
+            break;
+          }
           const names = Object.fromEntries(links.map((ticket) => [ticket, renames[ticket]]));
           const source = renameDiagramTickets(current, names);
-          if (source === current || (await store.accept(id, [{ path: file.path, source, base: revision?.source, revision: revision?.revision, expected: current, local: true }])).length) break;
+          if (source === current || (await store.accept(id, [{ path: file.path, source, base: revision?.source, revision: revision?.revision, expected: current, local: true }])).length) {
+            paths.add(file.path);
+            break;
+          }
           if (attempt === 2) throw failure("ConflictError", "A linked diagram changed while tickets were being saved. Try again.");
         }
       }
@@ -1897,7 +1933,8 @@
       const fresh = Object.fromEntries(Object.entries(renames).filter(([old, next]) => known.get(old) !== next));
       for (const [old, next] of Object.entries(fresh)) known.set(old, next);
       announced.set(id, known);
-      if (Object.keys(fresh).length) remoteEvent(id, { kind: "ticket-renamed", renames: fresh, bundle });
+      if (Object.keys(fresh).length || paths.size) remoteEvent(id, { kind: "ticket-renamed", renames: Object.keys(fresh).length ? fresh : renames, bundle,
+        ...(paths.size ? { diagrams: [...paths] } : {}), ...(!Object.keys(fresh).length ? { announce: false } : {}) });
     }
 
     function lookFailed(id, record, error, files, revisions, questions) {
@@ -2286,5 +2323,5 @@
     });
   }
 
-  return Object.freeze({ BOARD, managed, folder, createStore, createSync, revisionOf, projectName, copyPath, sortFolders, sameRemote, legacyFiles, legacyVersions, diagramPath, diagramTitle, relativeDate, mapFiles, gitHash, commitMessage, sourceHash });
+  return Object.freeze({ BOARD, managed, folder, createStore, createSync, revisionOf, projectName, copyPath, sortFolders, sameRemote, legacyFiles, legacyVersions, diagramPath, diagramTitle, renameDiagramTickets, relativeDate, mapFiles, gitHash, commitMessage, sourceHash });
 });

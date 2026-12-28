@@ -5642,7 +5642,8 @@
       }
       if (message.kind === "ticket-renamed") {
         const messages = Object.entries(message.renames || {}).map(([old, next]) => `${old} was already taken. Yours is ${next} now.`);
-        if (messages.length) showToast(messages.join(" "), "info");
+        if (messages.length && message.announce !== false) showToast(messages.join(" "), "info");
+        diagramEditor?.handleHostMessage(message);
       }
       if (message.kind === "board-conflict") {
         const path = message.path || message.paths?.[0];

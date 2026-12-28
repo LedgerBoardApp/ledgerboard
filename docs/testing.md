@@ -88,6 +88,8 @@ rather than VS Code Electron. The separate Ubuntu
 fails, it retries the same selection in the matching
 `mcr.microsoft.com/playwright:v1.66.0-noble` image as a non-root user with Node 22. It never runs
 the full Chromium suite or the Linux visual baselines.
+The OneDrive ticket collision spec holds an editor save through a cloud rename and checks that
+both tickets and the linked diagram's new shape survive.
 
 ```sh
 npx playwright install --with-deps firefox webkit

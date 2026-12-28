@@ -545,11 +545,36 @@
       return { id: state.document?.id, tickets: state.document?.tickets ?? [], gallery: state.file?.gallery, sequence: changeSequence };
     }
 
+    function ticketMetadata(document, tickets) {
+      const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(document, key)).map((key) => [key, document[key]]));
+      return { ...metadata, title: document.title, tickets };
+    }
+
     function ticketOperation(document, id, linked) {
       const tickets = new Set(document.tickets);
       if (linked) tickets.add(id); else tickets.delete(id);
-      const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(document, key)).map((key) => [key, document[key]]));
-      return { op: "setMetadata", metadata: { ...metadata, title: document.title, tickets: [...tickets] } };
+      return { op: "setMetadata", metadata: ticketMetadata(document, [...tickets]) };
+    }
+
+    function renamedTickets(document, names) {
+      return [...new Set(document?.tickets?.map((ticket) => Object.hasOwn(names, ticket) ? names[ticket] : ticket) ?? [])];
+    }
+
+    function renamedDocument(document, names) {
+      if (!document?.tickets?.some((ticket) => Object.hasOwn(names, ticket) && names[ticket] !== ticket)) return document;
+      return model.applyTransaction(document, [{ op: "setMetadata", metadata: ticketMetadata(document, renamedTickets(document, names)) }]).document;
+    }
+
+    function applyTicketRenames(names) {
+      if (!names || !file?.fileId || sampleMode) return;
+      const replace = (source) => typeof source === "string" ? root.LedgerBoardProjectStorage?.renameDiagramTickets?.(source, names) ?? source : source;
+      if (typeof file.source === "string") file = { ...file, source: replace(file.source) };
+      savedSource = replace(savedSource);
+      savedDocument = renamedDocument(savedDocument, names);
+      const document = doc();
+      if (document?.tickets?.some((ticket) => Object.hasOwn(names, ticket) && names[ticket] !== ticket)) {
+        store.host.applySilently([{ op: "setMetadata", metadata: ticketMetadata(document, renamedTickets(document, names)) }]);
+      }
     }
 
     async function setTicketLink(id, linked) {
@@ -584,8 +609,7 @@
       if (saved) return { ok: true, file: { ...file }, source: canonical(doc()) };
       const after = doc();
       if (after && file?.fileId === target.fileId) {
-        const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(after, key)).map((key) => [key, after[key]]));
-        store.host.applySilently([{ op: "setMetadata", metadata: { ...metadata, title: after.title, tickets: before } }]);
+        store.host.applySilently([{ op: "setMetadata", metadata: ticketMetadata(after, before) }]);
       }
       return { ok: false, code: "changed", message: external || "The link could not be saved. The drawing was kept." };
     }
@@ -647,6 +671,11 @@
     }
 
     function handleHostMessage(message) {
+      if (message?.type === "projectRemote" && message.kind === "ticket-renamed" && message.diagrams?.length && file?.path) {
+        const path = file.path.startsWith("diagrams/") ? file.path : `diagrams/${file.path}`;
+        if (message.diagrams.includes(path)) applyTicketRenames(message.renames);
+        return true;
+      }
       if (message?.type === "diagramTreeChanged") {
         if (!sampleMode && !samplePaused()) void packs.refresh();
         return true;
@@ -739,9 +768,11 @@
         const result = await request("diagramSave", { fileId: file.fileId, expectedSource: file.source, source });
         if (token !== loadToken) return false;
         if (result.ok) {
-          file = { ...file, source: typeof result.file?.source === "string" ? result.file.source : source };
-          savedSource = source;
-          savedDocument = written;
+          if (result.renames) applyTicketRenames(result.renames);
+          const accepted = typeof result.file?.source === "string" ? result.file.source : source;
+          file = { ...file, source: accepted };
+          savedSource = accepted;
+          savedDocument = result.renames ? renamedDocument(written, result.renames) : written;
           savedAt = Date.now();
           return true;
         }
