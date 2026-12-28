@@ -152,6 +152,26 @@ test.describe('board journeys across viewports and themes', () => {
 
   test('a picked ZIP opens its linked ticket picture in every browser', async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+    await page.addInitScript(() => {
+      let links;
+      Object.defineProperty(window, 'LedgerBoardDiagramLinks', {
+        configurable: true,
+        get: () => links,
+        set(value) {
+          links = value;
+          const create = value.create;
+          value.create = (...options) => {
+            const api = create(...options);
+            const start = api.start;
+            api.start = (identity, ...rest) => {
+              if (window.__ticketLinkStarts) window.__ticketLinkStarts.push(typeof identity === 'string' ? identity : identity === null ? null : 'object');
+              return start(identity, ...rest);
+            };
+            return api;
+          };
+        },
+      });
+    });
     await page.goto('/?standalone');
     await page.locator('#landingOpenMenuButton').click();
     const bundle = createBundle(model);
@@ -163,14 +183,21 @@ test.describe('board journeys across viewports and themes', () => {
     ]);
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#projectPlaceComputer').click();
+    await page.evaluate(() => { window.__ticketLinkStarts = []; });
     await (await chooser).setFiles({ name: 'garden.zip', mimeType: 'application/zip', buffer: archive });
     await expect(page.locator('.kanban-card')).toHaveCount(6);
     await expect(ticket(page, 'AO-001').locator('..').locator('.card-linked-preview .diagram-picture-art svg')).toBeVisible();
-    await expect.poll(() => page.evaluate(async () => {
+    const opened = await page.evaluate(async () => {
       const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
       const project = await store.active();
-      return (await store.entries(project.id)).map((entry) => entry.path).filter((path) => path.startsWith('diagrams/'));
-    })).toEqual(['diagrams/Beds.ledgerdraw']);
+      return {
+        files: (await store.entries(project.id)).map((entry) => entry.path).filter((path) => path.startsWith('diagrams/')),
+        project: project.id, starts: window.__ticketLinkStarts,
+      };
+    });
+    expect(opened.files).toEqual(['diagrams/Beds.ledgerdraw']);
+    expect(opened.starts.length).toBeGreaterThan(0);
+    expect(opened.starts.every((identity) => identity === opened.project)).toBe(true);
   });
 
   for (const [name, hash] of [['Home', ''], ['the board', '#board'], ['diagrams', '#diagrams']]) {

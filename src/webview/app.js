@@ -7130,7 +7130,7 @@
       ticketPanel.sync();
       return;
     }
-    if (state.board && !boardSwitch?.preview) diagramLinks.start(sampleActive() ? "sample" : state.boardIdentity || state.rootName || "board",
+    if (state.board && !boardSwitch?.preview) diagramLinks.start(sampleActive() ? "sample" : state.project?.id || state.boardIdentity || state.rootName || "board",
       { sample: sampleActive(), poll: standalone });
 
     if (state.ticketColumnFilter && !board.columns.some((column) => column.id === state.ticketColumnFilter)) {
