@@ -1,12 +1,13 @@
 # LedgerBoard web privacy and trust boundary
 
-Your board and diagrams stay on your device unless you choose OneDrive or GitHub. The site does
-not collect telemetry or product analytics. GitHub Pages receives ordinary web requests to deliver
-the site; it does not receive your project contents. A folder you choose stays on your computer.
-If you choose OneDrive or GitHub, only the project files you choose to keep there go to that
-service. It is contacted only after you choose it. To disconnect, open the project menu, choose
-**Where it is saved**, and select **Sign out** for the connected place; this does not delete its
-copy. For a folder, choose **Forget this folder**; it does not delete your files.
+- **On your device:** Your board and diagrams stay here. A folder you choose stays on your computer.
+- **OneDrive or GitHub:** Only project files you choose to keep there go to that service, and only
+  after you choose it. GitHub Pages receives ordinary web requests to deliver the site, not your
+  project contents.
+- **Never collected:** LedgerBoard collects no telemetry or product analytics.
+- **Disconnect:** Open the project menu and choose **Sign out of OneDrive** or **Sign out of
+  GitHub**. It does not delete the cloud copy. For a folder, choose **Forget this folder**; it does
+  not delete your files.
 
 The host-neutral storage boundary and credential ownership for VS Code, browser folders, browser
 projects, and future providers are documented in [Storage adapters](storage-adapters.md).
@@ -22,9 +23,9 @@ The LedgerBoard web application has two distinct pieces of data flow:
    not upload `BOARD.md`, `KANBAN-CONFIG.md`, `KANBAN-HISTORY.md`, folder names, ticket content,
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
-The production Pages document permits only reviewed Microsoft identity/Graph origins, the Google
-APIs origin, and the LedgerBoard broker for explicit GitHub project actions. Google Drive is not
-offered on public Pages. GitHub uses the reviewed broker origin; GitHub user tokens stay on that
+The production Pages document permits only reviewed Microsoft identity/Graph origins, the reviewed
+API origin, and the LedgerBoard broker for explicit GitHub project actions. The optional cloud
+connector is not offered on public Pages. GitHub uses the reviewed broker origin; GitHub user tokens stay on that
 broker, never in browser storage. No request is made until the user chooses to connect, select a
 folder, save, or reopen. Public Pages offers whole-project storage in OneDrive and GitHub;
 legacy automatic board cloud connectors remain disabled. The `media/index.html`
@@ -132,17 +133,19 @@ changed or watched, and no upload is made. Downloading a ZIP copy is a local dow
 browser refuses IndexedDB, the copy stays in memory and the app says it will be gone when the
 tab closes. Archive bytes and project contents never enter the application-shell cache.
 
-The Pages service worker uses a cache name tied to the deployed commit and caches only the landing
-page, the Studio shell, and the legacy `/about/` alias (including their index aliases), the web manifest, and the two
-product icons. The apple-touch icon embeds the same 192px PNG bytes in each shell so route changes
+The Pages service worker uses a cache name tied to the deployed commit and caches only the index
+documents for Home, Studio and `/about/`, the 404 page, the web manifest, and the two product
+icons. The directory addresses use those index entries; the public picture for shared links is
+not cached by the worker. The apple-touch icon embeds the same 192px PNG bytes in each shell so route changes
 never mutate an external image URL under `img-src data:`; the real icon files remain available to
 the manifest and service worker. The worker does not cache arbitrary requests. An update removes
-the retired `/draw/` page from the cache of an earlier release, and a navigation to that address
-opens the board application shell instead. When a replacement shell is ready, each tab shows a
-non-blocking **Update available** notice naming the incoming build when its worker reports one, with **Later** and an
-explicit reload action; **About LedgerBoard** keeps the deferred update available. The worker
-activates only after the user opts in from a tab with no pending work: **Save and reload** waits
-for a confirmed save, including edits made while it runs. A browser project that could not be
+the retired `/draw/` page from the cache of an earlier release. Its old offline address opens the
+board shell for that earlier copy; the live address no longer exists. When a replacement shell is
+ready, each tab shows a non-blocking **Update available** notice naming the incoming build when its
+worker reports one, with **Later** and **Reload to update** when work is safe; **About LedgerBoard**
+keeps the deferred update available. The worker activates only after the user opts in from a tab
+with no pending work: if a board needs saving, the action waits for a confirmed save, including
+edits made while it runs. A browser project that could not be
 persisted must be downloaded before reload. A failed or declined save, an open edit, or a save that needs
 review keeps the current board open and the update waiting. Activation in one tab never reloads
 another tab; other tabs are told to reload when their own work is safe. Activation removes only
@@ -171,9 +174,9 @@ They must:
 The OneDrive project connector is documented in [OneDrive storage](onedrive-storage.md). Its
 default is the narrow app-folder scope, with a separate consent for a folder elsewhere in the
 user's OneDrive. Access and refresh tokens stay in the current tab's memory only.
-The [Google Drive storage](google-drive-storage.md) proof of concept is not offered on public
-Pages. VS Code offers it only when a reviewed broker address is explicitly configured. Google
-client secrets and refresh tokens remain outside the static app.
+The [cloud connector setup](google-drive-storage.md) is not offered on public Pages. VS Code
+offers it only when a reviewed broker address is explicitly configured. Its client secrets and
+refresh tokens remain outside the static app.
 A compromised connector must not silently inherit the local app's origin privileges. Credentials
 belong in the connector's own controlled flow and must not be copied into repository files,
 service-worker caches, Markdown files, or analytics exports.

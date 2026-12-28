@@ -37,7 +37,7 @@ The full set stays on this device (browser storage or one file per set in VS Cod
 nothing is uploaded. When a drawing
 uses an icon, LedgerBoard shares only that icon as a small pack in `diagrams/packs/`. Another
 computer can open it without the ZIP, including in a project ZIP, a folder, OneDrive or GitHub.
-**Remove icons from this device** removes only the device set and never changes a drawing. A
+**Remove** removes only the device set and never changes a drawing. A
 project's existing icon wins when a newer device set has different artwork under the same name.
 If an individual picture is too large, invalid UTF-8 or unsafe, LedgerBoard skips it and reports
 how many could not be used; the other icons are still added.

@@ -6,7 +6,7 @@ The canonical application URL is `https://ledgerboard.app/`.
 `https://www.ledgerboard.app/` is redirect-only, not a second application origin.
 The landing page is the canonical root. `/about/` remains an alias for existing bookmarks;
 its canonical address is `/`. `/diagram/` is the separate Studio entry.
-`https://api.ledgerboard.app` is the reviewed Google Drive OAuth-broker service origin;
+`https://api.ledgerboard.app` is the reviewed OAuth-broker service origin for the optional cloud connector;
 it is not a second application origin and no application storage or service worker state
 belongs to it.
 `clouddev.blog` remains the blog origin; `ricky-g.com` remains the maintainer site.
@@ -110,7 +110,7 @@ confirm the DS record matches the provider's active signing keys after any provi
 
 `scripts/product-origin-policy.json` is the machine-readable DNS and runtime policy for this
 design. It fixes the apex, redirect-only `www` alias, GitHub Pages host, A and AAAA sets, CAA
-authorization, the exact `https://api.ledgerboard.app` broker origin approved for Google Drive
+authorization, the exact `https://api.ledgerboard.app` broker origin approved for provider
 authentication, and the rule that `clouddev.blog` and `ricky-g.com` remain outside the product
 runtime role. Other LedgerBoard subdomains are not approved implicitly.
 

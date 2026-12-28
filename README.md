@@ -16,9 +16,10 @@ LedgerBoard is a Kanban board and a diagram studio. Use either one on its own, o
 
 1. Install [LedgerBoard from the Marketplace](https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard).
 2. Open a folder in VS Code.
-3. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette, then **LedgerBoard: Open Board**.
+3. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette. The board opens.
 
-No account is needed for local use. The extension needs VS Code 1.103 or later.
+Next time, run **LedgerBoard: Open Board**. No account is needed for local use. The extension needs
+VS Code 1.103 or later.
 
 ## What it does
 
@@ -34,7 +35,7 @@ Draw flowcharts, system maps and wireframes with shapes, connected lines, text a
 the official Azure, AWS and Google Cloud icons from the vendors' own downloads; they are used
 exactly as drawn, and everything works without them.
 
-![Diagram Studio with a selected decision shape and connected flowchart](images/diagram.png)
+![Diagram Studio showing Hosting on Azure with a selected service and the Azure shapes tab open](images/diagram.png)
 
 ### Put a diagram on a ticket
 
@@ -48,8 +49,8 @@ drawing, and a link opens it in the Studio. The board and diagrams can also be u
 Keep a project in a folder on this computer, in OneDrive or in a GitHub repository. The board
 uses `BOARD.md`, `KANBAN-CONFIG.md` and `KANBAN-HISTORY.md`; diagrams are `.ledgerdraw` text files
 in `diagrams/`. They are ordinary files: read them in an editor, back them up or keep them in Git.
-GitHub sign-in needs its sign-in server to be running; when it is unavailable, your work stays
-on this device. OneDrive and GitHub are opt-in.
+If GitHub sign-in is switched off or cannot be reached, your work stays on this device.
+OneDrive and GitHub are opt-in.
 
 A ticket is readable Markdown:
 
@@ -67,7 +68,7 @@ service. The extension has no runtime dependencies. See [web privacy](docs/web-p
 
 LedgerBoard is free and [open source under the MIT licence](LICENSE). [Contribute](CONTRIBUTING.md),
 [ask a question or suggest a change](https://github.com/LedgerBoardApp/ledgerboard/discussions),
-[report a problem](https://github.com/LedgerBoardApp/ledgerboard/issues), or [report a security
+[report a problem](https://github.com/LedgerBoardApp/ledgerboard/issues/new/choose), or [report a security
 issue privately](https://github.com/LedgerBoardApp/ledgerboard/security/advisories/new).
 [Source and releases](https://github.com/LedgerBoardApp/ledgerboard) are on GitHub.
 
@@ -81,6 +82,3 @@ issue privately](https://github.com/LedgerBoardApp/ledgerboard/security/advisori
 - [Diagram Studio](docs/diagrams/README.md), [shape packs](docs/diagrams/packs.md) and [the diagram format](docs/diagrams/format.md)
 - [OneDrive projects](docs/onedrive-storage.md) and [GitHub and diagram cloud storage](docs/diagram-cloud-storage.md)
 - [Retired Draw notes](docs/retired-draw.md) and [support](SUPPORT.md)
-
-The canonical application URL is `https://ledgerboard.app/`. The [product-origin runbook](docs/product-origin.md)
-records how that address is maintained.

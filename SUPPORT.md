@@ -9,8 +9,9 @@ Before posting:
 
 1. Check the latest release notes and existing issues.
 2. Say whether you use **ledgerboard.app** or VS Code. Include your browser or VS Code version and
-   operating system. On the site, choose **About this build** in the footer for the version; in VS
-   Code, open the project menu and choose **About**.
+   operating system. On the site, choose **About this build** at the bottom of the start page, or
+   **About LedgerBoard** in the project menu. In VS Code, open the project menu and choose
+   **About LedgerBoard**.
 3. Describe what happened, what you expected, and the smallest steps to repeat it. For a board file
    problem in VS Code, the optional **LedgerBoard: Validate Board Bundle** command can help.
 4. Remove private board content, account names, and tokens before sharing anything.

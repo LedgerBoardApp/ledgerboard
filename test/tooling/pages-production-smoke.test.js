@@ -419,10 +419,13 @@ test('production smoke caches diagram routes only when the rollback build suppli
     '/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
   ]));
   assert.deepEqual(cachedShellPaths(baseUrl, true, true), new Set([
-    '/', '/index.html', '/about/', '/about/index.html', '/diagram/', '/diagram/index.html', '/404.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/social.png',
+    '/index.html', '/about/index.html', '/diagram/index.html', '/404.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
   ]));
   assert.deepEqual(cachedShellPaths(baseUrl, true, false), new Set([
     '/', '/index.html', '/diagram/', '/diagram/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+  ]));
+  assert.deepEqual(cachedShellPaths(baseUrl, true, true, false), new Set([
+    '/', '/index.html', '/about/', '/about/index.html', '/diagram/', '/diagram/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
   ]));
 });
 

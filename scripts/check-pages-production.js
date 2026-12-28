@@ -113,6 +113,7 @@ function cachedShellPaths(baseUrl, diagramEntry, aboutEntry = false, publicAsset
       .filter((file) => diagramEntry || !file.startsWith('diagram/'))
       .filter((file) => aboutEntry || !file.startsWith('about/'))
       .filter((file) => publicAssets || !['404.html', 'social.png'].includes(file))
+      .filter((file) => !publicAssets || !['', 'diagram/', 'about/', 'social.png'].includes(file))
       .map((file) => new URL(file, baseUrl).pathname),
   );
 }

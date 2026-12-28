@@ -155,13 +155,13 @@ three files physically, but the review decision covers all three as a coherent b
 3. Make the intended change in the board. Ordinary edits autosave after validating the complete
    bundle. Disjoint external ticket and field edits merge automatically and append local history
    events without replacing external rows.
-4. If the same field changed differently, a nonmodal panel shows the ticket, field, and before,
-   local, and on-disk values. Choose **Keep mine**, **Use on-disk**, or **Combine** for a
-   description. **Show Markdown** exposes the raw bundle; **Export recovery** retains unresolved
-   work before closing. Unrelated edits can still save when safely rebased.
+4. If the same field changed differently, a dialog shows the ticket, field and values in both
+   places. Choose **Mine** or **The other one**; for a description, **Keep both texts** keeps
+   yours first. **Details** exposes the raw comparison when available, and **Download both
+   versions** retains unresolved work. Unrelated edits can still save when safely rebased.
 5. Malformed bundles, broken references, and rewritten or truncated history remain unresolved.
-   Concurrent proposals for the same new ticket ID stay distinct; **Keep both** explicitly assigns
-   a new ID to the local proposal. A configuration-only or board-only model change does not make
+   Concurrent proposals for the same new ticket ID stay distinct; the local proposal gets the
+   next free ID. A configuration-only or board-only model change does not make
    unrelated stale files safe to ignore.
 6. Inspect the resulting Git diff, validate again, and commit the complete result to the change
    branch.
@@ -181,8 +181,8 @@ When the browser supports the File System Access API:
    reconnecting the board folder permission.
 2. Open only the dedicated board folder and let LedgerBoard validate the complete three-file
    bundle.
-3. Ordinary edits autosave. Disjoint external edits merge automatically; genuine conflicts show
-   field-level decisions without a blocking dialog.
+3. Ordinary edits autosave. Disjoint external edits merge automatically; genuine conflicts open
+   a dialog for field-level decisions.
 4. Leave the app or close pending edits before another process changes the checked-out Git branch.
 5. Wait for the board to show the refreshed files, or reload, before resuming after external Git
    work. Browsers have no file watcher for a granted folder, so the browser folder adapter checks

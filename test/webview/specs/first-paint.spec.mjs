@@ -38,6 +38,11 @@ async function split({ host = false, theme = '', hero = false, demo = false, con
       response.end(asset);
       return;
     }
+    if (path === '404.html') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      response.end(asset);
+      return;
+    }
     const html = asset.toString();
     const boundary = app ? html.search(/<script nonce="[^"]+" data-ledgerboard-module="app">/)
       : board ? html.lastIndexOf('<style', html.indexOf('.board-symbols{'))
@@ -421,6 +426,9 @@ test('the site paints the complete start page before the second half, in both si
     const fixture = await split();
     try {
       await held(page, fixture);
+      const errorPage = await page.request.get(`${fixture.url}404.html`);
+      expect(errorPage.status()).toBe(200);
+      expect(await errorPage.text()).toContain('Page not found');
       await expect(page.locator('#startHeader')).toBeVisible();
       await expect(page.locator('#startWelcome')).toBeVisible();
       await expect(page.locator('#landingSample')).toBeVisible();
@@ -635,7 +643,7 @@ test('the phone header fits and stays put with a wider fallback font', async ({ 
 test('a remembered Continue is visible and sized before its markup script arrives', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'The Chromium matrix covers the early Continue paint.');
   await page.addInitScript(() => localStorage.setItem('ledgerboard.start.project', 'Garden plan'));
-  for (const width of [320, 390, 1280]) {
+  for (const width of [320, 390, 480, 768, 1280]) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 720 });
     const fixture = await split({ continuePaint: true });
     try {
@@ -644,11 +652,25 @@ test('a remembered Continue is visible and sized before its markup script arrive
       const link = page.locator('#startContinue');
       await expect(page.getByRole('link', { name: 'Continue Garden plan' })).toBeVisible();
       const buttons = await heroButtons(page);
-      if (width === 1280) {
+      if (width < 480) {
+        expect(buttons.resume[0]).toBe(buttons.sample[0]);
+        expect(buttons.resume[2]).toBe(buttons.sample[2]);
+        expect(buttons.sample[1]).toBeGreaterThan(buttons.resume[1] + buttons.resume[3]);
+        expect(buttons.vscode[1]).toBeGreaterThan(buttons.sample[1] + buttons.sample[3]);
+        const label = await link.locator('span').evaluate((node) => ({
+          width: node.getBoundingClientRect().width, scroll: node.scrollWidth,
+          overflow: getComputedStyle(node).textOverflow, text: getComputedStyle(node, '::before').content,
+        }));
+        expect(label.scroll).toBeLessThanOrEqual(label.width + 1);
+        expect(label.overflow).toBe('clip');
+        expect(label.text).toContain('Continue Garden plan');
+      } else {
         expect(buttons.resume[1]).toBe(buttons.sample[1]);
         expect(buttons.resume[0] + buttons.resume[2]).toBeLessThan(buttons.sample[0]);
         expect(buttons.vscode[1]).toBeGreaterThan(buttons.resume[1] + buttons.resume[3]);
         expect(buttons.vscode[3]).toBeLessThan(30);
+      }
+      if (width >= 480) {
         const note = await page.locator('.hero-secondary').evaluate((node) => ({
           text: node.textContent, link: node.querySelector('a')?.textContent,
           line: node.querySelector('p')?.getBoundingClientRect().top,

@@ -3121,10 +3121,8 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
       return cache ? (await cache.keys()).map((request) => new URL(request.url).pathname).sort() : [];
     }),
   ).toEqual([
-    '/pwa/',
-    '/pwa/about/',
+    '/pwa/404.html',
     '/pwa/about/index.html',
-    '/pwa/diagram/',
     '/pwa/diagram/index.html',
     '/pwa/icon-192.png',
     '/pwa/icon-512.png',
@@ -3148,6 +3146,14 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await page.goto('/pwa/diagram/');
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('#studioHome')).toBeVisible();
+  for (const route of ['/pwa/', '/pwa/?x=y', '/pwa/diagram', '/pwa/diagram/', '/pwa/about/', '/pwa/about/?x=y']) {
+    const response = await page.goto(route);
+    expect(response.status()).toBe(200);
+    await expect(page.locator(route.includes('diagram') ? '#studioHome' : '#startHome')).toBeVisible();
+  }
+  const missing = await page.goto('/pwa/missing/deep/page');
+  expect(missing.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Page not found.' })).toBeVisible();
   await context.setOffline(false);
 });
 
@@ -3556,10 +3562,8 @@ test('an update from a Draw-era worker drops its cached Draw page and opens the 
   await page.locator('#ledgerboardUpdateButton').click();
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
   await expect.poll(cachedPaths).toEqual([
-    `/pwa-swap/${id}/`,
-    `/pwa-swap/${id}/about/`,
+    `/pwa-swap/${id}/404.html`,
     `/pwa-swap/${id}/about/index.html`,
-    `/pwa-swap/${id}/diagram/`,
     `/pwa-swap/${id}/diagram/index.html`,
     `/pwa-swap/${id}/icon-192.png`,
     `/pwa-swap/${id}/icon-512.png`,

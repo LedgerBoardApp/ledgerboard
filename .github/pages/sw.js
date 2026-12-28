@@ -7,17 +7,13 @@ const CACHE_NAME = 'ledgerboard-app-v1-__LEDGERBOARD_CACHE_VERSION__';
 const BUILD_INFO = Object.freeze(__LEDGERBOARD_BUILD_INFO__);
 const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_SHELL = [
-  './',
   './index.html',
-  './diagram/',
   './diagram/index.html',
-  './about/',
   './about/index.html',
   './404.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
-  './social.png',
 ].map((path) => new URL(path, SCOPE_URL).href);
 const APP_SHELL_SET = new Set(APP_SHELL);
 

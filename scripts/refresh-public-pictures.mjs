@@ -30,8 +30,8 @@ async function serve(html) {
   }) };
 }
 
-async function sample(browser, url) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2, colorScheme: 'light', reducedMotion: 'reduce' });
+async function sample(browser, url, viewport = { width: 1280, height: 820 }) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: 'light', reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto(`${url}#example`, { waitUntil: 'load' });
   await page.waitForFunction(() => globalThis.document.getElementById('boardTitle')?.textContent === 'Website launch');
@@ -39,6 +39,21 @@ async function sample(browser, url) {
   await page.evaluate(() => globalThis.document.fonts.ready);
   await page.waitForFunction(() => !globalThis.document.querySelector('#toastRegion')?.textContent.trim());
   return { context, page };
+}
+
+async function columnEdge(page, card, preferred) {
+  const columns = await page.locator('.kanban-column').evaluateAll((nodes) => nodes.map((node) => {
+    const rect = node.getBoundingClientRect();
+    return { x: rect.x, right: rect.right };
+  }));
+  if (card) {
+    const x = await card.evaluate((node) => node.closest('.kanban-column')?.getBoundingClientRect().x);
+    if (Number.isFinite(x)) return Math.max(0, Math.ceil(x));
+  }
+  const column = columns.filter((entry) => entry.x < preferred + 180)
+    .sort((left, right) => Math.abs(left.x - preferred) - Math.abs(right.x - preferred))[0];
+  if (!column) throw new Error('The sample board column could not be found for the public picture.');
+  return Math.max(0, Math.ceil(column.x));
 }
 
 async function picture(page, target, options = {}) {
@@ -102,19 +117,25 @@ async function main() {
     try {
       if (!onlySocial) await writeFile(targets.board, await picture(board.page, 'board.png'));
       if (!onlyPictures) {
-        const card = await board.page.locator('[data-card-id="AO-007"]').boundingBox();
-        const x = Math.max(0, Math.min(640, Math.floor(card.x - 100)));
+        const element = board.page.locator('[data-card-id="AO-007"]');
+        const card = await element.boundingBox();
+        const x = await columnEdge(board.page, element);
         const y = Math.max(100, Math.floor(card.y - 60));
-        const crop = await board.page.screenshot({ clip: { x, y, width: 640, height: 420 }, animations: 'disabled', caret: 'hide' });
+        const crop = await board.page.screenshot({ clip: { x, y, width: Math.min(640, 1280 - x), height: 420 }, animations: 'disabled', caret: 'hide' });
         await writeFile(targets.social, await social(browser, crop));
       }
     } finally { await board.context.close(); }
     if (!onlySocial) {
-      const studio = await sample(browser, preview.url);
+      const studio = await sample(browser, preview.url, { width: 1100, height: 740 });
       try {
-        await studio.page.locator('[data-sample-link="AO-007"]').click();
-        await studio.page.locator('#studioScene [data-object-id="ready"]').waitFor({ state: 'visible' });
-        await studio.page.locator('#studioScene [data-object-id="ready"]').click();
+        await studio.page.goto(`${preview.url}#sample/diagram/hosting-on-azure`);
+        await studio.page.locator('#studioScene [data-object-id="site"]').waitFor({ state: 'visible' });
+        const azure = studio.page.locator('#studioLibraryPanel [data-provider="azure"]');
+        await azure.click();
+        await azure.getAttribute('aria-selected').then((selected) => {
+          if (selected !== 'true') throw new Error('The Azure shape tab did not open for the public picture.');
+        });
+        await studio.page.locator('#studioScene [data-object-id="site"]').click();
         await studio.page.locator('#studioSelectionToolbar').waitFor({ state: 'visible' });
         await studio.page.evaluate(() => globalThis.document.fonts.ready);
         await writeFile(targets.diagram, await picture(studio.page, 'diagram.png'));
@@ -128,9 +149,9 @@ async function main() {
         await ticket.page.locator('#cardDiagramSearch').scrollIntoViewIfNeeded();
         await ticket.page.evaluate(() => globalThis.window.scrollTo(0, 0));
         const panel = await ticket.page.locator('#cardDialog').boundingBox();
-        const x = Math.max(0, Math.floor(panel.x - 360));
+        const x = await columnEdge(ticket.page, null, panel.x - 360);
         const y = Math.max(0, Math.floor(panel.y - 8));
-        const clip = { x, y, width: Math.min(1280 - x, Math.ceil(panel.width + 360)), height: Math.min(820 - y, Math.ceil(panel.height + 8)) };
+        const clip = { x, y, width: Math.min(1280 - x, Math.ceil(panel.x + panel.width - x)), height: Math.min(820 - y, Math.ceil(panel.height + 8)) };
         await writeFile(targets.ticket, await picture(ticket.page, 'ticket-diagram.png', { clip }));
       } finally { await ticket.context.close(); }
     }

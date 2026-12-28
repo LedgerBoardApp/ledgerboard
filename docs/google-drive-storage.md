@@ -1,16 +1,67 @@
-# Google Drive storage proof of concept
+# Google Drive setup
 
-Diagram versions use a separate `drive.file` connector and Google's native picker. They are
-available in the web app and VS Code and do not share the hidden board app-data grant. See
-[diagram cloud storage](diagram-cloud-storage.md) for folder choice, broker setup, and recovery.
+Google Drive stays hidden until somebody runs and configures its sign-in server. The public Pages
+build strips both the board connector and the separate diagram controls; configuring a broker does
+not show them there. VS Code offers the separate diagram connector only when a reviewed broker
+address is configured. Default editing and autosave do not need it.
 
-The Google Drive connector is an opt-in browser proof of concept for one LedgerBoard
+The Google Drive board connector is an opt-in browser connector for one LedgerBoard
 `BOARD.md` / `KANBAN-CONFIG.md` / `KANBAN-HISTORY.md` bundle. Existing local-folder, ZIP, VS
 Code, and OneDrive workflows remain available and unchanged. The connector stays unavailable
 unless a separately reviewed token broker is configured.
 
 The hosted Pages build strips this connector and all of its network code. A separately reviewed
 non-Pages or self-contained artifact enables the connector only after explicit user consent.
+
+## Separate diagram copies
+
+The diagram connector uses `https://www.googleapis.com/auth/drive.file` and Google's native
+picker; it does not share the board's hidden `drive.appdata` grant. It cannot browse arbitrary
+Drive contents in the background. **Choose Drive folder…** asks Google to select a folder in My
+Drive; new copies are visible there or at the My Drive root when no folder is selected.
+**Open existing Drive file…** selects an existing `.ledger.json`. Copies are created under reserved
+IDs and never replace earlier ones. Only the chosen diagram is sent; ticket IDs stay, but ticket
+titles and board content are not sent. Reopening verifies the file identity, revision and digest.
+Sibling copies can be compared without modifying the local diagram.
+
+An editable diagram is a `.ledgerdraw` file (`application/vnd.ledgerboard.drawing`); an older
+diagram is a `.ledger.json` file (`application/json`). A copy whose name, type and content
+disagree is refused when verified.
+
+If a create acknowledgement is lost, **Check pending version** verifies the reserved ID without
+writing. **Retry same version** rechecks first and can retry only the captured snapshot with the
+same ID. It never falls back to another ID or overwrites anything. Disconnect clears local access
+and tries to revoke the broker grant without deleting provider files; an offline revocation remains
+retryable.
+
+An enabled browser build uses `https://api.ledgerboard.app/google-drive`; VS Code can use a trusted
+HTTPS broker through `ledgerBoard.googleDriveBrokerUrl`. The broker is dependency-free:
+
+```shell
+npm run broker:google-drive
+```
+
+Configure `LEDGERBOARD_GOOGLE_CLIENT_ID`, `LEDGERBOARD_GOOGLE_CLIENT_SECRET`,
+`LEDGERBOARD_GOOGLE_REDIRECT_URI` (the fixed `/google-drive/callback` path), and optionally
+`LEDGERBOARD_GOOGLE_ORIGINS`, `PORT` and `HOST`. The default allowed browser origin is
+`https://ledgerboard.app`. Register the exact broker callback URI in Google, enable the Drive API
+and configure `drive.file`. The native picker is triggered by Google's authorization URL; no
+external picker script or API key is needed. The broker accepts only `drive.file` and the
+separate board `drive.appdata` scope, never a combined or broad `drive` scope. It requests
+short-lived online tokens, not refresh tokens.
+
+The browser and VS Code send a fresh session key in `X-LedgerBoard-Session-Key`; the broker
+stores only its hash. `POST /sessions` creates a PKCE authorization session; the callback keeps
+the code and selected IDs on the broker; `POST /sessions/{id}/token` polls for completion; and
+`POST /sessions/{id}/revoke` revokes the grant. Browser requests are origin-checked. The broker
+keeps state in process memory; restart or expiry requires reconnect. It does not log board data,
+tokens, codes or client secrets. Reverse-proxy TLS, quotas, retention and incident response are
+deployment responsibilities; no credential is committed to this repository.
+
+Controlled live smoke tests are opt-in and never use a real board. Set
+`LEDGERBOARD_GOOGLE_DRIVE_DIAGRAM_E2E=1` and `LEDGERBOARD_GOOGLE_DRIVE_E2E_ACCESS_TOKEN` for a
+synthetic Google account. They write only synthetic `.ledger.json` copies, verify reopening and
+never delete provider data. Normal CI uses deterministic provider fakes.
 
 ## Least-privilege storage
 
@@ -22,8 +73,8 @@ https://www.googleapis.com/auth/drive.appdata
 
 The scope limits Drive API access to the application's hidden `appDataFolder`. It does not grant
 visibility into arbitrary Drive folders, cannot be shared with another Drive user, and cannot
-discover unrelated files. A future visible-file workflow must use `drive.file` with Google Picker
-and a separate review; it must not expand this connector to the broad `drive` scope.
+discover unrelated files. A future board workflow for visible files must use `drive.file` with
+Google Picker and a separate review; it must not expand this connector to the broad `drive` scope.
 
 The app-data folder contains exactly the three canonical LedgerBoard filenames. Item IDs, Drive
 versions, head revision IDs, modified times, upload URLs, account metadata, and broker session IDs
@@ -35,7 +86,7 @@ or parsed domain objects.
 Google's secure web code model for confidential credentials requires a backend/token mediator.
 This static repository does not ship one and does not contain a Google client secret.
 
-The POC defines this reviewed boundary:
+The connector defines this reviewed boundary:
 
 1. The browser asks the configured HTTPS LedgerBoard broker to create a Google authorization
    session for `drive.appdata`.
@@ -76,7 +127,7 @@ document an `If-Match`/`412` conditional replacement boundary for a resumable up
 connector therefore treats Drive revisions as observations, not as a compare-and-write
 guarantee. LedgerBoard reports:
 
-| Capability | Google Drive POC |
+| Capability | Google Drive connector |
 | --- | --- |
 | Revisions | Yes, per-file version and head revision metadata |
 | Conditional write | **No** |
@@ -144,7 +195,7 @@ revision IDs, modification times, item IDs, upload URLs, broker sessions, and to
 
 ## Production prerequisites
 
-This POC intentionally does not include:
+This connector intentionally does not include:
 
 - a deployed LedgerBoard token broker;
 - a Google Cloud client configuration;

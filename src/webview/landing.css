@@ -493,6 +493,13 @@ body[data-start-recent="true"] .hero-actions #landingSample:hover { background: 
   body[data-start-recent="true"] .hero-actions .landing-btn { gap: 6px; font-size: 13px; }
   .landing-open { padding-inline: 8px; font-size: 13px; }
 }
+@media (max-width: 479px) {
+  body[data-start-recent="true"] .hero-actions { grid-template-columns: minmax(0, 1fr); }
+  body[data-start-recent="true"] .hero-actions #landingSample { grid-column: 1; grid-row: 2; }
+  body[data-start-recent="true"] .hero-actions .hero-secondary { grid-row: 3; }
+  body[data-start-recent="true"] .hero-actions .landing-btn { width: 100%; min-width: 0; gap: 8px; font-size: 15px; }
+  body[data-start-recent="true"] .hero-actions .start-resume a span { max-width: 100%; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+}
 @media (prefers-reduced-motion: reduce) {
   .landing *, .landing *::before, .landing *::after, .start-dialog *, .start-dialog *::before, .start-dialog *::after { transition: none !important; }
 }

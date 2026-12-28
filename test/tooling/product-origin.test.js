@@ -25,14 +25,15 @@ function read(...segments) {
 
 test('the browser app documents its permanent origin and sends readers to that address', () => {
   const readme = read('README.md');
-  assert.match(readme, /canonical application URL is `https:\/\/ledgerboard\.app\/`/);
-  assert.match(readme, /\[product-origin runbook\]\(docs\/product-origin\.md\)/);
+  assert.match(readme, /\[LedgerBoard\]\(https:\/\/ledgerboard\.app\/\)/);
+  assert.doesNotMatch(readme, /canonical application URL|product-origin runbook/);
   const appUrls = [...readme.matchAll(/https?:\/\/(?:www\.)?ledgerboard\.app(?:\/[^\s)`]*)?/g)].map((match) => match[0]);
   assert.ok(appUrls.length);
   assert.ok(appUrls.every((url) => url === 'https://ledgerboard.app/'));
   assert.doesNotMatch(readme, /https?:\/\/[^/\s)]+\.github\.io\//);
 
   const policy = read('docs', 'product-origin.md');
+  assert.match(policy, /canonical application URL is `https:\/\/ledgerboard\.app\/`/);
   assert.match(policy, /`https:\/\/www\.ledgerboard\.app\/` is redirect-only/);
   assert.match(policy, /clouddev\.blog.*blog/);
   assert.match(policy, /ricky-g\.com.*maintainer/);
