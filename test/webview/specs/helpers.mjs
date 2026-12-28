@@ -163,7 +163,8 @@ export async function closeSettings(page) {
 export async function showBoardAction(page, selector) {
   const action = page.locator(selector);
   const toggle = page.locator('#boardActionsToggle');
-  if (await action.isHidden() && await toggle.isVisible()) await toggle.click();
+  await expect.poll(async () => await action.isVisible() || await toggle.isVisible(), { timeout: 30_000 }).toBe(true);
+  if (await action.isHidden()) await toggle.click();
 }
 
 export async function boardAction(page, selector) {
@@ -173,13 +174,18 @@ export async function boardAction(page, selector) {
 
 export async function returnFromSample(page) {
   const button = page.locator('#sampleReturn');
-  if (await button.evaluate((element) => element.hidden)) await page.locator('#startHomeLink').click();
+  const home = page.locator('#startHomeLink');
+  const available = async () => await button.count() && await button.evaluate((element) => !element.hidden);
+  await expect.poll(async () => await available() || await home.isVisible(), { timeout: 30_000 }).toBe(true);
+  if (!await available()) await home.click();
   else await boardAction(page, '#sampleReturn');
 }
 
 export async function selectFilter(page, selector, value) {
   const filter = page.locator(selector);
-  if (await filter.isHidden()) await page.locator('#filtersToggle').click();
+  const toggle = page.locator('#filtersToggle');
+  await expect.poll(async () => await filter.isVisible() || await toggle.isVisible(), { timeout: 30_000 }).toBe(true);
+  if (await filter.isHidden()) await toggle.click();
   await filter.selectOption(value);
 }
 

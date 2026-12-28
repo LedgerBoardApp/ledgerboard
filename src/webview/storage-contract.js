@@ -28,7 +28,7 @@
     if (fileName === BUNDLE_FILES[0]) return bundle.boardSource;
     if (fileName === BUNDLE_FILES[1]) return bundle.configSource;
     if (fileName === BUNDLE_FILES[2]) return bundle.historySource;
-    throw new Error(`Unknown bundle file: ${fileName}`);
+    throw new Error(`Unknown board file: ${fileName}`);
   }
 
   function bundleSourcesMatch(left, right) {
@@ -130,7 +130,7 @@
         : null;
       const recoveryText = recovery
         ? `${fileName} is stale. The partial-save recovery state no longer matches the stored files. Reload before retrying.`
-        : `${fileName} changed outside LedgerBoard. The complete base bundle is stale. Reload before saving.`;
+        : `${fileName} changed outside LedgerBoard. The board files used for the save are out of date. Reload before saving.`;
       super(
         recoveryText,
         "stale-bundle",
@@ -176,8 +176,8 @@
         ? null
         : snapshot(observed || expectedSnapshot);
       super(
-        `The bundle save is incomplete because ${failedFile} could not be saved. `
-          + `Persisted files: ${persisted}. Remaining files: ${remaining.join(", ")}. `
+        `The save is incomplete because ${failedFile} could not be saved. `
+          + `Files saved: ${persisted}. Remaining files: ${remaining.join(", ")}. `
           + "Retry completes only the unfinished files, or reload to discard the pending changes.",
         "partial-save",
         {
@@ -202,8 +202,8 @@
   }
 
   function snapshotChangedFiles(current, expected) {
-    assertBundle(current, "The current bundle");
-    assertBundle(expected, "The expected bundle");
+    assertBundle(current, "The current board files");
+    assertBundle(expected, "The expected board files");
     const changed = BUNDLE_FILES.filter((fileName) => (
       bundleSource(current, fileName) !== bundleSource(expected, fileName)
       || current.revision?.files?.[fileName] !== expected.revision?.files?.[fileName]
@@ -224,7 +224,7 @@
     const perFile = BUNDLE_FILES.every((name) =>
       typeof revision?.files?.[name] === "string" && revision.files[name].length > 0);
     if (!aggregate && !perFile) {
-      throw new BundleStorageError("The adapter did not provide a complete bundle revision.", "revision-mismatch");
+      throw new BundleStorageError("The storage did not provide a version for all three board files.", "revision-mismatch");
     }
   }
 
@@ -235,11 +235,11 @@
       base,
       next,
       recovery = null,
-      { currentLabel = "Stored bundle", expectedLabel = "Reviewed bundle" } = {},
+      { currentLabel = "Stored files", expectedLabel = "Files you checked" } = {},
     ) {
       const changedFiles = snapshotChangedFiles(current, expected);
       super(
-        `The reviewed bundle changed: ${changedFiles.join(", ")}. Keep local changes, reload, or compare/export before replacing.`,
+        `The board files you checked changed: ${changedFiles.join(", ")}. Keep local changes, reload, or download a comparison before replacing.`,
         "stale-conflict",
         { recovery },
       );
@@ -270,7 +270,7 @@
     assertBundle(base, "The save base");
     assertBundle(next, "The save destination");
     if (typeof validate !== "function") {
-      throw new TypeError("A save requires complete bundle validation.");
+      throw new TypeError("A save requires a check of all three board files.");
     }
     try {
       validate(next);
@@ -278,7 +278,7 @@
       throw new BundleStorageError(
         error instanceof Error
           ? error.message
-          : "The intended bundle could not be validated.",
+          : "The board files could not be checked.",
         "validation-failure",
       );
     }
@@ -297,7 +297,7 @@
       );
     }
     const expected = recovery ? recovery.expected : (reviewed || base);
-    assertBundle(expected, "The reviewed bundle");
+    assertBundle(expected, "The board files you checked");
     assertRevisions(expected, capabilities);
     if (recovery && (recovery.adapterId !== adapterId || recovery.operationId !== operationId
       || recovery.eventTimestamp !== eventTimestamp || recovery.ambiguous || recovery.canRetry === false
@@ -359,7 +359,7 @@
           throw error;
         }
         throw new IncompleteWriteError(
-          `The save stopped before ${fileName}; the current bundle could not be read. Compare or export before continuing.`,
+          `The save stopped before ${fileName}; the current board files could not be read. Compare or download a copy before continuing.`,
           "write-ambiguous", record, false, null,
         );
       }
@@ -407,10 +407,10 @@
         record.ambiguous = !record.canRetry;
         throw new IncompleteWriteError(
           error instanceof ProviderEventError
-            ? `${error.message} Persisted files: ${persisted}. Remaining files: ${remaining}. Compare or export before continuing.`
+            ? `${error.message} Files saved: ${persisted}. Remaining files: ${remaining}. Compare or download a copy before continuing.`
             : record.canRetry
-            ? `The save stopped at ${fileName}. Persisted files: ${persisted}. Remaining files: ${remaining}. Retry is available after checking the complete bundle.`
-            : `The result of writing ${fileName} is unknown. Persisted files: ${persisted}. Remaining files: ${remaining}. Reload, compare, or export before continuing.`,
+            ? `The save stopped at ${fileName}. Files saved: ${persisted}. Remaining files: ${remaining}. Retry is available after checking all three board files.`
+            : `The result of writing ${fileName} is unknown. Files saved: ${persisted}. Remaining files: ${remaining}. Reload, compare, or download a copy before continuing.`,
           error instanceof ProviderEventError && !record.canRetry
             ? error.code
             : record.canRetry
@@ -475,7 +475,7 @@
 
   class MissingBundleFileError extends BundleStorageError {
     constructor(fileName) {
-      super(`${fileName} is missing from the selected bundle.`, "missing-bundle-file");
+      super(`${fileName} is missing from the selected board files.`, "missing-bundle-file");
       this.fileName = fileName;
     }
   }
@@ -508,9 +508,9 @@
     }) {
       const operation = observationUnavailable
         ? `could not be observed after ${failedFile} stopped`
-        : `did not match the reviewed state after ${failedFile} stopped`;
+        : `did not match the files you checked after ${failedFile} stopped`;
       super(
-        `The result of the bundle save ${operation}. `
+        `The result of saving the board files ${operation}. `
           + "Reload, compare, or export before continuing; automatic retry is unavailable.",
         "write-ambiguous",
         {
@@ -549,7 +549,7 @@
 
   function assertBundle(bundle, label) {
     if (!bundle || typeof bundle !== "object") {
-      throw new TypeError(`${label} must contain the complete Markdown bundle.`);
+      throw new TypeError(`${label} must contain all three Markdown board files.`);
     }
     for (const fileName of BUNDLE_FILES) {
       if (typeof bundleSource(bundle, fileName) !== "string") {
@@ -559,7 +559,7 @@
   }
 
   function assertSaveBase(current, base, recovery = null) {
-    assertBundle(current, "The current bundle");
+    assertBundle(current, "The current board files");
     assertBundle(base, "The save base");
     if (!recovery) {
       for (const fileName of BUNDLE_FILES) {
@@ -583,7 +583,7 @@
     assertBundle(recovery.base, "The partial-save recovery base");
     assertBundle(recovery.next, "The partial-save recovery destination");
     if (!Array.isArray(recovery.persistedFiles)) {
-      throw new TypeError("Partial-save recovery must report persisted files.");
+      throw new TypeError("Partial-save recovery must report which files were saved.");
     }
     const persisted = new Set(recovery.persistedFiles);
     for (const fileName of recovery.persistedFiles) {
@@ -623,10 +623,10 @@
     assertBundle(base, "The save base");
     assertBundle(next, "The save destination");
     if (typeof read !== "function") {
-      throw new TypeError("A bundle save requires a complete-bundle read operation.");
+      throw new TypeError("Saving a board requires reading all three board files.");
     }
     if (typeof writeFile !== "function") {
-      throw new TypeError("A bundle save requires a file write operation.");
+      throw new TypeError("Saving a board requires writing the files.");
     }
     const requiredFiles = BUNDLE_FILES.filter(
       (fileName) => bundleSource(base, fileName) !== bundleSource(next, fileName),
@@ -636,7 +636,7 @@
       || changes.length !== requiredFiles.length
       || changedFiles.some((fileName) => !BUNDLE_FILES.includes(fileName))
       || new Set(changedFiles).size !== changedFiles.length) {
-      throw new TypeError("A bundle save must include every changed file in deterministic order.");
+      throw new TypeError("Saving a board must include every changed file in the same order each time.");
     }
     if (recovery && recovery.adapterId !== adapterId) {
       throw new StaleBundleError(recovery.failedFile || BUNDLE_FILES[0], recovery);
@@ -658,7 +658,7 @@
       throw new StaleBundleError(recovery?.failedFile || BUNDLE_FILES[0], recovery);
     }
     let observed = await read();
-    assertBundle(observed, "The stored bundle");
+    assertBundle(observed, "The stored board files");
     assertSaveBase(observed, base, recovery);
 
     for (let index = persistedFiles.length; index < changes.length; index += 1) {
@@ -666,7 +666,7 @@
       let current;
       try {
         current = await read();
-        assertBundle(current, "The stored bundle");
+        assertBundle(current, "The stored board files");
       } catch (error) {
         if (persistedFiles.length === 0) throw error;
         throw new AmbiguousSaveError({
@@ -707,7 +707,7 @@
         let after;
         try {
           after = await read();
-          assertBundle(after, "The stored bundle after the failed write");
+          assertBundle(after, "The stored board files after the failed write");
         } catch {
           throw new AmbiguousSaveError({
             adapterId,
@@ -753,7 +753,7 @@
       let after;
       try {
         after = await read();
-        assertBundle(after, "The stored bundle after the write");
+        assertBundle(after, "The stored board files after the write");
       } catch {
         throw new AmbiguousSaveError({
           adapterId,
@@ -788,7 +788,7 @@
     let final;
     try {
       final = await read();
-      assertBundle(final, "The final stored bundle");
+      assertBundle(final, "The final stored board files");
     } catch {
       throw new AmbiguousSaveError({
         adapterId,
@@ -868,7 +868,7 @@
       };
     }
     return {
-      message: "The storage operation failed. Reload the bundle and try again.",
+      message: "The storage operation failed. Reload the board files and try again.",
       code: "storage-error",
       canRetry: false,
       recovery: null,

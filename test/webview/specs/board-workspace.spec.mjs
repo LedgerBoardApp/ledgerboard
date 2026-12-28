@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardAction, closeSettings, openBoard, openSettings, quickAdd, returnFromSample } from './helpers.mjs';
+import { boardAction, closeSettings, openBoard, openSettings, quickAdd, returnFromSample, selectFilter, showBoardAction } from './helpers.mjs';
 
 async function openDraft(page) {
   await page.goto('/?standalone');
@@ -93,8 +93,29 @@ test('exposes secondary board actions through a keyboard menu without a legacy t
   await page.keyboard.press('Escape');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('/');
   await expect(page.locator('#searchInput')).toBeFocused();
+});
+
+test('board action and filter helpers wait for delayed controls instead of pressing nothing', async ({ page }) => {
+  await openBoard(page);
+  const later = (id) => page.evaluate((id) => {
+    const element = document.getElementById(id);
+    element.hidden = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => { element.hidden = false; })));
+  }, id);
+  await later('boardActionsToggle');
+  await showBoardAction(page, '#boardSettingsButton');
+  await expect(page.locator('#boardSettingsButton')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await later('filtersToggle');
+  await selectFilter(page, '#priorityFilter', 'P2');
+  await expect(page.locator('#priorityFilter')).toHaveValue('P2');
+  await expect(page.locator('#filterCount')).toHaveText('1');
 });
 
 test('launches the sample from a new board and keeps storage actions in context', async ({ page }) => {
@@ -425,7 +446,7 @@ test('dismisses Board actions after export and restores focus to its toggle', as
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle).toBeFocused();
-  expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect((await download).suggestedFilename()).toBe('ledgerboard-board.zip');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
   await chooseDraftFolder(page);

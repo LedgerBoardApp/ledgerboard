@@ -703,7 +703,7 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect(download.suggestedFilename()).toBe('ledgerboard-board.zip');
   const files = readStoredZip(await readFile(await download.path()));
   expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md', iconPath]);
   expect(files.get('BOARD.md')).toContain('Exported without folder access');
@@ -1409,13 +1409,13 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   const pendingDownloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const pendingDownload = await pendingDownloadPromise;
-  expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-bundle.zip');
+  expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-board.zip');
   const archive = await readFile(await pendingDownload.path());
   expect(readStoredZip(archive).get('BOARD.md')).toContain('Pending local Google Drive export');
   await expect(page.locator('#directoryPermissionNote')).toContainText(
-    'complete pending provider bundle',
+    'A copy of the pending board files is downloaded. Provider content was not changed.',
   );
-  await expect(page.locator('#directoryPermissionNote')).not.toContainText('OneDrive bundle');
+  await expect(page.locator('#directoryPermissionNote')).not.toContainText('OneDrive');
 
   await boardAction(page, '#reloadButton');
   await expect(page.locator('#appConfirmDialog')).toBeVisible();
@@ -1590,7 +1590,7 @@ test('preserves an ambiguous partial folder save and forbids an unsafe retry', a
   await confirmReviewed(page);
 
   await expect(page.locator('#saveStateLabel')).toHaveText('Save outcome unknown');
-  await expect(page.locator('#saveStateDetail')).toContainText('Persisted files: BOARD.md');
+  await expect(page.locator('#saveStateDetail')).toContainText('Files saved: BOARD.md');
   await expect(page.locator('#saveStateDetail')).toContainText(
     'Remaining files: KANBAN-HISTORY.md',
   );
@@ -1764,7 +1764,7 @@ test('remembers only the selected directory handle and disconnects without delet
   await showBoardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#disconnectBoardButton')).toBeVisible();
 
-  const stored = await page.evaluate(() => new Promise((resolve, reject) => {
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
     const request = indexedDB.open('ledgerboard-standalone', 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -1776,8 +1776,7 @@ test('remembers only the selected directory handle and disconnects without delet
         kind: read.result?.handle?.kind,
       });
     };
-  }));
-  expect(stored).toEqual({ keys: ['handle', 'kind'], kind: 'directory' });
+  }))).toEqual({ keys: ['handle', 'kind'], kind: 'directory' });
 
   await page.reload();
   await expect(page.locator('#welcomePanel')).toBeHidden();
@@ -1799,7 +1798,7 @@ test('remembers only the selected directory handle and disconnects without delet
     return (await file.getFile()).text();
   });
   expect(filesRemain).toContain('Confirm research themes');
-  const savedHandle = await page.evaluate(() => new Promise((resolve, reject) => {
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
     const request = indexedDB.open('ledgerboard-standalone', 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -1808,8 +1807,7 @@ test('remembers only the selected directory handle and disconnects without delet
       read.onerror = () => reject(read.error);
       read.onsuccess = () => resolve(read.result ?? null);
     };
-  }));
-  expect(savedHandle).toBeNull();
+  }))).toBeNull();
   await page.reload();
   await expect(page.locator('#boardOpenProjectButton')).toHaveText('Open a project');
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
@@ -2934,7 +2932,7 @@ test('picks a persistent browser copy without folder access, edits it and reopen
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect(download.suggestedFilename()).toBe('ledgerboard-board.zip');
   const archive = await readFile(await download.path());
   const files = readStoredZip(archive);
   expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);

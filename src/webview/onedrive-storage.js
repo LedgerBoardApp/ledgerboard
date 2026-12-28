@@ -92,7 +92,7 @@
   }
 
   function snapshotsMatch(storage, left, right) {
-    storage.assertBundle(left, "The current OneDrive bundle");
+    storage.assertBundle(left, "The current OneDrive board files");
     storage.assertBundle(right, "The requested OneDrive base");
     if (FILE_NAMES.some((name) => (
       sourceFor(left, name) !== sourceFor(right, name)
@@ -107,7 +107,7 @@
     if (fileName === FILE_NAMES[0]) return bundle.boardSource;
     if (fileName === FILE_NAMES[1]) return bundle.configSource;
     if (fileName === FILE_NAMES[2]) return bundle.historySource;
-    throw new Error(`Unknown OneDrive bundle file: ${fileName}`);
+    throw new Error(`Unknown OneDrive board file: ${fileName}`);
   }
 
   function bundleFromSources(sources, revision) {
@@ -541,7 +541,7 @@
       if (status === 404) {
         return storageError(
           upload
-            ? "The OneDrive upload session expired. Retry from a freshly reviewed bundle."
+            ? "The OneDrive upload session expired. Retry after checking the board files again."
             : "A required OneDrive item no longer exists. Reload the app folder.",
           upload ? "upload-session-expired" : "missing-provider-item",
           { canRetry: upload, notCommitted: upload, status },
@@ -567,13 +567,13 @@
       }
       if (status >= 500) {
         return storageError(
-          "OneDrive returned a temporary service error. Retry after checking the complete bundle.",
+          "OneDrive returned a temporary service error. Retry after checking all three board files.",
           "provider-unavailable",
           { canRetry: true, status },
         );
       }
       return storageError(
-        "OneDrive rejected the operation. Review the connector permission and bundle.",
+        "OneDrive rejected the operation. Check the OneDrive permission and the board files.",
         "provider-error",
         { status },
       );
@@ -657,7 +657,7 @@
           }
           if (entries.has(item.name)) {
             throw storageError(
-              "The OneDrive app folder contains duplicate bundle filenames.",
+              "The OneDrive app folder contains duplicate board filenames.",
               "provider-conflict",
               { notCommitted: true },
             );
@@ -932,7 +932,7 @@
       const bytes = new TextEncoder().encode(source);
       if (bytes.length === 0) {
         throw storageError(
-          "LedgerBoard will not upload an empty bundle file.",
+          "LedgerBoard will not upload an empty board file.",
           "validation-failure",
           { notCommitted: true },
         );
@@ -1018,7 +1018,7 @@
 
     async function create() {
       if (!initialBundle) {
-        throw redactedError(storage, "No initial bundle is available for OneDrive creation.", "validation-failure");
+        throw redactedError(storage, "No board files are available for OneDrive creation.", "validation-failure");
       }
       validate(initialBundle);
       if (creationRecovery?.ambiguous) {
@@ -1032,7 +1032,7 @@
       if (creationRecovery && !bundleMatches(creationRecovery.expected, initialBundle)) {
         throw redactedError(
           storage,
-          "The OneDrive creation retry does not match the fixed initial bundle.",
+          "The OneDrive creation retry does not match the fixed initial board files.",
           "retry-ineligible",
           { recovery: creationRecovery },
         );
@@ -1045,7 +1045,7 @@
       if (!namesFormPrefix(existingNames)) {
         throw redactedError(
           storage,
-          "The OneDrive app folder contains a non-prefix bundle state. No files were changed.",
+          "The OneDrive app folder contains an incomplete set of board files. No files were changed.",
           "provider-conflict",
           { notCommitted: true },
         );
@@ -1065,7 +1065,7 @@
         if (source !== sourceFor(initialBundle, fileName)) {
           throw redactedError(
             storage,
-            `${fileName} differs from the expected initial bundle. Nothing was overwritten.`,
+            `${fileName} differs from the expected board files. Nothing was overwritten.`,
             "provider-conflict",
             { notCommitted: true },
           );
@@ -1118,7 +1118,7 @@
       if (!bundleMatches(snapshot, initialBundle)) {
         throw redactedError(
           storage,
-          "The created OneDrive app folder does not match the validated initial bundle.",
+          "The created OneDrive app folder does not match the checked board files.",
           "provider-conflict",
         );
       }
@@ -1131,7 +1131,7 @@
 
     async function stageSave(request, options = {}) {
       throwIfSaveAborted(options.signal);
-      if (!request?.base) throw new TypeError("OneDrive save requires the complete base bundle.");
+      if (!request?.base) throw new TypeError("OneDrive save requires all three board files as a starting point.");
       if (stagedRecovery) {
         throw redactedError(storage, "Resolve the incomplete OneDrive save first.", "recovery-required");
       }
@@ -1177,7 +1177,7 @@
         throw redactedError(storage, "This OneDrive save cannot be retried safely. Compare or export first.", "retry-ineligible");
       }
       if (!retry && stagedRecovery) {
-        throw redactedError(storage, "Resolve the incomplete OneDrive save before replacing the bundle.", "recovery-required");
+        throw redactedError(storage, "Resolve the incomplete OneDrive save before replacing the board files.", "recovery-required");
       }
       try {
         const committed = await storage.commitReviewedBundle({
@@ -1256,7 +1256,7 @@
           throw new storage.UnsupportedStorageOperationError(descriptor.adapterId, "export");
         }
         return {
-          fileName: "ledgerboard-onedrive-bundle.zip",
+          fileName: "ledgerboard-onedrive.zip",
           mimeType: "application/zip",
           bytes: archiveBundle(bundle),
         };

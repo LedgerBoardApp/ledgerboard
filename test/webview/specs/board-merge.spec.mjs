@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
+import { boardSource, closeSettings, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, openSettings, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
 
 function external(page, edits) {
   return page.evaluate((edits) => {
@@ -420,6 +420,108 @@ test.describe('semantic board changes', () => {
     await expect(dialog).toContainText('Newer in the file');
     await page.locator('#projectConflictOther').click();
     await expect.poll(() => boardSource(page)).toContain('Newer in the file');
+  });
+
+  test('an older waiting question never replaces a newer ticket value, even while its dialog is open', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine first');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Confirm research themes', 'Theirs first'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    const old = await page.evaluate(() => window.ledgerboardHarness.lastPosted('boardQuestions').questions.find((item) => item.id === 'ticket:AO-001:title'));
+    await page.keyboard.press('Escape');
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine newest');
+    await page.locator('#cardPanelClose').click();
+    await page.locator('#saveStateAction').click();
+    await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine newest');
+    await page.evaluate((question) => {
+      const harness = window.ledgerboardHarness;
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'externalChange', status: 'valid', projectConflict: true, fileNames: ['BOARD.md'],
+        bundle: { boardSource: harness.boardSource(), configSource: harness.configSource(), historySource: harness.historySource() },
+        conflicts: [question],
+      } }));
+    }, old);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine newest');
+    await expect(dialog.locator('#projectConflictOtherPicture')).toHaveText('Theirs first');
+    await page.evaluate((question) => {
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'projectState', project: { id: 'test-project', kind: 'board', name: 'Test', place: 'onedrive', persistent: true },
+        state: { state: 'conflict', conflicts: [question.id] },
+      } }));
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'projectRemote', id: 'test-project', kind: 'field-conflict', path: question.id, conflict: question,
+      } }));
+    }, old);
+    await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine newest');
+    await page.keyboard.press('Escape');
+    await page.locator('#saveStateAction').click();
+    await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine newest');
+    await expect(dialog.locator('#projectConflictOtherPicture')).toHaveText('Theirs first');
+  });
+
+  test('settings and ticket fields in a waiting question use their current values and disappear when they agree', async ({ page }) => {
+    const fields = [
+      ['columns.inbox.name', 'Newest column', 'Inbox', 'columns', '.column-row[data-column-id="inbox"] .column-name-input'],
+      ['entities.internal.name', 'Newest label', 'Internal', 'people', '.entity-row[data-directory-id="internal"] input[aria-label="Label name"]'],
+      ['people.jordan-lee.name', 'Newest person', 'Jordan Lee', 'people', '.person-row[data-directory-id="jordan-lee"] input[aria-label="Person name"]'],
+      ['workspace.name', 'Newest board', 'Harness workspace', 'general', '#configBoardTitle'],
+      ['workspace.boardTitle', 'Newest board title', 'Harness board', 'general', '#configBoardTitle'],
+    ];
+    for (const [field, local, external, pane, selector] of fields) {
+      await openBoard(page);
+      await openSettings(page, pane);
+      const input = page.locator(selector);
+      if (field === 'workspace.name') {
+        await closeSettings(page);
+        await page.evaluate((local) => {
+          const harness = window.ledgerboardHarness;
+          const model = window.LedgerBoardModel;
+          const config = model.parseConfig(harness.configSource());
+          config.workspace.name = local;
+          const configSource = model.serializeConfig(harness.configSource(), config);
+          harness.replaceSources({ configSource });
+          window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
+            boardSource: harness.boardSource(), configSource, historySource: harness.historySource(),
+            storage: { adapterId: 'vscode-workspace', capabilities: { externalChangeDetection: true } },
+          } } }));
+        }, local);
+      } else {
+        await input.fill(local);
+        await closeSettings(page);
+      }
+      const send = (external) => page.evaluate(({ field, external }) => {
+        const harness = window.ledgerboardHarness;
+        const model = window.LedgerBoardModel;
+        const config = model.parseConfig(harness.configSource());
+        const [list, id, name] = field.split('.');
+        if (name) config[list].find((item) => item.id === id)[name] = external;
+        else config[list][id] = external;
+        const configSource = model.serializeConfig(harness.configSource(), config);
+        let boardSource = harness.boardSource();
+        if (list === 'columns') {
+          const board = model.parseBoard(boardSource);
+          board.columns.find((column) => column.id === id).label = external;
+          boardSource = model.serializeBoard(board);
+        }
+        window.dispatchEvent(new MessageEvent('message', { data: {
+          type: 'externalChange', status: 'valid', projectConflict: true, fileNames: ['KANBAN-CONFIG.md'],
+          bundle: { boardSource, configSource, historySource: harness.historySource() },
+          conflicts: [{ id: `config:${field}`, scope: 'config', kind: 'field', field, base: external, local: 'An old local value', external }],
+        } }));
+      }, { field, external });
+      await send(external);
+      const dialog = page.locator('#projectConflictDialog');
+      if (await dialog.isHidden()) await page.locator('#saveStateAction').click();
+      await expect(dialog.locator('#projectConflictMinePicture')).toHaveText(local);
+      await expect(dialog.locator('#projectConflictOtherPicture')).toHaveText(external);
+      await send(local);
+      await expect(dialog).toBeHidden();
+    }
   });
 
   test('a host settings conflict cannot write a prototype field', async ({ page }) => {

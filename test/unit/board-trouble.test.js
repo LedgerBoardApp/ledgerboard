@@ -113,7 +113,7 @@ test('each column, ticket and formatting failure has its own plain explanation',
     ['Description-continuation on line 4.', /needs six spaces/, true],
     ['Detail must stay on one physical line.', /must stay on one line/, true],
     ['Invalid card format.', /Check its number, title, priority and label/, true],
-    ['BOARD.md uses mixed line endings.', /Use Normalize formatting to make them match/],
+    ['BOARD.md uses mixed line endings.', /Use Tidy the file to make them match/],
     ['Tickets must be separated by exactly one blank line.', /exactly one empty line/],
     ['BOARD.md differs from canonical formatting.', /Some spacing in BOARD\.md/],
     ['The bundle version must be positive.', /positive whole number/],
@@ -176,6 +176,11 @@ test('settings failures explain the field and retain lines supplied by a host', 
   assert.equal(model.boardTrouble({ fileName: 'KANBAN-CONFIG.md', message: 'Expected property name (line 2 column 2)' }).line, 2);
   assert.equal(model.boardTrouble({ fileName: 'KANBAN-CONFIG.md', message: 'Expected property name (line 2 column 2)' },
     { configSource: 'invalid' }).line, 2);
+  const physical = '# Config\n\n```json\n{\n  "x": 1\n  "y": 2\n}\n```';
+  const line = model.boardTrouble({ fileName: 'KANBAN-CONFIG.md', message: 'Expected "," after property value (line 3 column 3)', line: 5 },
+    { configSource: physical });
+  assert.equal(line.line, 5);
+  assert.equal(line.text, '  "x": 1');
   assert.equal(model.boardTrouble({ fileName: 'KANBAN-HISTORY.md', message: 'Invalid history event in line 3.', line: 3 }).title,
     'KANBAN-HISTORY.md has a mistake in line 3');
   assert.equal(model.boardTrouble({ message: 'A folder cannot be found', code: 'folder-not-found', folderName: 'garden' }).title, 'garden cannot be found');
@@ -187,6 +192,9 @@ test('settings failures explain the field and retain lines supplied by a host', 
   assert.doesNotMatch(model.boardTrouble({ code: 'permission' }).copy, /Nothing was changed/);
   assert.equal(model.boardTrouble('NotAllowedError').title, 'Open this project again');
   assert.equal(model.boardTrouble({ message: 'canonical formatting', canNormalize: true }).canNormalize, true);
+  const newer = model.boardTrouble({ code: 'unsupported-bundle-version', fileName: 'KANBAN-CONFIG.md', message: 'Bundle format 99 is not supported.' });
+  assert.equal(newer.canRepair, false);
+  assert.equal(newer.file, 'KANBAN-CONFIG.md');
   const pretty = `# Config\n\n\`\`\`json\n${JSON.stringify(model.parseConfig(CURRENT_CONFIG), null, 2)}\n\`\`\`\n`;
   const invalid = pretty.replace('"version": 1', '"version": invalid');
   assert.throws(() => model.parseConfig(invalid), (error) => {
@@ -312,4 +320,36 @@ test('details need four spaces and the documented adjacent ticket example is val
   const source = boardWith('- [ ] AO-001 — First · P2 · area:internal\n  - **Description:** First.\n\n- [ ] AO-002 — Second · P2 · area:internal');
   assert.throws(() => model.validateBundleSources(source, CONFIG, HISTORY), /four spaces/);
   assert.doesNotThrow(() => model.validateBundleSources(source.replace('  - **Description:**', '    - **Description:**'), CONFIG, HISTORY));
+});
+
+test('old settings explain each safe migration and manual settings failures retain their field', () => {
+  const problems = [
+    ['KANBAN-CONFIG.md does not declare a bundle version.', /older version and can be updated/],
+    ['KANBAN-CONFIG.md uses the legacy "customers" key.', /older name for labels/],
+    ['KANBAN-CONFIG.md omits canonical people or column defaults.', /missing the usual people or columns/],
+    ['KANBAN-CONFIG.md requires a previewed migration.', /older version and must be updated/],
+    ['KANBAN-CONFIG.md: invalid color for a person.', /six-digit colour/],
+    ['KANBAN-CONFIG.md: invalid person entry.', /invalid ID/],
+    ['KANBAN-CONFIG.md: invalid name for a label.', /A name.*is missing/],
+    ['KANBAN-CONFIG.md: duplicate person ID.', /same ID/],
+    ['KANBAN-CONFIG.md cannot contain both entities and customers.', /lists labels twice/],
+    ['KANBAN-CONFIG.md: configuration requires people array.', /list of people/],
+  ];
+  for (const [message, expected] of problems) {
+    const trouble = model.boardTrouble(message);
+    assert.equal(trouble.file, 'KANBAN-CONFIG.md');
+    assert.match(trouble.copy, expected);
+    assert.equal(trouble.canRepair, true);
+  }
+  assert.equal(model.boardTrouble({ code: 'unsupported-bundle-version', fileName: 'KANBAN-CONFIG.md' }).canRepair, false);
+  assert.equal(model.boardTrouble({ code: 'unsupported-bundle-version', fileName: 'KANBAN-CONFIG.md' }).copy,
+    'This version of LedgerBoard cannot open that file. Open it with a newer version of LedgerBoard. Nothing was changed.');
+  const source = boardWith('- [ ] AO-001 — First · P2 · area:internal\n\n- [ ] AO-001 — Second · P2 · area:internal');
+  assert.throws(() => model.validateBundleSources(source, CONFIG, HISTORY), (error) => {
+    const trouble = model.boardTrouble(error, { boardSource: source });
+    assert.equal(trouble.ticket, 'AO-001');
+    assert.equal(trouble.line, source.split('\n').findLastIndex(line => line.includes('AO-001')) + 1);
+    assert.match(trouble.copy, /Give one a new ticket number/);
+    return true;
+  });
 });

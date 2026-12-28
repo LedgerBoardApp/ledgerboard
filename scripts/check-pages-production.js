@@ -468,7 +468,8 @@ async function smokeFallbackContext(browser, url) {
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#exportBundleButton').click();
     const download = await downloadPromise;
-    assert.equal(download.suggestedFilename(), 'ledgerboard-board-bundle.zip');
+    assert.ok(['ledgerboard-board.zip', 'ledgerboard-board-bundle.zip'].includes(download.suggestedFilename()),
+      `Unexpected board copy filename: ${download.suggestedFilename()}; expected ledgerboard-board.zip or ledgerboard-board-bundle.zip`);
     assert.equal(await download.failure(), null);
     return validateObservedRequests(url, observed);
   } finally {

@@ -1,6 +1,6 @@
 # Repair a board
 
-Run **LedgerBoard: Repair Board Bundle** in VS Code, or choose **Review repair** when a
+Run **LedgerBoard: Repair Board Bundle** in VS Code, or choose **See the repair** when a
 validation message offers it. LedgerBoard previews every proposed change before writing, saves
 the original three-file bundle in `.ledgerboard-repair-backup.json`, and validates the repaired
 bundle. If the result is unexpected, run **LedgerBoard: Restore Latest Board Repair Backup**.

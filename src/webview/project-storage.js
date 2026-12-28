@@ -1844,7 +1844,7 @@
     async function save(id, request) {
       if (closed) throw failure("InvalidStateError", "This project is no longer open.");
       if (!request?.base || typeof request.nextBoardSource !== "string" && typeof request.nextConfigSource !== "string") {
-        throw new TypeError("A project save requires its previous bundle and new contents.");
+        throw new TypeError("A project save requires the previous board files and new contents.");
       }
       const record = (await store.list(id))[0];
       if (!record || record.released) throw failure("NotFoundError", "This project is no longer on this device.");

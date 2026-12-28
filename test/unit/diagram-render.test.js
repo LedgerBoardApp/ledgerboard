@@ -1085,6 +1085,51 @@ test('a narrow label stays at its anchor when a sibling stroke only blocks wider
     'a label on its shaft needs no leader');
 });
 
+test('short offset labels stay clear of a diamond when their leader would cross it', async () => {
+  const { connectorLabelBox, renderObject } = await load();
+  const scene = obstacle => page({
+    a: { kind: 'rect', box: [0, 0, 100, 60] },
+    b: { kind: 'rect', box: [300, 0, 100, 60] },
+    obstacle: { kind: 'diamond', box: obstacle },
+    e: { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: 'x', style: { labelPosition: 0.02 } },
+  });
+  for (const obstacle of [[99, 18, 10, 4], [101, 18, 6, 4], [95, 18, 18, 4]]) {
+    const drawing = scene(obstacle);
+    const box = connectorLabelBox(drawing, 'e', { measure: fixedWidth });
+    assert.ok(box.placement === 'offset' || box.x >= 102, 'the label moves off the diamond');
+    const record = renderObject(drawing, 'e', { measure: fixedWidth });
+    assert.ok(record.children.some(child => child.attrs?.['data-label-halo']));
+    const leader = record.children.find(child => child.attrs?.['data-label-leader']);
+    if (leader) {
+      const line = [Number(leader.attrs.x1), Number(leader.attrs.y1), Number(leader.attrs.x2), Number(leader.attrs.y2)];
+      assert.ok(Math.max(line[0], line[2]) < obstacle[0] || Math.min(line[0], line[2]) > obstacle[0] + obstacle[2],
+        'a drawn leader must not pass through the diamond');
+    }
+  }
+});
+
+test('a short crossing moves its neighbour when its own ends and fixed labels leave no room', async () => {
+  const { connectorLabelBox } = await load();
+  const drawing = page({
+    a: { kind: 'rect', box: [180, -90, 40, 40] },
+    b: { kind: 'rect', box: [180, 50, 40, 40] },
+    f: { kind: 'line', from: [0, 0], to: [400, 0], text: 'f' },
+    n: { kind: 'line', from: ['a', 'south'], to: ['b', 'north'], text: 'n' },
+    h1: { kind: 'line', from: [100, -30], to: [300, -30], text: 'h', style: { labelPosition: 0.5 } },
+    h2: { kind: 'line', from: [100, 30], to: [300, 30], text: 'h', style: { labelPosition: 0.5 } },
+  });
+  const box = id => {
+    const value = connectorLabelBox(drawing, id, { measure: fixedWidth });
+    return [value.x, value.y, value.x + value.width, value.y + value.height];
+  };
+  const n = box('n'), f = box('f');
+  assert.deepEqual([n[0] + (n[2] - n[0]) / 2, n[1] + (n[3] - n[1]) / 2], [186, 0]);
+  assert.deepEqual([f[0] + (f[2] - f[0]) / 2, f[1] + (f[3] - f[1]) / 2], [204, 0], 'the longer neighbour makes room');
+  assert.ok(!overlapping(n, f));
+  assert.ok(!overlapping(f, box('h1')));
+  assert.ok(!overlapping(f, box('h2')));
+});
+
 test('a label at an authored position stays put and the other labels make room', async () => {
   const { connectorLabelBox } = await load();
   const bounds = (scene, id) => {

@@ -499,7 +499,6 @@ function followBoundaryEnds(page, changed, fit, visible) {
       const axis = (x === 0 || x === 1) && y > 0 && y < 1 ? 1 : (y === 0 || y === 1) && x > 0 && x < 1 ? 0 : -1;
       if (axis < 0) continue;
       const frame = next.objects[end[0]], ends = connectorEnds(next, object);
-      if (!isNode(frame) || !ends) continue;
       const opposite = ends[1 - index], own = ends[index];
       const coordinate = axis ? 'y' : 'x';
       if (Math.abs(own[coordinate] - opposite[coordinate]) < epsilon) continue;
@@ -510,8 +509,7 @@ function followBoundaryEnds(page, changed, fit, visible) {
       pin[axis] = Math.round(fraction * 1000) / 1000;
       if (pin[axis] === end[1][axis]) continue;
       const updated = { ...object, [key]: [end[0], pin] };
-      if (same(updated, old)) changed.delete(id);
-      else changed.set(id, updated);
+      changed.set(id, updated);
       next.objects[id] = updated;
       object = updated;
     }

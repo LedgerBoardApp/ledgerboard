@@ -581,7 +581,7 @@ test('export keeps the complete bundle in a local archive and disconnect clears 
   const exported = await fixture.adapter.export();
   assert.equal(exported.mimeType, 'application/zip');
   assert.deepEqual(exported.bytes, bytes);
-  assert.equal(exported.fileName, 'ledgerboard-onedrive-bundle.zip');
+  assert.equal(exported.fileName, 'ledgerboard-onedrive.zip');
   assert.deepEqual(archived, fixture.stored());
 
   await fixture.adapter.disconnect();
@@ -1289,7 +1289,7 @@ test('creates a valid initial OneDrive bundle and rejects invalid public client 
   assert.match(created.configSource, /OneDrive board/);
   assert.throws(
     () => oneDrive.bundleSource(created, 'UNKNOWN.md'),
-    /Unknown OneDrive bundle file/,
+    /Unknown OneDrive board file/,
   );
 
   assert.throws(
@@ -1760,7 +1760,7 @@ test('validates paginated Graph metadata and rejects unsafe or malformed app-fol
     retryAttempts: 1,
     fetchImpl: async () => jsonResponse(duplicates[duplicatePage++]),
   });
-  await assert.rejects(duplicateGraph.list(), /duplicate bundle filenames/);
+  await assert.rejects(duplicateGraph.list(), /duplicate board filenames/);
 });
 
 test('supports plain response headers and bounded Retry-After fallbacks', async () => {
@@ -2253,7 +2253,7 @@ test('rejects unsupported create recovery state and does not overwrite a changed
   await assert.rejects(
     changedFixture.adapter.create(),
     (error) => error.code === 'retry-ineligible'
-      && /does not match the fixed initial bundle/.test(error.message),
+      && /does not match the fixed initial board files/.test(error.message),
   );
 
   const changedPrefix = new Set();
@@ -2316,7 +2316,7 @@ test('marks create ambiguous when recovery observation fails and rejects a misma
   await assert.rejects(
     mismatchFixture.adapter.create(),
     (error) => error.code === 'provider-conflict'
-      && /does not match the validated initial bundle/.test(error.message),
+      && /does not match the checked board files/.test(error.message),
   );
   assert.deepEqual(writes, oneDrive.FILE_NAMES);
 });
@@ -2341,7 +2341,7 @@ test('covers the complete OneDrive adapter operation boundary', async () => {
   );
   await assert.rejects(
     fixture.adapter.stageSave({}),
-    /requires the complete base bundle/,
+    /requires all three board files as a starting point/,
   );
 
   await assert.rejects(

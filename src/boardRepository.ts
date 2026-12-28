@@ -296,7 +296,7 @@ export class BoardRepository implements StorageAdapterContract {
     this.assertConnected('normalize');
     const current = await this.read();
     if (expectedSource !== undefined && current.boardSource !== expectedSource) {
-      throw new Error(`${BOARD_FILE} changed outside LedgerBoard. Reload before normalizing.`);
+      throw new Error(`${BOARD_FILE} changed outside LedgerBoard. Reload before tidying it.`);
     }
 
     const normalized = boardModel.normalizeBoardSource(current.boardSource);
@@ -347,7 +347,7 @@ export class BoardRepository implements StorageAdapterContract {
       await this.applyChanges(changes);
       const applied = await this.readFromDisk();
       if (!bundlesMatch(applied, preview.repaired)) {
-        throw new Error('The persisted board bundle differs from the reviewed repair preview.');
+        throw new Error('The board files in the folder differ from the repair you checked.');
       }
       validation = this.validate(applied);
     } catch (error) {
@@ -378,6 +378,11 @@ export class BoardRepository implements StorageAdapterContract {
       [HISTORY_FILE, backup.historySource],
     ]));
     return backup;
+  }
+
+  public async hasRepairBackup(): Promise<boolean> {
+    this.assertConnected('restore');
+    return fileExists(this.repairBackupUri());
   }
 
   public async readRepairBackup(): Promise<BoardBundle> {
@@ -440,7 +445,7 @@ export class BoardRepository implements StorageAdapterContract {
       throw new storageContract.BundleStorageError(
         error instanceof Error
           ? error.message
-          : 'The intended bundle could not be validated.',
+          : 'The board files could not be checked.',
         'validation-failure',
       );
     }
@@ -493,7 +498,7 @@ export class BoardRepository implements StorageAdapterContract {
     throwIfSaveAborted(options.signal);
     const stage = this.stagedSave;
     if (!stage || stage.operationId !== operationId) {
-      throw new Error('The reviewed save is no longer available. Review it again.');
+      throw new Error('The save you checked is no longer available. Check it again.');
     }
     if (!stage.semantic && stage.current.historySource !== stage.base.historySource) {
       throw new Error('KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.');
@@ -506,7 +511,7 @@ export class BoardRepository implements StorageAdapterContract {
       throw new Error('This save cannot be retried safely. Compare or export before reloading.');
     }
     if (!retry && this.stagedRecovery) {
-      throw new Error('Resolve the incomplete save before replacing the bundle.');
+      throw new Error('Resolve the incomplete save before replacing the board files.');
     }
     try {
       await storageContract.commitReviewedBundle({

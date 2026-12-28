@@ -142,6 +142,55 @@ test('tidy lets a straight line follow a nearby shape from a boundary edge', asy
   assert.equal(api.connectorGeometry(grownPage, 'net-secrets').points.length, 2, 'the line stays straight despite rounding the boundary fraction');
 });
 
+test('tidy leaves hidden and locked boundary connectors alone and follows a moved node at a pin', async () => {
+  const api = await load();
+  const drawing = scene({
+    frame: { kind: 'shape', shape: 'basic.frame', box: [0, 0, 120, 160], style: { fill: 'none' } },
+    a: node([0, 0, 50, 30]), b: node([4, 125, 50, 30]),
+    zone: { kind: 'group', members: ['frame', 'a', 'b'], extensions: { 'app.ledgerboard.container': { frame: 'frame', fit: true } } },
+    c: node([400, 75, 50, 30]), d: node([404, 145, 50, 30]),
+    fixedFrame: { kind: 'shape', shape: 'basic.frame', box: [700, 0, 120, 160] },
+    fixedChild: node([720, 30, 50, 30]), outside: node([900, 75, 50, 30]),
+    fixedZone: { kind: 'group', members: ['fixedFrame', 'fixedChild'], extensions: { 'app.ledgerboard.container': { frame: 'fixedFrame', fit: false } } },
+    sameY: node([400, 145, 50, 30]), farAbove: node([400, -200, 50, 30]), farBelow: node([400, 400, 50, 30]),
+    free: edge(['frame', [1, 0.5]], [500, 150], { style: { routing: 'elbow' } }),
+    follow: edge(['frame', [1, 0.5]], ['c', 'west'], { style: { routing: 'elbow' } }),
+    corner: edge(['frame', [1, 1]], ['sameY', 'west'], { style: { routing: 'elbow' } }),
+    horizontal: edge(['frame', [0.5, 1]], ['sameY', 'west'], { style: { routing: 'elbow' } }),
+    above: edge(['frame', [1, 0.5]], ['farAbove', 'west'], { style: { routing: 'elbow' } }),
+    below: edge(['frame', [1, 0.5]], ['farBelow', 'west'], { style: { routing: 'elbow' } }),
+    fixed: edge(['fixedFrame', [1, 0.5]], ['outside', 'west'], { style: { routing: 'elbow' } }),
+    dangling: edge(['gone', 'east'], ['c', 'west'], { style: { routing: 'elbow' } }),
+    orphan: edge(['frame', [1, 0.5]], ['gone', 'west'], { style: { routing: 'elbow' } }),
+    straight: edge(['frame', [1, 0.5]], ['c', 'west']),
+    hidden: edge(['frame', [1, 0.5]], ['c', 'west'], { extensions: { [layer]: 'hidden' } }),
+    locked: edge(['frame', [1, 0.5]], ['c', 'west'], { locked: true }),
+    bent: edge(['frame', [1, 0.5]], ['c', 'west'], { bends: [[300, 50]], style: { routing: 'elbow' } }),
+  });
+  drawing.pages.p1.extensions = { [layer]: [{ id: 'hidden', name: 'Hidden', hidden: true }] };
+  const edit = api.tidyEdit(drawing, 'p1', ['zone', 'c', 'd'], { snap: false });
+  const changes = byId(edit);
+  assert.equal(changes.hidden, undefined);
+  assert.equal(changes.locked, undefined);
+  assert.equal(changes.bent, undefined);
+  assert.equal(changes.free, undefined);
+  assert.equal(changes.corner, undefined);
+  assert.equal(changes.fixed, undefined);
+  assert.equal(changes.dangling, undefined);
+  assert.equal(changes.orphan, undefined);
+  assert.equal(changes.straight, undefined);
+  assert.ok(changes.frame, 'the boundary grows around its content');
+  assert.ok(changes.follow || changes.c, 'a moved endpoint or its boundary is included');
+  assert.throws(() => applied(api, drawing, edit), /dangling or non-node endpoint/);
+  const valid = structuredClone(drawing);
+  delete valid.pages.p1.objects.dangling;
+  delete valid.pages.p1.objects.orphan;
+  valid.pages.p1.order = valid.pages.p1.order.filter(id => id !== 'dangling' && id !== 'orphan');
+  const after = applied(api, valid, edit).pages.p1.objects;
+  assert.deepEqual(after.hidden, drawing.pages.p1.objects.hidden);
+  assert.deepEqual(after.locked, drawing.pages.p1.objects.locked);
+});
+
 test('tidy resolves overlaps with the smallest pushes, keeping relative order and fixed objects still', async () => {
   const api = await load();
   const document = scene({ z: node([0, 0, 100, 60]), a: node([90, 0, 100, 60]) });
@@ -318,6 +367,20 @@ test('tidy equalises around fixed endpoints, aligns to fixed anchors and preserv
   assert.deepEqual(api.tidyEdit(overlap, 'p1', [], { snap: false }).operations, []);
 });
 
+test('tidy leaves a fixed vertical anchor in place while a row is equalised', async () => {
+  const api = await load();
+  const document = scene({
+    a: node([0, 0, 80, 40], { locked: true }),
+    b: node([110, 0, 80, 40]),
+    c: node([260, 0, 80, 40], { locked: true }),
+    d: node([110, 120, 80, 40], { locked: true }),
+  });
+  const edit = api.tidyEdit(document, 'p1', [], { snap: false });
+  const after = applied(api, document, edit).pages.p1.objects;
+  assert.deepEqual(after.d.box, [110, 120, 80, 40]);
+  assert.deepEqual(after.b.box, [130, 0, 80, 40]);
+});
+
 test('tidy resolves vertical overlaps and grid collisions with the least legal pushes', async () => {
   const api = await load();
   const vertical = scene({ a: node([0, 0, 40, 50]), b: node([0, 45, 40, 50]) });
@@ -406,6 +469,11 @@ test('clean keeps unselected and locked lanes fixed and widens labelled lanes wi
   assert.deepEqual(api.cleanConnectorsEdit(applied(api, document, selected), 'p1', 'a').operations, []);
   document.pages.p1.objects.z.locked = true;
   assert.deepEqual(api.cleanConnectorsEdit(document, 'p1', []).operations, selected.operations);
+  const three = scene({ a: edge([0, 0], [200, 0]), b: edge([0, 0], [200, 0]), c: edge([0, 0], [200, 0]) });
+  const middle = api.cleanConnectorsEdit(three, 'p1', 'b');
+  assert.deepEqual(byId(middle).b.bends, [[20, 18], [180, 18]]);
+  assert.equal(byId(middle).a, undefined);
+  assert.equal(byId(middle).c, undefined);
   const labelled = scene({
     a: edge([0, 0], [200, 0], { text: 'A\nB', style: { labelPosition: 0.3 } }),
     z: edge([0, 0], [200, 0]),
@@ -540,6 +608,12 @@ test('tidy shares a counted work budget across attempts and keeps the best compl
   assert.equal(pairChecks, 11, 'the smaller drawing also stops at its own limit');
   assert.deepEqual(bounded, full, 'a completed improvement is retained');
   assert.deepEqual(api.tidyEdit(pair, 'p1', [], { snap: false, work: () => false }).operations, [], 'an exhausted command keeps the original drawing');
+  for (const limit of [2, 3, 4]) {
+    let checks = 0;
+    const stopped = api.tidyEdit(pair, 'p1', [], { snap: false, work: () => ++checks <= limit });
+    assert.equal(checks, limit + 1);
+    assert.deepEqual(stopped.operations, [], 'an interrupted attempt keeps the drawing');
+  }
   assert.throws(() => api.tidyEdit(pair, 'p1', [], { work: 10 }), /work budget must be a function/);
 });
 
