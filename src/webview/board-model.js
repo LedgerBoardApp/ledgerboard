@@ -777,6 +777,7 @@
   }
 
   function boardQuestions(values = {}) {
+    if (Array.isArray(values)) values = Object.fromEntries(values.map((value) => [value.id, value]));
     return Object.fromEntries(Object.entries(values).filter(([, value]) => fieldQuestion(value)));
   }
 
@@ -906,6 +907,14 @@
   }
 
   function setConfigQuestion(config, field, value) {
+    if (field.endsWith(".order")) {
+      const directory = configQuestionValue(config, questionPath(field.slice(0, -6)));
+      if (Array.isArray(directory) && Array.isArray(value)) {
+        const priority = new Map(value.map((id, index) => [id, index]));
+        directory.sort((left, right) => (priority.get(left.id) ?? Infinity) - (priority.get(right.id) ?? Infinity));
+      }
+      return;
+    }
     const parts = questionPath(field);
     const key = parts.pop();
     if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("This settings field cannot be changed.");
@@ -993,13 +1002,7 @@
       if (value === undefined || sameMergeValue(questionValue(bundle, question), value)) continue;
       if (question.scope === "config") {
         config ||= parseConfigJson(bundle.configSource);
-        if (question.field.endsWith(".order")) {
-          const directory = configQuestionValue(config, questionPath(question.field.slice(0, -6)));
-          if (Array.isArray(directory) && Array.isArray(value)) {
-            const priority = new Map(value.map((id, index) => [id, index]));
-            directory.sort((left, right) => (priority.get(left.id) ?? Infinity) - (priority.get(right.id) ?? Infinity));
-          }
-        } else setConfigQuestion(config, question.field, value);
+        setConfigQuestion(config, question.field, value);
         for (const list of ["columns", "entities"]) config[list] = separateNames(config[list], source[list] || [], list === "columns" ? MAX_COLUMN_NAME_LENGTH : 0);
         configChanged = true;
       } else {
@@ -1076,26 +1079,65 @@
     return { bundle: projected, questions };
   }
 
-  function reconcileFileBundle({ base, local, external, pending = {}, conflicts = [], resolutions = {}, renames = {}, when = {} }) {
-    const numbers = Object.fromEntries(Object.entries(renames).filter(([id, next]) =>
-      id !== next && !findCard(parseBoard(local.boardSource), next)));
-    if (Object.keys(numbers).length) {
-      local = { ...local, boardSource: renumberTickets(local.boardSource, numbers),
-        historySource: renumberHistory(local.historySource, numbers, base.historySource) };
-      pending = renumberBoardQuestions(pending, numbers);
+  function fileNumbers(base, local, external, renames) {
+    if (!Object.keys(renames).length) return { numbers: {}, base, local };
+    const board = parseBoard(local.boardSource);
+    const there = parseBoard(external.boardSource);
+    const numbers = {};
+    for (const [id, next] of Object.entries(renames)) {
+      if (id === next) continue;
+      const from = findCard(board, id);
+      const to = findCard(board, next);
+      const theirs = findCard(there, id);
+      const assigned = findCard(there, next);
+      if (from && to) {
+        if (theirs && !sameMergeValue(from.card, theirs.card) && assigned) {
+          if (!sameMergeValue({ ...from.card, id: next }, assigned.card) && sameMergeValue(to.card, assigned.card)) to.column.cards[to.cardIndex] = { ...from.card, id: next };
+          from.column.cards[from.cardIndex] = theirs.card;
+          numbers[id] = next;
+        } else if (!theirs && sameMergeValue({ ...from.card, id: next }, to.card)) {
+          from.column.cards.splice(from.cardIndex, 1);
+          numbers[id] = next;
+        }
+      } else if (from && (!theirs || !sameMergeValue(from.card, theirs.card))) {
+        from.card.id = next;
+        numbers[id] = next;
+        if (theirs) {
+          const column = board.columns.find((item) => item.id === theirs.column.id);
+          if (column) column.cards.splice(Math.min(theirs.cardIndex, column.cards.length), 0, theirs.card);
+        }
+      } else if (!from && to) numbers[id] = next;
+      if (assigned && !findCard(parseBoard(base.boardSource), next)) {
+        const question = { ...ticketConflict(next, "ticket", undefined, assigned.card, undefined, "delete-edit"),
+          position: assigned.column.cards.map((card) => card.id) };
+        base = applyBoardQuestions(base, { [question.id]: question }, "local");
+      }
     }
-    const known = Object.fromEntries([...Object.values(boardQuestions(pending)), ...conflicts.filter(fieldQuestion)]
-      .filter((question) => !Object.hasOwn(resolutions, question.id))
-      .map((question) => [question.id, question]));
-    const merged = mergeBoardBundles({ base, local, external, resolutions, keepNewTickets: true, project: true, pending: known });
+    const source = serializeBoard(board);
+    return { numbers, base, local: source === local.boardSource ? local
+      : { ...local, boardSource: source, historySource: renumberHistory(local.historySource, numbers, base.historySource) } };
+  }
+
+  function reconcileFileBundle({ base, local, external, pending = {}, conflicts = [], resolutions = {}, renames = {}, when = {} }) {
+    const numbered = fileNumbers(base, local, external, renames);
+    local = numbered.local;
+    pending = renumberBoardQuestions(pending, numbered.numbers);
+    const known = { ...boardQuestions(pending), ...boardQuestions(conflicts) };
+    for (const id of Object.keys(resolutions)) delete known[id];
+    const merged = mergeBoardBundles({ base: numbered.base, local, external, resolutions, keepNewTickets: true, project: true, pending: known, strictExternal: true });
     if (merged.conflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
       return { base, bundle: local, questions: known, conflicts: merged.conflicts, changes: [] };
     }
+    for (const question of conflicts.filter(fieldQuestion)) if (known[question.id]) {
+      const value = questionValue(local, question);
+      merged.bundle = applyBoardQuestions(merged.bundle, { [question.id]: question }, { [question.id]: value }, external);
+    }
     const open = reconcileBoardQuestions({ bundle: merged.bundle, external, conflicts: merged.conflicts, pending: known,
       incoming: true, when });
+    const numbers = { ...numbered.numbers, ...merged.renames };
     return { base: external, bundle: open.bundle, questions: open.questions,
-      conflicts: [...Object.values(open.questions), ...merged.conflicts.filter((conflict) => !fieldQuestion(conflict))],
-      changes: merged.changes, ...(merged.renames ? { renames: merged.renames } : {}) };
+      conflicts: [...Object.values(open.questions), ...[...conflicts, ...merged.conflicts].filter((conflict) => !fieldQuestion(conflict))],
+      changes: merged.changes, ...(Object.keys(numbers).length ? { renames: numbers } : {}) };
   }
 
   function chooseBoardQuestions(bundle, values, choices, received = bundle) {
@@ -1492,7 +1534,7 @@
     const columns = new Set(board.columns.map((column) => column.id));
     let changed = false;
     const put = (ticketId, field, value) => {
-      setTicketQuestion(board, { id: `ticket:${ticketId}:${field}`, scope: "ticket", kind: "field", ticketId, field }, value);
+      setTicketQuestion(board, ticketConflict(ticketId, field), value);
       changed = true;
     };
     for (const [id, { card }] of ours) {
@@ -1511,6 +1553,34 @@
     }
     for (const id of before.keys()) if (!ours.has(id) && !there.has(id)) put(id, "ticket", null);
     return changed ? serializeBoard(board) : base;
+  }
+
+  function arrivedConfig(base, sent, external) {
+    const before = parseConfigJson(base);
+    const ours = parseConfigJson(sent);
+    const there = parseConfigJson(external);
+    const value = (old, local, remote) => {
+      if (sameMergeValue(local, remote)) return remote;
+      if (Array.isArray(old) && Array.isArray(local) && Array.isArray(remote)
+        && [...old, ...local, ...remote].every((entry) => typeof entry?.id === "string")) {
+        const mine = new Map(local.map((entry) => [entry.id, entry]));
+        const theirs = new Map(remote.map((entry) => [entry.id, entry]));
+        const result = new Map(old.filter((entry) => mine.has(entry.id) || theirs.has(entry.id)).map((entry) => [entry.id, entry]));
+        for (const [id, entry] of mine) if (theirs.has(id)) result.set(id, value(result.get(id), entry, theirs.get(id)));
+        const order = sameMergeValue([...mine.keys()], [...theirs.keys()]) ? local : [...result.values()];
+        return order.map((entry) => result.get(entry.id));
+      }
+      if (!isMergeObject(old) || !isMergeObject(local) || !isMergeObject(remote)) return old;
+      const result = { ...old };
+      for (const key of new Set([...Object.keys(old), ...Object.keys(local)])) {
+        const next = value(old[key], local[key], remote[key]);
+        if (next === undefined) delete result[key];
+        else result[key] = next;
+      }
+      return result;
+    };
+    const result = value(before, ours, there);
+    return sameMergeValue(before, result) ? base : serializeMergeConfig(base, result);
   }
 
   function incomingNumbers({ base, local, external }) {
@@ -1548,12 +1618,12 @@
     return { numbers, base: Object.fromEntries([...before].filter(([id, now]) => id !== now)) };
   }
 
-  function mergeBoardBundles({ base, local, external, resolutions = {}, keepNewTickets = true, project = false, pending = {} }) {
+  function mergeBoardBundles({ base, local, external, resolutions = {}, keepNewTickets = true, project = false, pending = {}, strictExternal }) {
     base = completeBundle(base, local);
     validateBundleSources(base.boardSource, base.configSource, base.historySource);
     validateBundleSources(local.boardSource, local.configSource, local.historySource);
     try {
-      external = completeBundle(external, base, local);
+      if (!strictExternal) external = completeBundle(external, base, local);
       validateBundleSources(external.boardSource, external.configSource, external.historySource);
     } catch (error) {
       const trouble = boardTrouble(error, external);
@@ -1591,6 +1661,7 @@
       if (!old && mine && theirs) {
         if (sameMergeValue(mine, theirs)) { chosen.set(id, theirs); continue; }
         const conflict = ticketConflict(id, "id", null, mine, theirs, "id-collision");
+        conflict.position = externalBoard.columns.find((column) => column.id === theirs.columnId).cards.map((card) => card.id);
         const existing = resolutions[conflict.id];
         const choice = project || keepNewTickets ? existing === "keep-both" || existing?.choice === "keep-both" ? existing : "keep-both" : existing;
         const decision = mergeChoice({ [conflict.id]: choice }, conflict, theirs);
@@ -1711,7 +1782,7 @@
         else if (conflict.kind === "field") fallback[conflict.id] = "mine";
       }
       if (Object.keys(fallback).length) {
-        const chosen = mergeBoardBundles({ base, local, external, resolutions: { ...resolutions, ...fallback }, keepNewTickets, project, pending });
+        const chosen = mergeBoardBundles({ base, local, external, resolutions: { ...resolutions, ...fallback }, keepNewTickets, project, pending, strictExternal });
         return { ...chosen, conflicts };
       }
     }
@@ -1735,7 +1806,7 @@
       historySource: request.base.historySource,
     };
     const result = mergeBoardBundles({ base: request.base, local, external: current, resolutions: request.resolutions,
-      keepNewTickets: request.keepNewTickets, project: request.project, pending: request.questions });
+      keepNewTickets: request.keepNewTickets, project: request.project, pending: request.questions, strictExternal: !request.project });
     const currentBoard = (() => {
       try { return parseBoard(current.boardSource); } catch { return null; }
     })();
@@ -4204,9 +4275,12 @@
     completeBundle,
     fieldQuestion,
     boardQuestions,
+    ticketConflict,
     configQuestionPath: questionPath,
     questionValue,
     applyBoardQuestions,
+    setTicketQuestion,
+    setConfigQuestion,
     reconcileBoardQuestions,
     reconcileFileBundle,
     chooseBoardQuestions,
@@ -4217,6 +4291,7 @@
     incomingNumbers,
     savedNumbers,
     arrivedBoard,
+    arrivedConfig,
     moveCard,
     nextCardId,
     normalizeBoardSource,

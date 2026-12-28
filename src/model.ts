@@ -183,6 +183,7 @@ export interface BundleMergePlan extends BundleSavePlan {
   changes: BundleMergeChange[];
   safeChanges: boolean;
   semantic: true;
+  renames?: Record<string, string>;
 }
 
 interface BoardModelApi {

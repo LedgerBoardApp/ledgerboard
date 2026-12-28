@@ -2245,6 +2245,33 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
+	test('semantic workspace saves report the assigned number when two tickets share a proposal', async () => {
+		await withWorkspace('semantic-number', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const proposal = (title: string) => base.boardSource.replace('<!-- empty -->', `- [ ] AO-001 — ${title} · P2 · area:meta`);
+			const external = proposal('External proposal');
+			const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), external);
+			assert.equal(await vscode.workspace.applyEdit(edit), true);
+			assert.equal(await document.save(), true);
+			const staged = await repository.stageSave({
+				base, nextBoardSource: proposal('Local proposal'), nextConfigSource: base.configSource,
+				saveBoard: true, saveConfig: false, merge: true, keepNewTickets: true,
+			});
+			assert.deepEqual(staged.conflicts, []);
+			assert.deepEqual(staged.renames, { 'AO-001': 'AO-002' });
+			assert.match(staged.next.boardSource, /AO-001 — External proposal/);
+			assert.match(staged.next.boardSource, /AO-002 — Local proposal/);
+			const result = await repository.saveReviewed(staged.operationId);
+			assert.deepEqual(result.renames, { 'AO-001': 'AO-002' });
+			assert.equal((await repository.readFromDisk()).boardSource, result.boardSource);
+			assert.deepEqual(boardModel.parseHistory(result.historySource).events.filter((event) => event.card === 'AO-002').map((event) => event.title), ['Local proposal']);
+		});
+	});
+
 	test('semantic workspace staging accepts rewritten history and keeps its current rows', async () => {
 		await withWorkspace('semantic-history', async (root) => {
 			const repository = new BoardRepository(root);

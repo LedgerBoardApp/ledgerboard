@@ -217,6 +217,11 @@
     return changed;
   }
 
+  function canReconcileSave(error) {
+    return error?.code === "stale-conflict" && Boolean(error.current) && !error.documentDiskDivergence
+      && (!error.recovery || Boolean(error.recovery.observed) && !error.recovery.observationUnavailable);
+  }
+
   function assertRevisions(snapshot, capabilities) {
     if (!capabilities.revisions) return;
     const revision = snapshot.revision;
@@ -264,8 +269,19 @@
 
   async function commitReviewedBundle({
     adapterId, capabilities, operationId, eventTimestamp, base, reviewed, next, events,
-    changedFiles, validate, read, writeFile, recovery = null, signal,
+    changedFiles, validate, read: readBundle, writeFile, recovery = null, signal,
   }) {
+    async function read() {
+      for (let delay = 25; ; delay *= 2) {
+        try { return await readBundle(); } catch (error) {
+          if (delay > 200 || !["NotReadableError", "NotFoundError", "FileNotFound", "Unavailable", "missing-bundle-file"]
+            .some((code) => code === error?.name || code === error?.code)) throw error;
+          throwIfSaveAborted(signal);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          throwIfSaveAborted(signal);
+        }
+      }
+    }
     throwIfSaveAborted(signal);
     assertBundle(base, "The save base");
     assertBundle(next, "The save destination");
@@ -1027,6 +1043,7 @@
     createExternalChangeMonitor,
     persistBundleChanges,
     commitReviewedBundle,
+    canReconcileSave,
     serializeError,
   });
 });

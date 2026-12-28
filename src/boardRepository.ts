@@ -58,6 +58,7 @@ export type SaveRequest = BundleSaveRequest;
 
 export interface SaveResult extends BoardBundle {
   events: HistoryEvent[];
+  renames?: Record<string, string>;
 }
 
 export interface BoardRepairPreview {
@@ -476,7 +477,8 @@ export class BoardRepository implements StorageAdapterContract {
       changedFiles: [...changedBundleFiles(current, plan.bundle).keys()],
       eventTimestamp,
       ...(request.replaceInvalid ? { conflicts: [], changes: [], safeChanges: true, semantic: true }
-        : 'conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
+        : 'conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true,
+          ...(plan.renames ? { renames: plan.renames } : {}) } : {}),
     };
     throwIfSaveAborted(options.signal);
     this.stagedSave = stage;
@@ -556,7 +558,7 @@ export class BoardRepository implements StorageAdapterContract {
     throwIfSaveAborted(options.signal);
     this.stagedSave = undefined;
     this.stagedRecovery = undefined;
-    return { ...stage.next, events: stage.events };
+    return { ...stage.next, events: stage.events, ...(stage.renames ? { renames: stage.renames } : {}) };
   }
 
   public discardStagedSave(): void {

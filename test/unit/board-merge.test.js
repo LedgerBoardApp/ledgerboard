@@ -22,6 +22,11 @@ function bundle(boardSource = board({ Inbox: [a(), b(), c(), d()] }), configSour
   return { boardSource, configSource, historySource };
 }
 
+function marked(source) {
+  return { ...source, boardSource: model.COLUMNS.reduce((value, column) =>
+    value.replace(`## ${column.label}\n`, `## ${column.label} <!-- ledgerboard-column:${column.id} -->\n`), source.boardSource) };
+}
+
 function configChange(source, edit) {
   const parsed = model.parseConfig(source);
   edit(parsed);
@@ -80,6 +85,272 @@ test('file reconciliation advances the raw base and keeps only the local field i
   assert.equal(model.findCard(model.parseBoard(second.bundle.boardSource), 'AO-002').card.title, 'Their second');
   assert.equal(model.findCard(model.parseBoard(second.bundle.boardSource), 'AO-003').card.title, 'My unrelated edit');
   assert.deepEqual(second.conflicts.map((item) => item.id), ['ticket:AO-001:title']);
+});
+
+test('file renames keep the assigned ticket once through review, watcher and save', () => {
+  const base = bundle();
+  const add = (source, title, id = 'AO-005') => editBundle(source, (doc) => {
+    const card = model.createCard(doc, { title, area: 'internal', columnId: 'inbox' });
+    card.id = id;
+    doc.columns[0].cards.push(card);
+  });
+  const local = add(base, 'Local proposal');
+  const external = add(base, 'External proposal');
+  const review = model.reconcileFileBundle({ base, local, external, renames: { 'AO-005': 'AO-006' } });
+  assert.deepEqual(review.renames, { 'AO-005': 'AO-006' });
+  assert.deepEqual(review.base, external);
+  assert.deepEqual(ids(review.bundle.boardSource), ['AO-001', 'AO-002', 'AO-003', 'AO-004', 'AO-005', 'AO-006']);
+  assert.equal(model.findCard(model.parseBoard(review.bundle.boardSource), 'AO-005').card.title, 'External proposal');
+  assert.equal(model.findCard(model.parseBoard(review.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
+  const watcher = model.reconcileFileBundle({ base: review.base, local: review.bundle, external: review.base });
+  assert.deepEqual(watcher.base, external);
+  assert.deepEqual(watcher.renames, undefined);
+  const saved = add(external, 'Local proposal', 'AO-006');
+  const result = model.reconcileFileBundle({ base: watcher.base, local: watcher.bundle, external: saved,
+    renames: { 'AO-005': 'AO-006' } });
+  assert.deepEqual(result.base, saved);
+  assert.deepEqual(ids(result.bundle.boardSource), ids(saved.boardSource));
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
+  assert.equal(model.parseBoard(result.bundle.boardSource).columns[0].cards.filter((card) => card.title === 'Local proposal').length, 1);
+});
+
+test('assigned numbers keep a newer local ticket and remove an already copied original', () => {
+  const base = marked(bundle());
+  const add = (source, title, id = 'AO-005', column = 'inbox') => editBundle(source, (doc) => {
+    const card = model.createCard(doc, { title, area: 'internal', columnId: column });
+    card.id = id;
+    doc.columns.find((item) => item.id === column).cards.push(card);
+  });
+  const local = add(add(base, 'My newer ticket'), 'My assigned ticket', 'AO-006');
+  const external = add(add(base, 'Their original ticket'), 'My assigned ticket', 'AO-006');
+  const renamed = model.reconcileFileBundle({ base, local, external, renames: { 'AO-005': 'AO-006' } });
+  assert.deepEqual(ids(renamed.bundle.boardSource), ['AO-001', 'AO-002', 'AO-003', 'AO-004', 'AO-005', 'AO-006']);
+  assert.equal(model.findCard(model.parseBoard(renamed.bundle.boardSource), 'AO-005').card.title, 'Their original ticket');
+  assert.equal(model.findCard(model.parseBoard(renamed.bundle.boardSource), 'AO-006').card.title, 'My newer ticket');
+  const copied = add(add(base, 'Same ticket'), 'Same ticket', 'AO-006');
+  const assigned = add(base, 'Same ticket', 'AO-006');
+  const deduplicated = model.reconcileFileBundle({ base, local: copied, external: assigned, renames: { 'AO-005': 'AO-006' } });
+  assert.equal(model.findCard(model.parseBoard(deduplicated.bundle.boardSource), 'AO-005'), null);
+  assert.equal(model.findCard(model.parseBoard(deduplicated.bundle.boardSource), 'AO-006').card.title, 'Same ticket');
+  const unchanged = model.reconcileFileBundle({ base, local: base, external: base, renames: { 'AO-005': 'AO-005' } });
+  assert.deepEqual(unchanged.renames, undefined);
+  const moved = add(base, 'Their original ticket', 'AO-005', 'doing');
+  const withoutColumn = editBundle(base, (doc, config) => { config.columns = config.columns.filter((item) => item.id !== 'doing'); });
+  const missing = model.reconcileFileBundle({ base, local: add(withoutColumn, 'My ticket'), external: moved, renames: { 'AO-005': 'AO-006' } });
+  assert.equal(model.findCard(model.parseBoard(missing.bundle.boardSource), 'AO-006').card.title, 'My ticket');
+});
+
+test('an invalid external bundle leaves the local board and its questions untouched', () => {
+  const base = bundle();
+  const local = editBundle(base, (doc) => { model.findCard(doc, 'AO-001').card.title = 'Mine'; });
+  const pending = { 'ticket:AO-001:title': model.ticketConflict('AO-001', 'title', 'Alpha', 'Mine', 'Theirs') };
+  const result = model.reconcileFileBundle({ base, local, external: { ...base, boardSource: 'broken' }, pending });
+  assert.deepEqual(result.bundle, local);
+  assert.deepEqual(result.questions, pending);
+  assert.deepEqual(result.conflicts.map((item) => item.kind), ['bundle-invalid']);
+});
+
+test('arrived file values advance only our saved fields and keep newer local edits', () => {
+  const base = bundle();
+  const sent = editBundle(base, (doc, config) => {
+    model.findCard(doc, 'AO-001').card.title = 'First save';
+    doc.columns[0].cards.push({ ...model.createCard(doc, { title: 'New ticket', area: 'internal', columnId: 'inbox' }), id: 'AO-005' });
+    config.entities[0].name = 'My label';
+    config.columns[0].name = 'My column';
+  });
+  const external = editBundle(sent, (doc, config) => {
+    model.findCard(doc, 'AO-002').card.title = 'Their unrelated edit';
+    config.columns[0].name = 'Their column';
+  });
+  const board = model.arrivedBoard({ base: base.boardSource, sent: sent.boardSource, external: external.boardSource });
+  const config = model.arrivedConfig(base.configSource, sent.configSource, external.configSource);
+  assert.equal(model.findCard(model.parseBoard(board), 'AO-001').card.title, 'First save');
+  assert.equal(model.findCard(model.parseBoard(board), 'AO-005').card.title, 'New ticket');
+  assert.equal(model.findCard(model.parseBoard(board), 'AO-002').card.title, 'Beta');
+  assert.equal(model.parseConfig(config).entities[0].name, 'My label');
+  assert.equal(model.parseConfig(config).columns[0].name, 'Inbox');
+  const later = editBundle(sent, (doc, config) => {
+    model.findCard(doc, 'AO-001').card.title = 'Second save';
+    model.findCard(doc, 'AO-005').card.detailValues.description = 'New details';
+    config.entities[0].name = 'My newer label';
+    config.columns[0].name = 'Their column';
+  });
+  const result = model.reconcileFileBundle({ base: { ...base, boardSource: board, configSource: config }, local: later, external });
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-001').card.title, 'Second save');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-005').card.detailValues.description, 'New details');
+  assert.equal(model.parseBoard(result.bundle.boardSource).columns[0].cards.filter((card) => card.title === 'New ticket').length, 1);
+  assert.equal(model.parseConfig(result.bundle.configSource).entities[0].name, 'My newer label');
+  assert.equal(model.parseConfig(result.bundle.configSource).columns[0].name, 'Their column');
+});
+
+test('arrived settings keep stable IDs, our saved order and deletions but not outside-only entries', () => {
+  const base = bundle();
+  const start = configChange(base.configSource, (config) => {
+    config.entities.push({ id: 'extra', name: 'Extra', color: '#123456' });
+    config.entities.push({ id: 'external', name: 'External', color: '#123456' });
+  });
+  const sent = configChange(start, (config) => {
+    config.entities = config.entities.filter((entry) => entry.id !== 'external');
+    config.entities.unshift({ id: 'mine', name: 'Mine', color: '#123456' });
+    config.entities.reverse();
+  });
+  const ordered = model.parseConfig(model.arrivedConfig(start, sent, sent));
+  assert.deepEqual(ordered.entities.map((entry) => entry.id), model.parseConfig(sent).entities.map((entry) => entry.id));
+  assert.equal(ordered.entities.some((entry) => entry.id === 'external'), false);
+  const external = configChange(sent, (config) => {
+    config.entities.push({ id: 'theirs', name: 'Theirs', color: '#123456' });
+    config.entities.push({ id: 'external', name: 'External', color: '#123456' });
+  });
+  const arrived = model.parseConfig(model.arrivedConfig(start, sent, external));
+  assert.equal(arrived.entities.some((entry) => entry.id === 'external'), true);
+  assert.equal(arrived.entities.some((entry) => entry.id === 'theirs'), false);
+  assert.equal(arrived.entities.some((entry) => entry.id === 'mine'), true);
+});
+
+test('a save between two folder file edits does not complete or overwrite an inconsistent bundle', () => {
+  const base = marked(bundle());
+  const local = editBundle(base, (doc) => { model.findCard(doc, 'AO-001').card.title = 'Mine'; });
+  const request = { base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource, saveBoard: true, saveConfig: false };
+  const renamedBoard = { ...base, boardSource: base.boardSource.replace('## Inbox', '## New name') };
+  assert.notEqual(renamedBoard.boardSource, base.boardSource);
+  const renamedConfig = configChange(base.configSource, (config) => { config.columns[0].name = 'New name'; });
+  for (const current of [renamedBoard, { ...base, configSource: renamedConfig }]) {
+    const plan = model.planBundleMergeSave({ request, current, at });
+    assert.deepEqual(plan.changedFiles, []);
+    assert.equal(plan.safeChanges, false);
+    assert.equal(plan.conflicts[0].kind, 'bundle-invalid');
+    assert.deepEqual(plan.bundle, current);
+    const project = model.planBundleMergeSave({ request: { ...request, project: true }, current, at });
+    assert.deepEqual(project.conflicts, []);
+    assert.equal(project.safeChanges, true);
+    assert.equal(model.findCard(model.parseBoard(project.bundle.boardSource), 'AO-001').card.title, 'Mine');
+  }
+});
+
+test('settings questions apply stable order and safely ignore absent or invalid paths', () => {
+  const config = model.parseConfig(fixtures.CURRENT_CONFIG);
+  model.setConfigQuestion(config, 'columns.order', ['done', 'inbox', 'unknown']);
+  assert.deepEqual(config.columns.slice(0, 2).map((item) => item.id), ['done', 'inbox']);
+  model.setConfigQuestion(config, 'columns.missing.name', 'Ignored');
+  model.setConfigQuestion(config, 'entities.internal', null);
+  model.setConfigQuestion(config, 'entities.missing', null);
+  model.setConfigQuestion(config, 'entities.new', { id: 'new', name: 'New', color: '#123456' });
+  assert.equal(config.entities.some((item) => item.id === 'internal'), false);
+  assert.equal(config.entities.some((item) => item.id === 'new'), true);
+  assert.throws(() => model.setConfigQuestion(config, 'workspace.__proto__', 'invalid'), /settings field/);
+});
+
+test('an explicit host field question keeps the current local value when it was also the base', () => {
+  const base = bundle();
+  const local = editBundle(base, (doc, config) => { config.workspace.name = 'My current name'; });
+  const external = base;
+  const conflict = { id: 'config:workspace.name', scope: 'config', kind: 'field', field: 'workspace.name',
+    base: 'Harness workspace', local: 'An old local value', external: 'Harness workspace' };
+  const result = model.reconcileFileBundle({ base: local, local, external, conflicts: [conflict] });
+  assert.equal(model.parseConfig(result.bundle.configSource).workspace.name, 'My current name');
+  assert.equal(result.conflicts[0].local, 'My current name');
+});
+
+test('seeded file edits, outside changes, saves and answers keep one base and only real field questions', () => {
+  const fields = [
+    ['AO-001', 'title'], ['AO-001', 'description'], ['AO-001', 'priority'],
+    ['AO-002', 'title'], ['AO-002', 'description'], ['AO-002', 'priority'],
+    ['AO-003', 'title'], ['AO-003', 'description'], ['AO-003', 'priority'],
+  ];
+  const value = (source, [id, field]) => {
+    const card = model.findCard(model.parseBoard(source.boardSource), id).card;
+    return field === 'description' ? card.detailValues.description || '' : card[field];
+  };
+  const set = (source, field, next) => editBundle(source, (doc) => {
+    const card = model.findCard(doc, field[0]).card;
+    if (field[1] === 'description') card.detailValues.description = next;
+    else card[field[1]] = next;
+  });
+  const key = (field) => field.join(':');
+  for (let seed = 1; seed <= 320; seed++) {
+    let random = seed;
+    const pick = (limit) => { random = (Math.imul(random, 1664525) + 1013904223) >>> 0; return random % limit; };
+    let base = bundle();
+    let external = base;
+    let local = base;
+    let pending = {};
+    const own = new Map();
+    for (let step = 0; step < 14; step++) {
+      const action = pick(5);
+      if (action <= 1) {
+        const field = fields[pick(fields.length)];
+        const previous = value(local, field);
+        const next = field[1] === 'priority' ? ['P1', 'P2', 'P3'][pick(3)] : `${seed}-${step}-${pick(13)}`;
+        if (next === previous) continue;
+        if (!own.has(key(field))) own.set(key(field), { field, baseline: previous, value: next });
+        else own.get(key(field)).value = next;
+        local = set(local, field, next);
+      } else if (action === 2) {
+        const field = fields[pick(fields.length)];
+        const next = field[1] === 'priority' ? ['P1', 'P2', 'P3'][pick(3)] : `outside-${seed}-${step}-${pick(13)}`;
+        external = set(external, field, next);
+        if (step % 3 === 0) {
+          external = editBundle(external, (doc, config) => {
+            doc.columns[0].cards.reverse();
+            config.entities[0].name = `Label ${seed}-${step}`;
+            config.columns[1].name = `Doing ${seed}-${step}`;
+            config.people.push({ id: `person-${seed}-${step}`, name: `Person ${step}`, color: '#123456' });
+            config.workspace.boardTitle = `Board ${seed}-${step}`;
+            if (step === 3) {
+              const added = model.createCard(doc, { title: `Outside ${seed}`, area: 'internal', columnId: 'inbox' });
+              added.id = 'AO-005';
+              doc.columns[0].cards.push(added);
+            }
+            if (step === 6) doc.columns[0].cards = doc.columns[0].cards.filter((card) => card.id !== 'AO-004');
+          });
+          external.historySource = model.appendHistory(external.historySource, [{
+            at: `2026-04-03T12:${String(step).padStart(2, '0')}:00.000Z`,
+            card: 'AO-005', event: 'updated', changes: ['title'], title: `Outside ${seed}-${step}`,
+          }]);
+        }
+      } else if (action === 3) {
+        for (const [id, item] of own) {
+          const theirs = value(external, item.field);
+          if (theirs === item.baseline || theirs === item.value) {
+            external = set(external, item.field, item.value);
+            own.delete(id);
+          }
+        }
+      } else if (Object.keys(pending).length) {
+        const id = Object.keys(pending)[pick(Object.keys(pending).length)];
+        const item = own.get(id.replace(/^ticket:/, '').replace(/:(title|description|priority)$/, ':$1'));
+        if (item) {
+          if (pick(2)) {
+            external = set(external, item.field, item.value);
+            local = set(local, item.field, item.value);
+          } else local = set(local, item.field, value(external, item.field));
+          own.delete(key(item.field));
+          delete pending[id];
+        }
+      }
+      const result = model.reconcileFileBundle({ base, local, external, pending });
+      assert.deepEqual(result.base, external, `seed ${seed}, step ${step}: raw base`);
+      assert.deepEqual(ids(result.bundle.boardSource), ids(external.boardSource), `seed ${seed}, step ${step}: order`);
+      assert.equal(model.parseConfig(result.bundle.configSource).entities[0].name, model.parseConfig(external.configSource).entities[0].name);
+      assert.equal(model.parseConfig(result.bundle.configSource).columns[1].name, model.parseConfig(external.configSource).columns[1].name);
+      assert.deepEqual(model.parseConfig(result.bundle.configSource).people, model.parseConfig(external.configSource).people);
+      assert.equal(model.parseConfig(result.bundle.configSource).workspace.boardTitle, model.parseConfig(external.configSource).workspace.boardTitle);
+      assert.ok(result.bundle.historySource.includes(external.historySource.trimEnd()), `seed ${seed}, step ${step}: outside history`);
+      const expected = new Set();
+      for (const field of fields) {
+        const item = own.get(key(field));
+        const theirs = value(external, field);
+        if (item && theirs !== item.baseline && theirs !== item.value) expected.add(`ticket:${key(field)}`);
+        assert.equal(value(result.bundle, field), item ? item.value : theirs, `seed ${seed}, step ${step}: ${key(field)}`);
+      }
+      assert.deepEqual(new Set(Object.keys(result.questions)), expected, `seed ${seed}, step ${step}: questions`);
+      assert.deepEqual(new Set(result.conflicts.map((conflict) => conflict.id)), expected, `seed ${seed}, step ${step}: conflicts`);
+      base = result.base;
+      local = result.bundle;
+      pending = result.questions;
+    }
+  }
 });
 
 test('deleted configuration stays when the other side uses or changes it, without asking', () => {

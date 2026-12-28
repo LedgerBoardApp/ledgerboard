@@ -534,7 +534,9 @@ test('updates a clean open panel externally and keeps a deleted ticket copyable'
   });
   await expect(page.locator('#cardExternalNotice')).toContainText('deleted outside LedgerBoard');
   await expect(page.locator('#cardTitle')).toHaveValue('External panel title');
-  await expect(page.locator('#cardTitle')).toHaveJSProperty('readOnly', true);
+  await expect(page.locator('#cardTitle')).toHaveJSProperty('readOnly', false);
+  await page.locator('#cardTitle').evaluate((input) => input.setSelectionRange(0, input.value.length));
+  expect(await page.locator('#cardTitle').evaluate((input) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('External panel title');
   await expect(panel(page)).toBeVisible();
   await expect(card(page, 'AO-002')).toHaveCount(0);
   await panel(page).getByRole('button', { name: 'Close' }).click();

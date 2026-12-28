@@ -1029,8 +1029,8 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   expect(saved['KANBAN-HISTORY.md']).toContain('"event":"updated"');
 });
 
-async function openStandaloneFolder(page) {
-  await installStandaloneFolder(page, createBundle(model));
+async function openStandaloneFolder(page, initial = createBundle(model)) {
+  await installStandaloneFolder(page, initial);
   await page.addInitScript(() => {
     window.__externalChangeMessages = [];
     window.addEventListener('message', (event) => {
@@ -1309,6 +1309,280 @@ test('a second contradiction keeps unfinished browser-folder typing and saves an
   await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Mine while typing');
 });
 
+test('a folder field note ends when the panel closes and a saved edit is not a new contradiction', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await page.evaluate(() => { window.__ordinaryTimeout = window.setTimeout; });
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('First local');
+  await page.locator('#cardTitle').press('Tab');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('First local');
+  await page.locator('#cardTitle').focus();
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Their unrelated title');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Their unrelated title');
+  await page.locator('#cardPanelClose').click();
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+  await expect.poll(async () => (await page.evaluate(() => window.__standaloneSources['BOARD.md'])).includes('First local')
+    || await page.locator('#saveReviewDialog').isVisible()).toBe(true);
+  if (await page.locator('#saveReviewDialog').isVisible()) await page.locator('#replaceReviewedButton').click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('First local');
+  await page.evaluate(() => { window.setTimeout = window.__ordinaryTimeout; });
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Second local');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Second local');
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their unrelated title');
+});
+
+for (const field of ['title', 'description']) {
+  test(`a folder ${field} note does not treat an earlier unsaved edit as an outside change`, async ({ page }) => {
+    await openStandaloneFolder(page);
+    await holdOrdinaryAutosave(page);
+    await openCardDialog(page, 'AO-001');
+    const input = page.locator(field === 'title' ? '#cardTitle' : '#cardDescription');
+    await input.fill('My first edit');
+    await input.press('Tab');
+    await input.fill('My second edit');
+    await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Their unrelated title');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Their unrelated title');
+    await page.locator('#cardPanelClose').click();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.locator('#replaceReviewedButton').click();
+    await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My second edit');
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their unrelated title');
+  });
+}
+
+test('a folder edit of a new ticket never asks about its absence from the file', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await holdOrdinaryAutosave(page);
+  await quickAdd(page, 'My new ticket');
+  await openCardDialog(page, 'AO-007');
+  await page.locator('#cardTitle').fill('My renamed ticket');
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Their unrelated title');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Their unrelated title');
+  await page.locator('#cardPanelClose').click();
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#replaceReviewedButton').click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My renamed ticket');
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+});
+
+test('a folder deletion while typing keeps the applied edit and asks before removing it', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('My unsaved title');
+  await page.evaluate(() => {
+    const model = window.LedgerBoardModel;
+    const files = window.__standaloneSources;
+    const board = model.parseBoard(files['BOARD.md']);
+    const found = model.findCard(board, 'AO-001');
+    found.column.cards.splice(found.cardIndex, 1);
+    files['BOARD.md'] = model.serializeBoard(board);
+    window.dispatchEvent(new Event('focus'));
+  });
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(page.locator('#cardTitle')).toHaveValue('My unsaved title');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
+  await page.locator('#cardPanelClose').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('deleted');
+  await dialog.getByRole('button', { name: 'Keep the ticket', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My unsaved title');
+});
+
+test('a folder deletion before typing leaves the open ticket editable and asks for the edit', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  await page.evaluate(() => {
+    const model = window.LedgerBoardModel;
+    const files = window.__standaloneSources;
+    const board = model.parseBoard(files['BOARD.md']);
+    const found = model.findCard(board, 'AO-001');
+    found.column.cards.splice(found.cardIndex, 1);
+    files['BOARD.md'] = model.serializeBoard(board);
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.locator('#cardExternalNotice')).toContainText('deleted outside LedgerBoard');
+  await expect(page.locator('[data-card-id="AO-001"]')).toHaveCount(0);
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await page.locator('#cardTitle').fill('My edit after deletion');
+  await page.locator('#cardTitle').press('Tab');
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('deleted');
+  await dialog.getByRole('button', { name: 'Keep the ticket', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My edit after deletion');
+});
+
+for (const kind of ['new ticket', 'existing field']) {
+  test(`a folder held save result keeps a newer edit to a ${kind} without duplicating or asking`, async ({ page }) => {
+    await openStandaloneFolder(page);
+    await page.evaluate(() => { window.__ordinaryTimeout = window.setTimeout; });
+    await holdOrdinaryAutosave(page);
+    await page.evaluate(() => {
+      const dispatch = window.dispatchEvent.bind(window);
+      window.dispatchEvent = (event) => {
+        if (event.type === 'message' && event.data?.type === 'saveResult' && !window.__heldFolderSave) {
+          window.__heldFolderSave = event;
+          return true;
+        }
+        return dispatch(event);
+      };
+      window.__releaseFolderSave = () => dispatch(window.__heldFolderSave);
+    });
+    if (kind === 'new ticket') await quickAdd(page, 'My new ticket');
+    else {
+      await openCardDialog(page, 'AO-001');
+      await page.locator('#cardTitle').fill('My first title');
+      await page.locator('#cardPanelClose').click();
+    }
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.locator('#replaceReviewedButton').click();
+    await expect.poll(() => page.evaluate(() => Boolean(window.__heldFolderSave))).toBe(true);
+    const id = kind === 'new ticket' ? 'AO-007' : 'AO-001';
+    await openCardDialog(page, id);
+    const field = page.locator(kind === 'new ticket' ? '#cardDescription' : '#cardTitle');
+    await field.fill(kind === 'new ticket' ? 'My newer description' : 'My newer title');
+    await page.evaluate(() => {
+      window.setTimeout = window.__ordinaryTimeout;
+      window.__releaseFolderSave();
+    });
+    await expect(field).toHaveValue(kind === 'new ticket' ? 'My newer description' : 'My newer title');
+    await expect(field).toBeFocused();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    await field.press('Tab');
+    await page.locator('#cardPanelClose').click();
+    await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md']))
+      .toContain(kind === 'new ticket' ? 'My newer description' : 'My newer title');
+    if (kind === 'new ticket') {
+      await expect(page.locator('.kanban-card').filter({ hasText: 'My new ticket' })).toHaveCount(1);
+      expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'].match(/My new ticket/g))).toHaveLength(1);
+    }
+  });
+}
+
+for (const [moment, same] of [['BOARD.md', false], ['KANBAN-HISTORY.md', false], ['BOARD.md', true]]) {
+  test(`a folder reconciles a concurrent ${same ? 'same-field' : 'disjoint'} write after ${moment}`, async ({ page }) => {
+    await openStandaloneFolder(page);
+    await page.evaluate(({ moment, same }) => {
+      const directory = window.__standaloneDirectory;
+      const get = directory.getFileHandle;
+      let changed = false;
+      directory.getFileHandle = async (name) => {
+        const handle = await get(name);
+        return { ...handle, createWritable: async () => {
+          const writable = await handle.createWritable();
+          return { ...writable, write: async (value) => {
+            await writable.write(value);
+            if (name !== moment || changed) return;
+            changed = true;
+            const sources = window.__standaloneSources;
+            const from = same ? 'Confirm research themes' : 'Define reporting signal';
+            const title = same ? 'Their concurrent title' : 'Their disjoint title';
+            const current = sources['BOARD.md'];
+            sources['BOARD.md'] = current.replace(same ? 'My concurrent title' : from, title);
+            window.__concurrentFolderWrite = true;
+          } };
+        } };
+      };
+    }, { moment, same });
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('My concurrent title');
+    await page.locator('#cardPanelClose').click();
+    await expect.poll(() => page.evaluate(() => window.__concurrentFolderWrite)).toBe(true);
+    if (same) {
+      const dialog = page.locator('#projectConflictDialog');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('My concurrent title');
+      await expect(dialog.locator('#projectConflictOtherPicture')).toHaveText('Their concurrent title');
+      await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their concurrent title');
+      await expect(page.locator('[data-card-id="AO-001"]')).toContainText('My concurrent title');
+    } else {
+      await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their disjoint title');
+      await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My concurrent title');
+      await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    }
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  });
+}
+
+test('a folder save takes the assigned ticket number everywhere without duplicating it', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await holdOrdinaryAutosave(page);
+  await quickAdd(page, 'Local proposal');
+  await openCardDialog(page, 'AO-007');
+  await page.locator('#cardTitle').focus();
+  await page.locator('#cardTitle').evaluate((input) => input.setSelectionRange(4, 4));
+  await page.evaluate(() => {
+    const model = window.LedgerBoardModel;
+    const files = window.__standaloneSources;
+    const board = model.parseBoard(files['BOARD.md']);
+    board.columns[0].cards.push(model.createCard(board, { title: 'External proposal', area: 'northstar', columnId: 'inbox' }));
+    files['BOARD.md'] = model.serializeBoard(board);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('AO-008 — Local proposal');
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('AO-007 — External proposal');
+  await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
+  await expect(page.locator('#cardId')).toHaveValue('AO-008');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  expect(await page.locator('#cardTitle').evaluate((input) => input.selectionStart)).toBe(4);
+  await page.locator('#cardPanelClose').click();
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'].match(/Local proposal/g))).toHaveLength(1);
+});
+
+test('a folder priority taken from the file is never a local edit after the last question is answered', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('My title');
+  await page.locator('#cardPanelClose').click();
+  await writeStandaloneFile(page, 'BOARD.md', 'Confirm research themes', 'Their title');
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'The other one', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their title');
+  await expect(dialog).toBeHidden();
+  await writeStandaloneFile(page, 'BOARD.md', 'Finalize readiness checklist · P2', 'Finalize readiness checklist · P1');
+  await expect(page.locator('[data-card-id="AO-003"]')).toContainText('P1');
+  await writeStandaloneFile(page, 'BOARD.md', 'Finalize readiness checklist · P1', 'Finalize readiness checklist · P3');
+  await expect(page.locator('[data-card-id="AO-003"]')).toContainText('P3');
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Finalize readiness checklist · P3');
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('My second title');
+  await page.locator('#cardPanelClose').click();
+  await page.evaluate(() => {
+    const files = window.__standaloneSources;
+    files['BOARD.md'] = files['BOARD.md'].replace('Their title', 'Their second title').replace('Finalize readiness checklist · P3', 'Finalize readiness checklist · P2');
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Their second title');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-card-id="AO-003"]')).toContainText('P2');
+  await openCardDialog(page, 'AO-004');
+  await page.locator('#cardTitle').fill('My unrelated title');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My unrelated title');
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Finalize readiness checklist · P2');
+});
+
 test('a new folder contradiction while another waits keeps the typing after the external value arrives', async ({ page }) => {
   await openStandaloneFolder(page);
   await openCardDialog(page, 'AO-001');
@@ -1444,6 +1718,57 @@ test('keeps the last valid browser-folder board when a file becomes malformed or
   await page.evaluate(() => window.__standaloneMissing.add('KANBAN-CONFIG.md'));
   await expect(notice).toContainText('KANBAN-CONFIG.md');
   await expect(page.locator('.kanban-card')).toHaveCount(6);
+});
+
+test('a folder save between a two-file column rename waits without undoing either edit', async ({ page }) => {
+  const initial = createBundle(model);
+  initial.boardSource = model.COLUMNS.reduce((source, column) =>
+    source.replace(`## ${column.label}\n`, `## ${column.label} <!-- ledgerboard-column:${column.id} -->\n`), initial.boardSource);
+  await openStandaloneFolder(page, initial);
+  await page.evaluate(() => { window.__ordinaryTimeout = window.setTimeout; });
+  await holdOrdinaryAutosave(page);
+  await page.evaluate(() => {
+    window.__folderHeld = [];
+    window.__holdFolderChanges = true;
+    const dispatch = window.dispatchEvent.bind(window);
+    window.dispatchEvent = (event) => {
+      if (window.__holdFolderChanges && event.type === 'message' && event.data?.type === 'externalChange') {
+        window.__folderHeld.push(event);
+        return true;
+      }
+      return dispatch(event);
+    };
+    window.__releaseFolderChanges = () => {
+      window.__holdFolderChanges = false;
+      for (const event of window.__folderHeld.splice(0)) dispatch(event);
+    };
+  });
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('My concurrent title');
+  await page.locator('#cardPanelClose').click();
+  await writeStandaloneFile(page, 'BOARD.md', '## Inbox', '## New name');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => page.evaluate(() => window.__folderHeld.length)).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+  await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('## New name');
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).not.toContain('My concurrent title');
+  expect(await page.evaluate(() => window.__standaloneSources['KANBAN-CONFIG.md'])).toContain('"Inbox"');
+  await page.evaluate(() => {
+    const model = window.LedgerBoardModel;
+    const files = window.__standaloneSources;
+    const config = model.parseConfig(files['KANBAN-CONFIG.md']);
+    config.columns.find((column) => column.id === 'inbox').name = 'New name';
+    files['KANBAN-CONFIG.md'] = model.serializeConfig(files['KANBAN-CONFIG.md'], config);
+    window.setTimeout = window.__ordinaryTimeout;
+    window.__releaseFolderChanges();
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('My concurrent title');
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('## New name');
+  expect(await page.evaluate(() => window.__standaloneSources['KANBAN-CONFIG.md'])).toContain('"New name"');
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('My concurrent title');
 });
 
 test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive app data', async ({ page }) => {

@@ -25,6 +25,26 @@ test.describe('semantic board changes', () => {
     expect(await boardSource(page)).toContain('An ordinary local edit');
   });
 
+  test('an unsaved VS Code editor keeps local work and resumes when it is saved', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => window.ledgerboardHarness.queueStageFailures([{
+      code: 'stale-conflict', documentDiskDivergence: true, editorDirty: true, changedFiles: ['BOARD.md'],
+      message: 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.',
+    }]));
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Kept while the editor is dirty');
+    await page.locator('#cardPanelClose').click();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Unsaved changes');
+    await expect(page.locator('#statusMessage')).toContainText('An open VS Code editor has unsaved changes');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept while the editor is dirty');
+    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await expect.poll(() => boardSource(page)).toContain('Kept while the editor is dirty');
+    await waitForSaved(page);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  });
+
   test('merges disjoint edits without a dialog or box and keeps the visible change and focus', async ({ page }) => {
     await openBoard(page);
     await selectFilter(page, '#priorityFilter', 'P2');
@@ -648,7 +668,33 @@ test.describe('semantic board changes', () => {
     const source = await boardSource(page);
     expect(source).toContain('AO-007 — External proposal');
     expect(source).toContain('AO-008 — Local proposal');
+    await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
     await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  });
+
+  test('a VS Code save follows the assigned ticket number without duplicating an open ticket', async ({ page }) => {
+    await openBoard(page);
+    await holdOrdinaryAutosave(page);
+    await quickAdd(page, 'Local proposal');
+    await openCardDialog(page, 'AO-007');
+    await page.locator('#cardTitle').focus();
+    await page.locator('#cardTitle').evaluate((input) => input.setSelectionRange(4, 4));
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      board.columns[0].cards.push(model.createCard(board, { title: 'External proposal', area: 'internal', columnId: 'inbox' }));
+      harness.replaceSources({ boardSource: model.serializeBoard(board) });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+    });
+    await expect.poll(() => boardSource(page)).toContain('AO-008 — Local proposal');
+    expect(await boardSource(page)).toContain('AO-007 — External proposal');
+    await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
+    await expect(page.locator('#cardId')).toHaveValue('AO-008');
+    await expect(page.locator('#cardTitle')).toBeFocused();
+    expect(await page.locator('#cardTitle').evaluate((input) => input.selectionStart)).toBe(4);
   });
 
   test('does not interrupt a drag when an earlier automatic edit finishes saving', async ({ page }) => {
