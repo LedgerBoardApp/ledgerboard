@@ -748,20 +748,22 @@
         const current = await read(id, path);
         if (current === null) return null;
         const saved = await revision(id, path);
-        const baseline = diagramTickets(saved?.received);
-        const known = (await renames(id)).steps?.reduce((names, step) => {
-          for (const [old, next] of Object.entries(step.numbers || {})) {
-            if (old === next) continue;
-            for (const key of Object.keys(names)) if (names[key] === old) names[key] = next;
-            names[old] = next;
-          }
-          return names;
-        }, {}) ?? {};
-        const links = diagramTickets(expected).filter((ticket) => Object.hasOwn(known, ticket) && !baseline.includes(ticket));
-        const names = Object.fromEntries(links.map((ticket) => [ticket, known[ticket]]));
-        const previous = renameDiagramTickets(expected, names);
-        if (current !== expected && current !== previous) return null;
-        const next = renameDiagramTickets(source, names);
+        let names = {};
+        if (current !== expected) {
+          const baseline = diagramTickets(saved?.received);
+          const known = (await renames(id)).steps?.reduce((names, step) => {
+            for (const [old, next] of Object.entries(step.numbers || {})) {
+              if (old === next) continue;
+              for (const key of Object.keys(names)) if (names[key] === old) names[key] = next;
+              names[old] = next;
+            }
+            return names;
+          }, {}) ?? {};
+          const links = diagramTickets(expected).filter((ticket) => Object.hasOwn(known, ticket) && !baseline.includes(ticket));
+          names = Object.fromEntries(links.map((ticket) => [ticket, known[ticket]]));
+          if (current !== renameDiagramTickets(expected, names)) return null;
+        }
+        const next = current === expected ? source : renameDiagramTickets(source, names);
         if (current === next) return { source: next, renames: names };
         const applied = await accept(id, [{ path, source: next, base: saved?.source ?? null, revision: saved?.revision, expected: current, local: true }]);
         if (applied.length) return { source: next, renames: names };
@@ -1906,7 +1908,7 @@
 
     async function renameTickets(id, renames, bundle, { diagrams = true } = {}) {
       if (!renames || !Object.keys(renames).length) return;
-      const paths = new Set();
+      const paths = {};
       for (const file of diagrams ? await store.entries(id) : []) {
         if (!diagram(file.path)) continue;
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -1917,13 +1919,14 @@
           const tickets = diagramTickets(current);
           const links = tickets.filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket));
           if (!links.length) {
-            if (diagramTickets(revision?.source).some((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket) && tickets.includes(renames[ticket]))) paths.add(file.path);
+            const prior = diagramTickets(revision?.source).filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket) && tickets.includes(renames[ticket]));
+            if (prior.length) paths[file.path] = Object.fromEntries(prior.map((ticket) => [ticket, renames[ticket]]));
             break;
           }
           const names = Object.fromEntries(links.map((ticket) => [ticket, renames[ticket]]));
           const source = renameDiagramTickets(current, names);
           if (source === current || (await store.accept(id, [{ path: file.path, source, base: revision?.source, revision: revision?.revision, expected: current, local: true }])).length) {
-            paths.add(file.path);
+            paths[file.path] = names;
             break;
           }
           if (attempt === 2) throw failure("ConflictError", "A linked diagram changed while tickets were being saved. Try again.");
@@ -1933,8 +1936,8 @@
       const fresh = Object.fromEntries(Object.entries(renames).filter(([old, next]) => known.get(old) !== next));
       for (const [old, next] of Object.entries(fresh)) known.set(old, next);
       announced.set(id, known);
-      if (Object.keys(fresh).length || paths.size) remoteEvent(id, { kind: "ticket-renamed", renames: Object.keys(fresh).length ? fresh : renames, bundle,
-        ...(paths.size ? { diagrams: [...paths] } : {}), ...(!Object.keys(fresh).length ? { announce: false } : {}) });
+      if (Object.keys(fresh).length || Object.keys(paths).length) remoteEvent(id, { kind: "ticket-renamed", renames: fresh, bundle,
+        ...(Object.keys(paths).length ? { diagrams: paths } : {}) });
     }
 
     function lookFailed(id, record, error, files, revisions, questions) {

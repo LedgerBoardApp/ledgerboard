@@ -44,6 +44,34 @@ test('collects project files with their folder and ignores unrelated files', asy
   assert.equal(result.files.get('diagrams/Flows/Flow.ledgerdraw'), drawing);
 });
 
+test('collects dropped folder batches and gives managed diagrams a valid filename', async () => {
+  const folder = (name, batches) => ({
+    name, isDirectory: true, createReader() {
+      let index = 0;
+      return { readEntries(done) { done(batches[index++] || []); } };
+    },
+  });
+  const entry = (name, source) => ({ name, isFile: true, file(done) { done(file(name, source)); } });
+  const root = folder('Project', [[entry('BOARD.md', bundle.boardSource)], [folder('diagrams', [[entry('Flow.ledgerdraw', drawing)], [folder('Empty', [[]])]])], []]);
+  const result = await project.dropped({ items: [{ entry: root }] });
+  assert.deepEqual(result.map((item) => item.webkitRelativePath), ['Project/BOARD.md', 'Project/diagrams/Flow.ledgerdraw']);
+  assert.deepEqual(result.folders, ['Project', 'Project/diagrams', 'Project/diagrams/Empty']);
+  assert.equal(project.diagramName({ name: 'A:B.txt', source: drawing }), 'A-B.ledgerdraw');
+  assert.equal(project.diagramName({ name: 'Flow.ledgerdraw', source: drawing }), 'Flow.ledgerdraw');
+});
+
+test('finds the ticket under a file drop without treating a sample or a plain page as a ticket', () => {
+  const card = { dataset: { cardId: 'AO-001' }, matches: () => true };
+  const report = { dataset: { overviewCardId: 'AO-002' } };
+  const panel = {};
+  const target = (value) => ({ closest: (selector) => selector.includes('.kanban-card') ? value.card : selector.includes('[data-analytics-card-id]') ? value.report : value.panel });
+  assert.deepEqual(project.dropTarget({ target: target({ card }) }, false, false, null), { ticket: 'AO-001', node: card });
+  assert.deepEqual(project.dropTarget({ target: target({ report }) }, false, false, null), { ticket: 'AO-002', node: report });
+  assert.deepEqual(project.dropTarget({ target: target({ panel }) }, false, true, 'AO-003'), { ticket: 'AO-003', node: panel });
+  assert.deepEqual(project.dropTarget({ target: target({ card }) }, true, false, null), {});
+  assert.deepEqual(project.dropTarget({ target: target({}) }, false, false, null), {});
+});
+
 test('opens stored and deflated copies, with a single folder and macOS metadata beside it', async () => {
   for (const method of [0, 8]) {
     const entries = Object.entries(board()).map(([name, source]) => ({ name: `Project/${name}`, source, method }));

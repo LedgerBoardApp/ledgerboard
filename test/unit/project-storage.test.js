@@ -2255,7 +2255,7 @@ test('a stale diagram save follows a cloud ticket rename and keeps its new shape
   assert.equal(saved.source, next.replace('AO-001', 'AO-002'));
   assert.deepEqual(saved.renames, { 'AO-001': 'AO-002' });
   assert.equal(await store.read(record.id, path), saved.source);
-  assert.ok(notices.some((value) => value.kind === 'ticket-renamed' && value.diagrams?.includes(path) && value.announce === false));
+  assert.ok(notices.some((value) => value.kind === 'ticket-renamed' && value.diagrams?.[path]?.['AO-001'] === 'AO-002'));
   await sync.flush(record.id);
   assert.equal(provider.files.get(path).source, saved.source);
 });
@@ -2280,17 +2280,56 @@ test('a stale diagram save does not overwrite a real external edit or move a rec
   assert.equal(await store.read(record.id, path), edit);
 });
 
-test('a diagram save follows stored ticket steps before the cloud scan reaches it', async () => {
-  const { store, record } = await boardSetup();
+test('a plain diagram save keeps its link and the cloud scan then moves it with the new shapes', async () => {
+  const { store, record, base, sync } = await boardSetup();
   const path = 'diagrams/mine.ledgerdraw';
   const expected = '["ledgerdraw",2,{"id":"mine","title":"Mine","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  const next = `${expected}["s","one","rect",0,0,120,60,{}]\n`;
   await store.write(record.id, path, expected);
   await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-001': 'AO-002' } }));
   await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-002': 'AO-003' } }));
-  const saved = await store.saveDiagram(record.id, path, expected, expected);
-  assert.equal(saved.source, expected.replace('AO-001', 'AO-003'));
-  assert.deepEqual(saved.renames, { 'AO-001': 'AO-003' });
+  const saved = await store.saveDiagram(record.id, path, next, expected);
+  assert.deepEqual(saved, { source: next, renames: {} });
   assert.equal(await store.read(record.id, path), saved.source);
+  await sync.renameTickets(record.id, { 'AO-001': 'AO-003' }, base);
+  assert.equal(await store.read(record.id, path), next.replace('AO-001', 'AO-003'));
+});
+
+test('an old number step never moves a new link to that ticket, before or after upload', async () => {
+  for (const uploaded of [false, true]) {
+    const { store, record, sync, provider } = await boardSetup();
+    const path = 'diagrams/new.ledgerdraw';
+    const expected = '["ledgerdraw",2,{"id":"new","title":"New","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+    const first = `${expected}["s","one","rect",0,0,120,60,{}]\n`;
+    const second = `${first}["s","two","rect",10,10,120,60,{}]\n`;
+    await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-001': 'AO-002' } }));
+    await store.write(record.id, path, expected);
+    if (uploaded) await sync.flush(record.id);
+    assert.deepEqual(await store.saveDiagram(record.id, path, first, expected), { source: first, renames: {} });
+    assert.deepEqual(await store.saveDiagram(record.id, path, second, first), { source: second, renames: {} });
+    assert.equal(await store.read(record.id, path), second);
+    if (uploaded) {
+      await sync.flush(record.id);
+      assert.equal(provider.files.get(path).source, second);
+    }
+  }
+});
+
+test('a cloud rename reports only the ticket links moved in each drawing', async () => {
+  const { store, record, base } = await boardSetup();
+  const paths = ['diagrams/first.ledgerdraw', 'diagrams/second.ledgerdraw', 'diagrams/received.ledgerdraw'];
+  const source = (tickets) => `["ledgerdraw",2,{"id":"test","title":"Test","tickets":${JSON.stringify(tickets)}}]\n["page","p1","Page 1"]\n`;
+  const notices = [];
+  const sync = trackedSync({ store, delay: 60_000, onRemote: (value) => notices.push(value) });
+  await store.write(record.id, paths[0], source(['AO-001', 'AO-002']));
+  await store.write(record.id, paths[1], source(['AO-002']));
+  await store.accept(record.id, [{ path: paths[2], source: source(['AO-001']) }]);
+  await sync.renameTickets(record.id, { 'AO-001': 'AO-003', 'AO-002': 'AO-004' }, base);
+  assert.deepEqual(notices.at(-1).diagrams, {
+    [paths[0]]: { 'AO-001': 'AO-003', 'AO-002': 'AO-004' },
+    [paths[1]]: { 'AO-002': 'AO-004' },
+  });
+  assert.equal(await store.read(record.id, paths[2]), source(['AO-001']));
 });
 
 test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {

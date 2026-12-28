@@ -68,6 +68,62 @@
     return typeof file?.webkitRelativePath === "string" && file.webkitRelativePath ? file.webkitRelativePath : file?.name || "";
   }
 
+  function diagramName(file) {
+    const source = file.source || "";
+    const name = String(file.name || "Untitled diagram").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
+    if (/\.(?:ledgerdraw|ledger\.json)$/i.test(name)) return name;
+    const stem = name.replace(/\.[^.]+$/, "") || "Untitled diagram";
+    return `${stem.slice(0, 100)}.${source.trimStart().startsWith("[") ? "ledgerdraw" : "ledger.json"}`;
+  }
+
+  function dropTarget(event, sample, dialog, editing) {
+    const target = event.target?.closest ? event.target : event.target?.parentElement;
+    if (sample) return {};
+    const card = target?.closest(".kanban-card-shell, .kanban-card");
+    if (card) {
+      const ticket = card.matches(".kanban-card") ? card.dataset.cardId : card.querySelector(".kanban-card")?.dataset.cardId;
+      return ticket ? { ticket, node: card } : {};
+    }
+    const report = target?.closest("[data-analytics-card-id], [data-overview-card-id]");
+    if (report) {
+      const ticket = report.dataset.analyticsCardId || report.dataset.overviewCardId;
+      return ticket ? { ticket, node: report } : {};
+    }
+    const panel = dialog && target?.closest("#cardDialog");
+    return panel && editing ? { ticket: editing, node: panel } : {};
+  }
+
+  async function dropped({ direct = [], items = [] }) {
+    if (!items.length) return direct;
+    const result = [];
+    const folders = [];
+    let count = 0;
+    async function visit(entry, prefix = "") {
+      if (++count > MAX_ENTRIES) throw new Error("This folder has too many files. Choose a ZIP copy or just the project files.");
+      if (entry.isDirectory) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        folders.push(path);
+        const reader = entry.createReader();
+        for (;;) {
+          const children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+          if (!children.length) break;
+          for (const child of children) await visit(child, path);
+        }
+      } else if (entry.isFile) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        if (prefix) Object.defineProperty(file, "webkitRelativePath", { value: `${prefix}/${file.name}`, configurable: true });
+        result.push(file);
+      }
+    }
+    for (const item of items) {
+      if (item.entry?.isDirectory) await visit(item.entry);
+      else if (item.file) result.push(item.file);
+      else if (item.entry?.isFile) await visit(item.entry);
+    }
+    if (folders.length) result.folders = folders;
+    return result.length ? result : direct;
+  }
+
   function rootOf(paths) {
     const roots = new Set(paths.filter((path) => boardName(path) === BOARD[0]).map((path) => path.split("/").slice(0, -1).join("/")));
     if (roots.size > 1) throw invalid("This copy has more than one BOARD.md.", "duplicate-import-file");
@@ -337,5 +393,5 @@
     return { kind: "other", message: OTHER };
   }
 
-  return Object.freeze({ BOARD, MAX_TOTAL, MAX_DIAGRAM, MAX_ENTRIES, OTHER, classify, diagram });
+  return Object.freeze({ BOARD, MAX_TOTAL, MAX_DIAGRAM, MAX_ENTRIES, OTHER, classify, diagram, diagramName, dropped, dropTarget });
 });

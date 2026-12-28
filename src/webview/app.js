@@ -4790,19 +4790,8 @@
     input.click();
   }
 
-  function eventElement(event) {
-    return event.target instanceof Element ? event.target : event.target?.parentElement;
-  }
-
-  function fileDropTicket(event) {
-    if (sampleActive()) return null;
-    const target = eventElement(event);
-    const card = target?.closest(".kanban-card-shell, .kanban-card");
-    if (card) return card.matches(".kanban-card") ? card.dataset.cardId || null : card.querySelector(".kanban-card")?.dataset.cardId || null;
-    const report = target?.closest("[data-analytics-card-id], [data-overview-card-id]");
-    if (report) return report.dataset.analyticsCardId || report.dataset.overviewCardId || null;
-    if (elements.cardDialog.open && target?.closest("#cardDialog")) return state.editingCardId || null;
-    return null;
+  function fileTarget(event) {
+    return window.LedgerBoardDiagramAssets.loadProjectFiles().dropTarget(event, sampleActive(), elements.cardDialog.open, state.editingCardId);
   }
 
   function clearFileDrop() {
@@ -4812,9 +4801,7 @@
   }
 
   function showFileDrop(event) {
-    const target = eventElement(event);
-    const ticket = fileDropTicket(event);
-    const node = ticket ? target?.closest(".kanban-card-shell, .kanban-card, [data-analytics-card-id], [data-overview-card-id], #cardDialog") : null;
+    const { ticket, node = null } = fileTarget(event);
     if (node !== fileDropTarget) {
       if (fileDropTarget) delete fileDropTarget.dataset.fileDrop;
       fileDropTarget = node || null;
@@ -4823,45 +4810,14 @@
     document.body.dataset.fileDrop = ticket ? "ticket" : "page";
   }
 
-  async function droppedFiles({ direct = [], items = [] }) {
-    if (!items.length) return direct;
-    const result = [];
-    const folders = [];
-    const files = window.LedgerBoardDiagramAssets.loadProjectFiles();
-    let count = 0;
-    async function visit(entry, prefix = "") {
-      if (++count > files.MAX_ENTRIES) throw new Error("This folder has too many files. Choose a ZIP copy or just the project files.");
-      if (entry.isDirectory) {
-        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-        folders.push(path);
-        const reader = entry.createReader();
-        for (;;) {
-          const children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-          if (!children.length) break;
-          for (const child of children) await visit(child, path);
-        }
-      } else if (entry.isFile) {
-        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-        if (prefix) Object.defineProperty(file, "webkitRelativePath", { value: `${prefix}/${file.name}`, configurable: true });
-        result.push(file);
-      }
-    }
-    for (const item of items) {
-      if (item.entry?.isDirectory) await visit(item.entry);
-      else if (item.file) result.push(item.file);
-      else if (item.entry?.isFile) await visit(item.entry);
-    }
-    if (folders.length) result.folders = folders;
-    return result.length ? result : direct;
-  }
-
   function bindFileDrops() {
     entry.files((event) => {
       if (event.type === "dragenter" || event.type === "dragover") { showFileDrop(event); return; }
       if (event.type !== "drop") { clearFileDrop(); return; }
-      const ticket = fileDropTicket(event);
+      const ticket = fileTarget(event).ticket || null;
       clearFileDrop();
-      return droppedFiles(event.payload).then((files) => {
+      const payload = event.payload || {};
+      return Promise.resolve().then(() => payload.items?.length ? window.LedgerBoardDiagramAssets.loadProjectFiles().dropped(payload) : payload.direct || []).then((files) => {
         if (files.length) return importFiles(files, { ticket });
       }).catch((error) => showToast(error.message || "The files could not be read.", "error"));
     });
@@ -4876,17 +4832,10 @@
     showLoadError(failure.message, false, false, failure);
   }
 
-  function managedDiagramName(file) {
-    const source = file.source || "";
-    const name = String(file.name || "Untitled diagram").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
-    if (/\.(?:ledgerdraw|ledger\.json)$/i.test(name)) return name;
-    const stem = name.replace(/\.[^.]+$/, "") || "Untitled diagram";
-    return `${stem.slice(0, 100)}.${source.trimStart().startsWith("[") ? "ledgerdraw" : "ledger.json"}`;
-  }
-
   async function importDiagrams(files, ticket) {
     if (sampleActive()) { leaveSample({ home: true }); ticket = null; }
     if (elements.projectPlaceDialog.open) elements.projectPlaceDialog.close();
+    const name = window.LedgerBoardDiagramAssets.loadProjectFiles().diagramName;
     if (ticket) {
       if (diagramPickerTicket === ticket) {
         diagramPickerTicket = null;
@@ -4894,7 +4843,7 @@
         elements.cardDiagramChoose.focus();
       }
       for (const file of files) {
-        await changeDiagramLink({ ...file, name: managedDiagramName(file), gallery: false }, ticket, true);
+        await changeDiagramLink({ ...file, name: name(file), gallery: false }, ticket, true);
       }
       return;
     }
@@ -4910,7 +4859,7 @@
     }
     const copied = [];
     for (const file of files) {
-      const result = await diagramLinks.request("diagramCreate", { path: managedDiagramName(file), source: file.source, unique: true, boardOnly: Boolean(state.board) });
+      const result = await diagramLinks.request("diagramCreate", { path: name(file), source: file.source, unique: true, boardOnly: Boolean(state.board) });
       if (result.ok && result.file) copied.push(result.file);
       else showToast(result.message || `${file.name} could not be added to this project.`, "error");
     }
@@ -5642,7 +5591,7 @@
       }
       if (message.kind === "ticket-renamed") {
         const messages = Object.entries(message.renames || {}).map(([old, next]) => `${old} was already taken. Yours is ${next} now.`);
-        if (messages.length && message.announce !== false) showToast(messages.join(" "), "info");
+        if (messages.length) showToast(messages.join(" "), "info");
         diagramEditor?.handleHostMessage(message);
       }
       if (message.kind === "board-conflict") {
@@ -8840,7 +8789,7 @@
       window.LedgerBoardDiagramAssets.loadModel();
       const D = window.LedgerBoardDiagram;
       const source = open ? D.writeDiagram(editorState.document) : file.source ?? disk.file.source;
-      const name = managedDiagramName(file);
+      const name = window.LedgerBoardDiagramAssets.loadProjectFiles().diagramName(file);
       const copy = await diagramLinks.request("diagramCreate", { path: name, source, unique: true, boardOnly: true });
       if (!copy.ok || !copy.file?.fileId) {
         showToast(copy.message || "A copy could not be added to this project.", "error");

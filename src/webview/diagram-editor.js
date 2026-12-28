@@ -671,9 +671,9 @@
     }
 
     function handleHostMessage(message) {
-      if (message?.type === "projectRemote" && message.kind === "ticket-renamed" && message.diagrams?.length && file?.path) {
+      if (message?.type === "projectRemote" && message.kind === "ticket-renamed" && message.diagrams && file?.path) {
         const path = file.path.startsWith("diagrams/") ? file.path : `diagrams/${file.path}`;
-        if (message.diagrams.includes(path)) applyTicketRenames(message.renames);
+        if (message.diagrams[path]) applyTicketRenames(message.diagrams[path]);
         return true;
       }
       if (message?.type === "diagramTreeChanged") {
