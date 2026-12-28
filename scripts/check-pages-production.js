@@ -19,10 +19,12 @@ const SHELL_FILES = [
   'diagram/index.html',
   'about/',
   'about/index.html',
+  '404.html',
   'manifest.webmanifest',
   'sw.js',
   'icon-192.png',
   'icon-512.png',
+  'social.png',
 ];
 
 function parseArguments(args) {
@@ -104,12 +106,13 @@ function canonicalShellPaths(baseUrl) {
   return new Set(SHELL_FILES.map((file) => new URL(file, baseUrl).pathname));
 }
 
-function cachedShellPaths(baseUrl, diagramEntry, aboutEntry = false) {
+function cachedShellPaths(baseUrl, diagramEntry, aboutEntry = false, publicAssets = diagramEntry && aboutEntry) {
   return new Set(
     SHELL_FILES
       .filter((file) => file !== 'sw.js')
       .filter((file) => diagramEntry || !file.startsWith('diagram/'))
       .filter((file) => aboutEntry || !file.startsWith('about/'))
+      .filter((file) => publicAssets || !['404.html', 'social.png'].includes(file))
       .map((file) => new URL(file, baseUrl).pathname),
   );
 }
@@ -164,6 +167,9 @@ async function startPreviewServer(directory) {
   if (!fs.existsSync(path.join(root, 'index.html'))) {
     throw new Error('Pages preview directory does not contain index.html.');
   }
+  const errorPath = path.join(root, '404.html');
+  const errorPage = fs.existsSync(errorPath) ? fs.readFileSync(errorPath) : 'Not found';
+  const errorType = fs.existsSync(errorPath) ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
   const server = http.createServer((request, response) => {
     try {
       const requestUrl = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -171,11 +177,17 @@ async function startPreviewServer(directory) {
       const relativeName = decodeURIComponent(pathname.replace(/^\/+/, '')) || 'index.html';
       const absolutePath = path.resolve(root, relativeName);
       if (!absolutePath.startsWith(`${root}${path.sep}`)) {
-        response.writeHead(404);
-        response.end();
+        response.writeHead(404, { 'Content-Type': errorType });
+        response.end(errorPage);
         return;
       }
-      const data = fs.readFileSync(absolutePath);
+      let data;
+      try { data = fs.readFileSync(absolutePath); } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        response.writeHead(404, { 'Content-Type': errorType });
+        response.end(errorPage);
+        return;
+      }
       response.writeHead(200, {
         'Cache-Control': 'no-store',
         'Content-Type': contentType(relativeName),
@@ -183,8 +195,8 @@ async function startPreviewServer(directory) {
       });
       response.end(data);
     } catch {
-      response.writeHead(404);
-      response.end();
+      response.writeHead(404, { 'Content-Type': errorType });
+      response.end(errorPage);
     }
   });
   await new Promise((resolve, reject) => {
@@ -280,6 +292,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
           .querySelector('[data-ledgerboard-module="diagram-gallery"]')),
       aboutEntry: Boolean(globalThis.document.getElementById('marketing') || globalThis.document.getElementById('landingHero')),
       landing: Boolean(globalThis.document.getElementById('landingHero')),
+      publicAssets: Boolean(globalThis.document.querySelector('meta[property="og:image"]')),
     };
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);
@@ -289,6 +302,9 @@ async function checkDocument(page, expectedSha, expectedBuild) {
   assert.match(state.csp, /worker-src 'self'/);
   assert.deepEqual(state.externalResources, []);
   assert.equal(state.manifest, './manifest.webmanifest');
+  if (state.publicAssets) {
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'), `${CANONICAL_ORIGIN}/social.png`);
+  }
   await page.evaluate(() => globalThis.navigator.serviceWorker.ready);
   await page.waitForFunction(() => globalThis.navigator.serviceWorker.controller !== null, null, {
     timeout: 20_000,
@@ -303,7 +319,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
   });
   assert.equal(cacheState.names.length, 1);
   assert.equal(cacheState.names[0], `ledgerboard-app-v1-${expectedSha}`);
-  assert.deepEqual(new Set(cacheState.paths), cachedShellPaths(new URL(page.url()), state.diagramEntry, state.aboutEntry));
+  assert.deepEqual(new Set(cacheState.paths), cachedShellPaths(new URL(page.url()), state.diagramEntry, state.aboutEntry, state.publicAssets));
   const served = await readServedBuild(page);
   const validDocument = served.documentBuild
     && buildInfoContract.validateBuildInfo(served.documentBuild).length === 0

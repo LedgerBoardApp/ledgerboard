@@ -1,7 +1,7 @@
 {
   "name": "LedgerBoard",
   "short_name": "LedgerBoard",
-  "description": "Local-first Markdown Kanban. Your files stay yours.",
+  "description": "LedgerBoard is a Kanban board and a diagram studio. Use either one on its own, or link the two so a ticket shows its drawing.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

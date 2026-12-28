@@ -1,5 +1,13 @@
 # LedgerBoard web privacy and trust boundary
 
+Your board and diagrams stay on your device unless you choose OneDrive or GitHub. The site does
+not collect telemetry or product analytics. GitHub Pages receives ordinary web requests to deliver
+the site; it does not receive your project contents. A folder you choose stays on your computer.
+If you choose OneDrive or GitHub, only the project files you choose to keep there go to that
+service. It is contacted only after you choose it. To disconnect, open the project menu, choose
+**Where it is saved**, and select **Sign out** for the connected place; this does not delete its
+copy. For a folder, choose **Forget this folder**; it does not delete your files.
+
 The host-neutral storage boundary and credential ownership for VS Code, browser folders, browser
 projects, and future providers are documented in [Storage adapters](storage-adapters.md).
 

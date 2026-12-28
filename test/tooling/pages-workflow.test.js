@@ -178,12 +178,14 @@ test('Pages artifact contains only the validated self-contained application', (t
   buildPagesSite({ outputDirectory });
 
   assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
+    '404.html',
     'about',
     'diagram',
     'icon-192.png',
     'icon-512.png',
     'index.html',
     'manifest.webmanifest',
+    'social.png',
     'sw.js',
   ]);
   const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
@@ -317,9 +319,11 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     'https://ledgerboard.app/diagram/index.html',
     'https://ledgerboard.app/about/',
     'https://ledgerboard.app/about/index.html',
+    'https://ledgerboard.app/404.html',
     'https://ledgerboard.app/manifest.webmanifest',
     'https://ledgerboard.app/icon-192.png',
     'https://ledgerboard.app/icon-512.png',
+    'https://ledgerboard.app/social.png',
   ]);
 
   for (const url of ['https://ledgerboard.app/draw', 'https://ledgerboard.app/draw/', 'https://ledgerboard.app/draw/index.html']) {

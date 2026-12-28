@@ -1,39 +1,57 @@
 name: Bug report
-description: Report a reproducible LedgerBoard problem
+description: Report a problem in ledgerboard.app or the VS Code extension
 title: "[Bug]: "
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Remove private board content before posting.
+      value: Remove private board content, account names and tokens before posting.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use LedgerBoard?
+      options:
+        - ledgerboard.app
+        - VS Code
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
       label: LedgerBoard version
-      placeholder: 0.1.0
+      description: 'On ledgerboard.app choose About this build in the footer. In VS Code open the project menu and choose About. If you cannot find it, say so.'
+      placeholder: 1.3.0 or unknown
     validations:
       required: true
   - type: input
-    id: vscode
+    id: environment
     attributes:
-      label: VS Code version and operating system
+      label: Browser or VS Code version, and operating system
+      description: Include the browser and version for the site, or the VS Code version for the extension, and your operating system.
+      placeholder: Chrome 130 on Windows, or VS Code 1.103 on macOS
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Reproduction steps
-      description: Include the smallest board shape that reproduces the problem.
+      label: How can we reproduce it?
+      description: List the steps. If it needs a board or diagram, include only the smallest example that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
+      label: What did you expect?
     validations:
       required: true
   - type: textarea
     id: validation
     attributes:
-      label: Validation output
-      description: Result of LedgerBoard: Validate Board Bundle.
+      label: Validation output (VS Code only, optional)
+      description: 'If you can, include the result of LedgerBoard: Validate Board Bundle. Site users can leave this empty.'

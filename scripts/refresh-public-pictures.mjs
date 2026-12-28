@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+import { chromium } from '@playwright/test';
+import { createServer } from 'node:http';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { buildWebviewHtml } = require('./build-webview.js');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const targets = {
+  board: path.join(root, 'images', 'board.png'),
+  diagram: path.join(root, 'images', 'diagram.png'),
+  ticket: path.join(root, 'images', 'ticket-diagram.png'),
+  social: path.join(root, '.github', 'pages', 'social.png'),
+};
+const limit = 400 * 1024;
+
+async function serve(html) {
+  const server = createServer((request, response) => {
+    if (request.url === '/favicon.ico') { response.writeHead(204); response.end(); return; }
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    response.end(html);
+  });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  return { url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }) };
+}
+
+async function sample(browser, url) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2, colorScheme: 'light', reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}#example`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.getElementById('boardTitle')?.textContent === 'Website launch');
+  await page.locator('[data-sample-link="AO-007"] svg[viewBox]').waitFor({ state: 'visible' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => !document.querySelector('#toastRegion')?.textContent.trim());
+  return { context, page };
+}
+
+async function picture(page, target, options = {}) {
+  const image = await page.screenshot({ animations: 'disabled', caret: 'hide', ...options });
+  if (image.length >= limit) {
+    const scaled = await page.evaluate(async ({ source }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${source}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(image.width * .82);
+      canvas.height = Math.round(image.height * .82);
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png').split(',')[1];
+    }, { source: image.toString('base64') });
+    const smaller = Buffer.from(scaled, 'base64');
+    if (smaller.length >= limit) throw new Error(`${target} is ${smaller.length} bytes; it must be under 400 KB.`);
+    return smaller;
+  }
+  return image;
+}
+
+async function social(browser, board) {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1, colorScheme: 'light', reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const font = (await readFile(path.join(root, 'fonts', 'SchibstedGrotesk-latin.woff2'))).toString('base64');
+  const logo = await readFile(path.join(root, 'images', 'icon.svg'), 'utf8');
+  await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+    @font-face{font-family:Schibsted;src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:100 900}
+    *{box-sizing:border-box}body{margin:0}#social{position:relative;width:1200px;height:630px;overflow:hidden;background:#fff;color:#231f2e;font-family:Schibsted,sans-serif}
+    .brand{position:absolute;left:56px;top:44px;display:flex;gap:13px;align-items:center;font-size:29px;font-weight:750;letter-spacing:-.025em}
+    .brand svg{width:46px;height:46px}
+    h1{position:absolute;left:52px;top:151px;margin:0;font-size:66px;font-weight:820;line-height:.99;letter-spacing:-.045em}
+    .fine{position:absolute;left:56px;bottom:72px;margin:0;color:#595365;font-size:22px;font-weight:550}
+    .board{position:absolute;left:430px;top:123px;width:720px;height:472px;overflow:hidden;border-radius:20px;border:1px solid #e4dfe9;box-shadow:0 15px 40px -14px #30283c3d;background:#fff}
+    .board img{display:block;width:100%;height:100%;object-fit:cover}
+  </style></head><body><main id="social"><div class="brand">${logo}<span>LedgerBoard</span></div><h1>Put the<br>diagram on<br>the ticket.</h1><p class="fine">Free and open source.</p><div class="board"><img alt="" src="data:image/png;base64,${board.toString('base64')}"></div></main></body></html>`);
+  await page.evaluate(() => document.fonts.ready);
+  const image = await page.locator('#social').screenshot({ animations: 'disabled', caret: 'hide' });
+  await context.close();
+  if (image.length >= 300 * 1024) throw new Error(`social.png is ${image.length} bytes; it must be under 300 KB.`);
+  return image;
+}
+
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  if ([...args].some((arg) => !['--social', '--pictures'].includes(arg)) || (args.has('--social') && args.has('--pictures'))) {
+    throw new Error('Use no flags for all pictures, --social for the shared picture, or --pictures for the README pictures.');
+  }
+  const onlySocial = args.has('--social');
+  const onlyPictures = args.has('--pictures');
+  const preview = await serve(buildWebviewHtml());
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const board = await sample(browser, preview.url);
+    try {
+      if (!onlySocial) await writeFile(targets.board, await picture(board.page, 'board.png'));
+      if (!onlyPictures) {
+        const card = await board.page.locator('[data-card-id="AO-007"]').boundingBox();
+        const x = Math.max(0, Math.min(640, Math.floor(card.x - 100)));
+        const y = Math.max(100, Math.floor(card.y - 60));
+        const crop = await board.page.screenshot({ clip: { x, y, width: 640, height: 420 }, animations: 'disabled', caret: 'hide' });
+        await writeFile(targets.social, await social(browser, crop));
+      }
+    } finally { await board.context.close(); }
+    if (!onlySocial) {
+      const studio = await sample(browser, preview.url);
+      try {
+        await studio.page.locator('[data-sample-link="AO-007"]').click();
+        await studio.page.locator('#studioScene [data-object-id="ready"]').waitFor({ state: 'visible' });
+        await studio.page.locator('#studioScene [data-object-id="ready"]').click();
+        await studio.page.locator('#studioSelectionToolbar').waitFor({ state: 'visible' });
+        await studio.page.evaluate(() => document.fonts.ready);
+        await writeFile(targets.diagram, await picture(studio.page, 'diagram.png'));
+      } finally { await studio.context.close(); }
+      const ticket = await sample(browser, preview.url);
+      try {
+        await ticket.page.locator('[data-card-id="AO-006"] h3').click();
+        await ticket.page.locator('#cardDiagramChoose').click();
+        await ticket.page.locator('#cardDiagramPicker').waitFor({ state: 'visible' });
+        await ticket.page.locator('#cardDiagramChoices .card-diagram-choice').first().waitFor({ state: 'visible' });
+        await ticket.page.locator('#cardDiagramSearch').scrollIntoViewIfNeeded();
+        await writeFile(targets.ticket, await picture(ticket.page, 'ticket-diagram.png'));
+      } finally { await ticket.context.close(); }
+    }
+    console.log(`Public pictures refreshed: ${Object.entries(targets).filter(([name]) => !onlySocial || name === 'social').filter(([name]) => !onlyPictures || name !== 'social').map(([name]) => name).join(', ')}`);
+  } finally {
+    await browser?.close();
+    await preview.close();
+  }
+}
+
+main().catch((error) => { console.error(error.message); process.exitCode = 1; });

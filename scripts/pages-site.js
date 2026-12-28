@@ -15,10 +15,13 @@ const PREVIEW_ROBOTS_META = '<meta name="robots" content="noindex">';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 const PAGES_ASSET_ROOT = path.join('.github', 'pages');
 const STATIC_ASSETS = [
+  '404.html',
   'icon-192.png',
   'icon-512.png',
   'manifest.webmanifest',
+  'social.png',
 ];
+const OPTIONAL_STATIC_ASSETS = new Set(['404.html', 'social.png']);
 
 function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
   const findings = [];
@@ -170,6 +173,12 @@ function readPagesAsset(fileName, sourceRef) {
   return readSourceFile(path.join(PAGES_ASSET_ROOT, fileName), sourceRef);
 }
 
+function hasPagesAsset(fileName, sourceRef) {
+  if (sourceRef === undefined) return fs.existsSync(path.join(REPOSITORY_ROOT, PAGES_ASSET_ROOT, fileName));
+  const relative = path.join(PAGES_ASSET_ROOT, fileName).replaceAll(path.sep, '/');
+  return Boolean(git(['ls-tree', '--name-only', sourceRef, '--', relative]));
+}
+
 function inlineStyle(source) {
   return `    <style nonce="${INLINE_NONCE}">${source}</style>`;
 }
@@ -253,7 +262,7 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
       name: 'index.html',
       content: Buffer.from(html, 'utf8'),
     },
-    ...STATIC_ASSETS.map((name) => ({
+    ...STATIC_ASSETS.filter((name) => !OPTIONAL_STATIC_ASSETS.has(name) || hasPagesAsset(name, sourceRef)).map((name) => ({
       name,
       content: readPagesAsset(name, sourceRef),
     })),
@@ -264,6 +273,7 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     const diagramCanonical = `${CANONICAL_URL}diagram/`;
     const diagramHtml = html
       .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${diagramCanonical}"`)
+      .replace(`property="og:url" content="${CANONICAL_URL}"`, `property="og:url" content="${diagramCanonical}"`)
       .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"')
       .replace('href="./" data-entry-home', 'href="../" data-entry-home')
       .replace(/(<body[^>]*data-ledgerboard-host="site")/, '$1 data-start-view="diagrams"');

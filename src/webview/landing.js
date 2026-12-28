@@ -4,8 +4,8 @@
   const SVG = "http://www.w3.org/2000/svg";
   const places = {
     computer: { path: ["Documents", "Website launch"], note: "Keep the board and its diagrams together in a folder on your computer." },
-    onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep the whole project in one OneDrive folder. Open it on any computer you sign in to; changes save by themselves." },
-    github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep the board, diagrams and their links together in a GitHub repository. Each pause saves one commit." },
+    onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep the whole project in one OneDrive folder. Sign in to open it on another computer; changes save when connected." },
+    github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep the board, diagrams and their links in a GitHub repository. Sign in when asked; the project saves in one commit after a pause." },
   };
 
   function element(tag, className, text) {

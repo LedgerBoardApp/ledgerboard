@@ -13,9 +13,11 @@ const APP_SHELL = [
   './diagram/index.html',
   './about/',
   './about/index.html',
+  './404.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
+  './social.png',
 ].map((path) => new URL(path, SCOPE_URL).href);
 const APP_SHELL_SET = new Set(APP_SHELL);
 
@@ -54,16 +56,22 @@ self.addEventListener('fetch', (event) => {
   const requestedUrl = new URL(request.url);
   requestedUrl.search = '';
   if (request.mode === 'navigate' && requestedUrl.pathname.startsWith(SCOPE_URL.pathname)) {
+    const home = new URL('./', SCOPE_URL);
     const diagram = new URL('./diagram/', SCOPE_URL);
     const about = new URL('./about/', SCOPE_URL);
-    const shell = [diagram.pathname, `${diagram.pathname}index.html`, diagram.pathname.slice(0, -1)]
-      .includes(requestedUrl.pathname) ? './diagram/index.html'
-      : [about.pathname, `${about.pathname}index.html`, about.pathname.slice(0, -1)]
-        .includes(requestedUrl.pathname) ? './about/index.html' : './index.html';
-    event.respondWith(
-      caches.match(new URL(shell, SCOPE_URL).href)
-        .then((cached) => cached || fetch(request)),
-    );
+    const draw = new URL('./draw/', SCOPE_URL);
+    const known = (entry) => [entry.pathname, `${entry.pathname}index.html`, entry.pathname.slice(0, -1)];
+    const shell = known(diagram).includes(requestedUrl.pathname) ? './diagram/index.html'
+      : known(about).includes(requestedUrl.pathname) ? './about/index.html'
+        : [home.pathname, `${home.pathname}index.html`, ...known(draw)].includes(requestedUrl.pathname) ? './index.html' : null;
+    if (shell) {
+      event.respondWith(caches.match(new URL(shell, SCOPE_URL).href).then((cached) => cached || fetch(request)));
+    } else {
+      event.respondWith(fetch(request).catch(async () => {
+        const cached = await caches.match(new URL('./404.html', SCOPE_URL).href);
+        return cached ? new Response(cached.body, { status: 404, statusText: 'Not Found', headers: cached.headers }) : Response.error();
+      }));
+    }
     return;
   }
 
