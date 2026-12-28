@@ -87,6 +87,8 @@ test('project icon changes notify the gallery without letting landing pages inva
   live.start('project');
   assert.deepEqual(events, ['diagram-icons-changed']);
   assert.equal(invalidated, 1);
+  live.start('project');
+  assert.deepEqual(events, ['diagram-icons-changed']);
   const landing = sandbox.LedgerBoardDiagramLinks.create({ post() {}, landing: true });
   landing.invalidatePictures();
   assert.deepEqual(events, ['diagram-icons-changed']);

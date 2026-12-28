@@ -593,15 +593,13 @@
         themeObserver.observe(root.document.body, { attributes: true, attributeFilter: ["class"] });
       }
       if (sample !== sampleMode || board !== identity) {
-        if (sample !== sampleMode || identity !== board) {
-          files.clear(); cache.clear(); reads.clear(); signature = "";
-          linkedCache = null;
-          rootAvailable = true; folderExists = true;
-          ++refreshSequence;
-          refreshPending = null;
-          refreshAgain = null;
-          initialized = false;
-        }
+        files.clear(); cache.clear(); reads.clear(); signature = "";
+        linkedCache = null;
+        rootAvailable = true; folderExists = true;
+        ++refreshSequence;
+        refreshPending = null;
+        refreshAgain = null;
+        initialized = false;
         sampleMode = sample;
         board = identity;
         if (sampleMode) sampleIndex();
