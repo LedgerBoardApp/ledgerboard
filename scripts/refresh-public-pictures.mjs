@@ -129,13 +129,21 @@ async function main() {
       const studio = await sample(browser, preview.url, { width: 1100, height: 740 });
       try {
         await studio.page.goto(`${preview.url}#sample/diagram/hosting-on-azure`);
-        await studio.page.locator('#studioScene [data-object-id="site"]').waitFor({ state: 'visible' });
+        const selected = studio.page.locator('#studioScene [data-object-id="mailer"]');
+        await selected.waitFor({ state: 'visible' });
         const azure = studio.page.locator('#studioLibraryPanel [data-provider="azure"]');
         await azure.click();
         await azure.getAttribute('aria-selected').then((selected) => {
           if (selected !== 'true') throw new Error('The Azure shape tab did not open for the public picture.');
         });
-        await studio.page.locator('#studioScene [data-object-id="site"]').click();
+        const icon = await studio.page.evaluate(() => {
+          const store = globalThis.window.LedgerBoardStudio.store;
+          const box = store.getState().page.objects.mailer.box;
+          const size = Math.min(box[2], box[3] * 64 / 104);
+          return store.canvas.worldToClient(box[0] + box[2] / 2, box[1] + size / 2);
+        });
+        await studio.page.mouse.click(...icon);
+        await studio.page.waitForFunction(() => globalThis.window.LedgerBoardStudio.store.getState().selection.includes('mailer'));
         await studio.page.locator('#studioSelectionToolbar').waitFor({ state: 'visible' });
         await studio.page.evaluate(() => globalThis.document.fonts.ready);
         await writeFile(targets.diagram, await picture(studio.page, 'diagram.png'));

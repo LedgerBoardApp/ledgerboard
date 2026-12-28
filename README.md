@@ -27,7 +27,7 @@ VS Code 1.103 or later.
 
 Move tickets through Inbox, Next, Doing, Review / Blocked and Done. Add people, labels and
 priorities; search and filter; and see your work in Analytics. Ordinary edits save automatically.
-History records what changed without a database.
+History records what changed in a plain text file.
 
 ### Diagrams
 
@@ -35,11 +35,11 @@ Draw flowcharts, system maps and wireframes with shapes, connected lines, text a
 the official Azure, AWS and Google Cloud icons from the vendors' own downloads; they are used
 exactly as drawn, and everything works without them.
 
-![Diagram Studio showing Hosting on Azure with a selected service and the Azure shapes tab open](images/diagram.png)
+![Diagram Studio showing Hosting on Azure with the Email sender service selected and the Azure shapes tab open](images/diagram.png)
 
 ### Put a diagram on a ticket
 
-Open a ticket and choose **Choose a diagram** or **Draw a new one**. The ticket shows the current
+Open a ticket and use **Choose a diagram** or **Draw a new one**. The ticket shows the current
 drawing, and a link opens it in the Studio. The board and diagrams can also be used independently.
 
 ![Ticket editor with the diagram picker open for Connect the sign-up form](images/ticket-diagram.png)
