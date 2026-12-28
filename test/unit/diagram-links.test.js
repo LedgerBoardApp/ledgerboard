@@ -85,16 +85,16 @@ test('project icon changes notify the gallery without letting landing pages inva
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
   const live = sandbox.LedgerBoardDiagramLinks.create({ post() {} });
   live.start('project');
-  assert.deepEqual(events, ['diagram-icons-changed']);
+  assert.deepEqual(events, []);
   assert.equal(invalidated, 1);
   live.start('project');
-  assert.deepEqual(events, ['diagram-icons-changed']);
+  assert.deepEqual(events, []);
   const landing = sandbox.LedgerBoardDiagramLinks.create({ post() {}, landing: true });
   landing.invalidatePictures();
-  assert.deepEqual(events, ['diagram-icons-changed']);
+  assert.deepEqual(events, []);
   live.handle({ type: 'diagramTreeChanged' });
   live.invalidatePictures();
-  assert.deepEqual(events, ['diagram-icons-changed', 'diagram-icons-changed', 'diagram-icons-changed']);
+  assert.deepEqual(events, ['diagram-icons-changed', 'diagram-icons-changed']);
   assert.equal(invalidated, 2);
 });
 
