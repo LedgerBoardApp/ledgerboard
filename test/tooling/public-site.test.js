@@ -61,6 +61,18 @@ test('the public descriptions and share metadata agree across the start, diagram
   assert.ok(social.length < 300 * 1024);
 });
 
+test('the short README uses sharp, light-theme product pictures that stay out of the extension', () => {
+  const readme = read('README.md');
+  assert.ok(readme.trimEnd().split('\n').length <= 120);
+  for (const name of ['board.png', 'diagram.png', 'ticket-diagram.png']) {
+    assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(images/${name.replace('.', '\\.')}\\)`));
+    const image = fs.readFileSync(repositoryPath('images', name));
+    assert.equal(image.readUInt32BE(0), 0x89504e47);
+    assert.ok(image.readUInt32BE(16) >= 1000, `${name} must be sharp on a high-density screen`);
+    assert.ok(image.length < 400 * 1024, `${name} is too large`);
+  }
+});
+
 test('the public 404 is small, self-contained and links from any depth in both themes', () => {
   const files = new Map(createPagesArtifact().map(({ name, content }) => [name, content]));
   const html = files.get('404.html').toString();
@@ -79,10 +91,10 @@ test('the service worker keeps real routes and serves a 404 offline for unknown 
   const files = new Map(createPagesArtifact().map(({ name, content }) => [name, content]));
   const handlers = {};
   const calls = [];
-  const errorPage = () => new Response('Page not found', { headers: { 'Content-Type': 'text/html' } });
-  const known = new Response('Known page');
+  const errorPage = () => new globalThis.Response('Page not found', { headers: { 'Content-Type': 'text/html' } });
+  const known = new globalThis.Response('Known page');
   vm.runInNewContext(files.get('sw.js').toString(), {
-    Object, URL, Promise, Response, Set,
+    Object, URL, Promise, Response: globalThis.Response, Set,
     caches: { match: async (url) => {
       calls.push(url);
       if (url.endsWith('/404.html')) return errorPage();

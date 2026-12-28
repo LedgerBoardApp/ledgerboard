@@ -69,7 +69,7 @@ self.addEventListener('fetch', (event) => {
     } else {
       event.respondWith(fetch(request).catch(async () => {
         const cached = await caches.match(new URL('./404.html', SCOPE_URL).href);
-        return cached ? new Response(cached.body, { status: 404, statusText: 'Not Found', headers: cached.headers }) : Response.error();
+        return cached ? new globalThis.Response(cached.body, { status: 404, statusText: 'Not Found', headers: cached.headers }) : globalThis.Response.error();
       }));
     }
     return;

@@ -64,7 +64,7 @@ There is no registry, marketplace, remote fetch or runtime dependency.
 
 ## Future proposal: pack-supplied templates
 
-The Studio's [reference templates](README.md#new-from-template) are built in. They use original
+The Studio's [starting points](README.md#starting-points) are built in. They use original
 art by default; **Use official icons** selects device-installed cloud artwork when available and
 remembers an opt-out. A future pack-format change could let an installed pack supply reference diagrams, with
 validation and provenance alongside its shapes. This is a proposal only: the current format does

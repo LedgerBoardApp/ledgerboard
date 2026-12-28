@@ -128,6 +128,10 @@ test('ships every webview asset the panel loads', () => {
   assert.ok(!names.has('extension/manifest.webmanifest'));
   assert.ok(!names.has('extension/sw.js'));
   assert.ok(![...names].some((name) => name.startsWith('extension/.github/pages/')));
+  assert.ok(names.has('extension/images/icon.png'));
+  for (const name of ['board.png', 'diagram.png', 'ticket-diagram.png']) {
+    assert.ok(!names.has(`extension/images/${name}`), `${name} is a public picture, not an installed asset.`);
+  }
 });
 
 test('ships both font licences and their provenance with the embedded fonts', () => {

@@ -5,7 +5,7 @@
   const places = {
     computer: { path: ["Documents", "Website launch"], note: "Keep the board and its diagrams together in a folder on your computer." },
     onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep the whole project in one OneDrive folder. Sign in to open it on another computer; changes save when connected." },
-    github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep the board, diagrams and their links in a GitHub repository. Sign in when asked; the project saves in one commit after a pause." },
+    github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep the board, diagrams and their links in a GitHub repository. When its sign-in server is running, sign in to save changes in one commit after a pause. If it is unavailable, your work stays on this device." },
   };
 
   function element(tag, className, text) {

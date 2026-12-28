@@ -34,29 +34,33 @@ async function sample(browser, url) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2, colorScheme: 'light', reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto(`${url}#example`, { waitUntil: 'load' });
-  await page.waitForFunction(() => document.getElementById('boardTitle')?.textContent === 'Website launch');
+  await page.waitForFunction(() => globalThis.document.getElementById('boardTitle')?.textContent === 'Website launch');
   await page.locator('[data-sample-link="AO-007"] svg[viewBox]').waitFor({ state: 'visible' });
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForFunction(() => !document.querySelector('#toastRegion')?.textContent.trim());
+  await page.evaluate(() => globalThis.document.fonts.ready);
+  await page.waitForFunction(() => !globalThis.document.querySelector('#toastRegion')?.textContent.trim());
   return { context, page };
 }
 
 async function picture(page, target, options = {}) {
   const image = await page.screenshot({ animations: 'disabled', caret: 'hide', ...options });
   if (image.length >= limit) {
-    const scaled = await page.evaluate(async ({ source }) => {
-      const image = new Image();
+    const scaled = await page.evaluate(async ({ source, scales }) => {
+      const image = new globalThis.Image();
       image.src = `data:image/png;base64,${source}`;
       await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(image.width * .82);
-      canvas.height = Math.round(image.height * .82);
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/png').split(',')[1];
-    }, { source: image.toString('base64') });
-    const smaller = Buffer.from(scaled, 'base64');
-    if (smaller.length >= limit) throw new Error(`${target} is ${smaller.length} bytes; it must be under 400 KB.`);
-    return smaller;
+      const canvas = globalThis.document.createElement('canvas');
+      return scales.map((scale) => {
+        canvas.width = Math.round(image.width * scale);
+        canvas.height = Math.round(image.height * scale);
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+    }, { source: image.toString('base64'), scales: [.9, .82, .75, .68] });
+    for (const value of scaled) {
+      const smaller = Buffer.from(value, 'base64');
+      if (smaller.length < limit) return smaller;
+    }
+    throw new Error(`${target} is ${Buffer.from(scaled.at(-1), 'base64').length} bytes; it must be under 400 KB.`);
   }
   return image;
 }
@@ -76,7 +80,7 @@ async function social(browser, board) {
     .board{position:absolute;left:430px;top:123px;width:720px;height:472px;overflow:hidden;border-radius:20px;border:1px solid #e4dfe9;box-shadow:0 15px 40px -14px #30283c3d;background:#fff}
     .board img{display:block;width:100%;height:100%;object-fit:cover}
   </style></head><body><main id="social"><div class="brand">${logo}<span>LedgerBoard</span></div><h1>Put the<br>diagram on<br>the ticket.</h1><p class="fine">Free and open source.</p><div class="board"><img alt="" src="data:image/png;base64,${board.toString('base64')}"></div></main></body></html>`);
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => globalThis.document.fonts.ready);
   const image = await page.locator('#social').screenshot({ animations: 'disabled', caret: 'hide' });
   await context.close();
   if (image.length >= 300 * 1024) throw new Error(`social.png is ${image.length} bytes; it must be under 300 KB.`);
@@ -112,7 +116,7 @@ async function main() {
         await studio.page.locator('#studioScene [data-object-id="ready"]').waitFor({ state: 'visible' });
         await studio.page.locator('#studioScene [data-object-id="ready"]').click();
         await studio.page.locator('#studioSelectionToolbar').waitFor({ state: 'visible' });
-        await studio.page.evaluate(() => document.fonts.ready);
+        await studio.page.evaluate(() => globalThis.document.fonts.ready);
         await writeFile(targets.diagram, await picture(studio.page, 'diagram.png'));
       } finally { await studio.context.close(); }
       const ticket = await sample(browser, preview.url);
@@ -122,7 +126,12 @@ async function main() {
         await ticket.page.locator('#cardDiagramPicker').waitFor({ state: 'visible' });
         await ticket.page.locator('#cardDiagramChoices .card-diagram-choice').first().waitFor({ state: 'visible' });
         await ticket.page.locator('#cardDiagramSearch').scrollIntoViewIfNeeded();
-        await writeFile(targets.ticket, await picture(ticket.page, 'ticket-diagram.png'));
+        await ticket.page.evaluate(() => globalThis.window.scrollTo(0, 0));
+        const panel = await ticket.page.locator('#cardDialog').boundingBox();
+        const x = Math.max(0, Math.floor(panel.x - 360));
+        const y = Math.max(0, Math.floor(panel.y - 8));
+        const clip = { x, y, width: Math.min(1280 - x, Math.ceil(panel.width + 360)), height: Math.min(820 - y, Math.ceil(panel.height + 8)) };
+        await writeFile(targets.ticket, await picture(ticket.page, 'ticket-diagram.png', { clip }));
       } finally { await ticket.context.close(); }
     }
     console.log(`Public pictures refreshed: ${Object.entries(targets).filter(([name]) => !onlySocial || name === 'social').filter(([name]) => !onlyPictures || name !== 'social').map(([name]) => name).join(', ')}`);
