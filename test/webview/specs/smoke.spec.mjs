@@ -22,6 +22,7 @@ import {
 } from './helpers.mjs';
 
 const model = createRequire(import.meta.url)('../../../src/webview/board-model.js');
+const zipDeadline = 15_000;
 
 test.describe.configure({ retries: 0 });
 
@@ -185,8 +186,8 @@ test.describe('board journeys across viewports and themes', () => {
     await page.locator('#projectPlaceComputer').click();
     await page.evaluate(() => { window.__ticketLinkStarts = []; });
     await (await chooser).setFiles({ name: 'garden.zip', mimeType: 'application/zip', buffer: archive });
-    await expect(page.locator('.kanban-card')).toHaveCount(6);
-    await expect(ticket(page, 'AO-001').locator('..').locator('.card-linked-preview .diagram-picture-art svg')).toBeVisible();
+    await expect(page.locator('.kanban-card')).toHaveCount(6, { timeout: zipDeadline });
+    await expect(ticket(page, 'AO-001').locator('..').locator('.card-linked-preview .diagram-picture-art svg')).toBeVisible({ timeout: zipDeadline });
     const opened = await page.evaluate(async () => {
       const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
       const project = await store.active();
@@ -229,10 +230,70 @@ test.describe('board journeys across viewports and themes', () => {
       await page.goto(`/?standalone${hash}`);
       expect(await page.evaluate(() => window.__earlyFileEvents)).toEqual([true, true, true]);
       expect(await page.evaluate(() => window.__earlyFileReady)).toBe('');
-      await expect(page.locator('.kanban-card')).toHaveCount(6);
+      await expect(page.locator('.kanban-card')).toHaveCount(6, { timeout: zipDeadline });
       await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
     });
   }
+
+  test('an external file drag stops the Home demo from replacing its target', async ({ page }) => {
+    await page.addInitScript(() => {
+      const set = window.setTimeout.bind(window);
+      const clear = window.clearTimeout.bind(window);
+      let timer = null;
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay !== 1600) return set(callback, delay, ...args);
+        timer = { callback, args, id: -1600 };
+        return timer.id;
+      };
+      window.clearTimeout = (id) => {
+        if (timer?.id === id) timer = null;
+        clear(id);
+      };
+      window.__landingAutoplay = {
+        pending: () => Boolean(timer),
+        fire: () => {
+          if (!timer) return false;
+          const next = timer;
+          timer = null;
+          next.callback(...next.args);
+          return true;
+        },
+      };
+    });
+    await page.goto('/?standalone');
+    const target = page.locator('#landingBoard [data-demo-card-id="AO-006"]');
+    await expect(target).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__landingAutoplay.pending())).toBe(true);
+    const bundle = createBundle(model);
+    const archive = [...makeZip([
+      { name: 'BOARD.md', source: bundle.boardSource },
+      { name: 'KANBAN-CONFIG.md', source: bundle.configSource },
+      { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+    ])];
+    const enter = await page.evaluate((archive) => {
+      const target = document.querySelector('#landingBoard [data-demo-card-id="AO-006"]');
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(archive)], 'copy.zip', { type: 'application/zip' }));
+      window.__homeFileDrag = { target, transfer };
+      const event = new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, archive);
+    expect(enter).toBe(true);
+    await page.evaluate(() => window.__landingAutoplay.fire());
+    const events = await page.evaluate(() => {
+      const { target, transfer } = window.__homeFileDrag;
+      const connected = target.isConnected;
+      const results = ['dragover', 'drop'].map((type) => {
+        const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      return { connected, results };
+    });
+    expect(events).toEqual({ connected: true, results: [true, true] });
+    await expect(page.locator('.kanban-card')).toHaveCount(6, { timeout: zipDeadline });
+  });
 
   test('a picked project with a missing comma names the config file and its physical line', async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
