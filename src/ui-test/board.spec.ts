@@ -154,7 +154,7 @@ async function closeTicket(view: WebView): Promise<void> {
 async function dismissInitialization(workbench: Workbench): Promise<void> {
   await wait('initialization notification', async () => {
     for (const notification of await workbench.getNotifications()) {
-      if ((await notification.getMessage()).includes('LedgerBoard initialized')) {
+      if ((await notification.getMessage()).includes('Your board is ready')) {
         await notification.dismiss();
         return true;
       }
