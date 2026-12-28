@@ -52,6 +52,26 @@ function pictureLabel(records, id) {
   return all(node(records, id), 'text').flatMap((record) => record.children.map((child) => child.text)).join(' ');
 }
 
+test('landing links never replace the project request or invalidate its icon fragments', () => {
+  const filename = path.join(__dirname, '../../src/webview/diagram-links.js');
+  const sent = [];
+  let invalidated = 0;
+  const sandbox = { LedgerBoardDiagram: { invalidateProjectIconFragments: () => invalidated++ },
+    requestAnimationFrame: () => 0, setTimeout, clearTimeout };
+  sandbox.window = sandbox;
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
+  const live = sandbox.LedgerBoardDiagramLinks.create({ post: message => sent.push(message) });
+  live.start('project');
+  const landing = sandbox.LedgerBoardDiagramLinks.create({ post() {}, landing: true });
+  landing.start('landing', { sample: true });
+  assert.equal(sandbox.LedgerBoardDiagramLinksProject, 'project');
+  assert.equal(invalidated, 1);
+  const pending = sandbox.LedgerBoardDiagramLinksRequest('diagramPackList', { boardOnly: true });
+  assert.equal(sent[0].type, 'diagramPackList');
+  live.handle({ type: 'diagramResult', requestId: sent[0].requestId, ok: true });
+  return pending;
+});
+
 test('the small Swimlanes picture keeps its lane names and short decisions', async () => {
   const api = await load();
   const source = api.writeDiagram(api.exampleDiagram('swimlanes'));

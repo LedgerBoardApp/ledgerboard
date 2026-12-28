@@ -69,7 +69,7 @@ interface DiagramPackListing {
 
 interface DiagramPackAdapter {
   entries(folder: vscode.Uri): AsyncIterable<DiagramPackEntry>;
-  stat(ref: vscode.Uri): Promise<{ kind: DiagramPackEntry['kind']; size: number }>;
+  stat(ref: vscode.Uri): Promise<{ kind: DiagramPackEntry['kind']; size: number; modified?: number }>;
   read(ref: vscode.Uri): Promise<string>;
   write(folder: vscode.Uri, name: string, source: string): Promise<void>;
   remove(folder: vscode.Uri, entry: DiagramPackEntry): Promise<void>;
@@ -454,9 +454,9 @@ export class DiagramFileStore {
     return type === vscode.FileType.File ? 'file' : type === vscode.FileType.Directory ? 'directory' : 'other';
   }
 
-  private async packStat(uri: vscode.Uri): Promise<{ kind: DiagramPackEntry['kind']; size: number }> {
+  private async packStat(uri: vscode.Uri): Promise<{ kind: DiagramPackEntry['kind']; size: number; modified: number }> {
     const stat = await vscode.workspace.fs.stat(uri);
-    return { kind: this.packKind(stat.type), size: stat.size };
+    return { kind: this.packKind(stat.type), size: stat.size, modified: stat.mtime };
   }
 
   private packAdapter(): DiagramPackAdapter {
@@ -505,7 +505,7 @@ export class DiagramFileStore {
     if (entry.type !== 'folder' || !diagramTreeRules.isPackFolderName(entry.name) || entry.parent.toString() !== directory.toString()) {return;}
     const children = await vscode.workspace.fs.readDirectory(entry.uri);
     if (children.some(([name]) => diagramTreeRules.isPackFileName(name))) {
-      throw new DiagramFileError('packs holds shape packs. Use Packs… to remove them before changing this folder.', 'unmanaged');
+      throw new DiagramFileError('packs holds shape packs. Use Shapes and icons to remove them before changing this folder.', 'unmanaged');
     }
   }
 

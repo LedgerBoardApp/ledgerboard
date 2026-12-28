@@ -393,6 +393,17 @@ test('an unknown shape renders a labelled placeholder', async () => {
   assert.equal(renderObject(nodes, 'x', { version: 1 }).children[2].children[0].text, '?');
 });
 
+test('missing cloud icons name their artwork and keep the same placeholder in legacy output', async () => {
+  const { renderObject } = await load();
+  const nodes = page({
+    key: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 80, 40] },
+    unknown: { kind: 'shape', shape: 'google-icons.unlisted-service', box: [0, 0, 160, 60] },
+  });
+  assert.equal(renderObject(nodes, 'key').children[2].children[0].text, 'Key Vault');
+  assert.equal(renderObject(nodes, 'unknown').children[2].children[0].text, 'Unlisted Service');
+  assert.equal(renderObject(nodes, 'key', { version: 1 }).children[2].children[0].text, 'Key Vault');
+});
+
 test('registered packs render, icons default to a 1.5 stroke and unregistering leaves a placeholder', async t => {
   const { renderObject, registerPack, unregisterPack } = await load();
   registerPack({

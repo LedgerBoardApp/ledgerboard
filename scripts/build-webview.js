@@ -130,6 +130,7 @@ const DIAGRAM_MODULES = [
   'diagram-layers.mjs',
   'diagram-packs.mjs',
   'diagram-pack-basic.mjs',
+  'diagram-icon-store.mjs',
   'diagram-pack-store.mjs',
   'diagram-geometry.mjs',
   'diagram-examples.mjs',
@@ -169,6 +170,8 @@ const THUMBNAIL_MODULES = [
   ['diagram-thumbnails-catalog', ['diagram-catalog.mjs']],
   ['diagram-thumbnails-routing', ['diagram-routing.mjs']],
   ['diagram-thumbnails-render', ['diagram-render.mjs']],
+  ['diagram-thumbnails-iconstore', ['diagram-icon-store.mjs']],
+  ['diagram-thumbnails-iconsets', ['diagram-icon-sets.mjs']],
 ];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
 const JSON_IMPORT_PATTERN = /^import ([A-Za-z_$][\w$]*) from '([^']+\.json)' with \{ type: 'json' \};\n/gm;

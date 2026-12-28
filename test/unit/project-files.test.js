@@ -129,3 +129,38 @@ test('refuses traversal, duplicate project files, and nested competing boards', 
   await assert.rejects(project.classify([zip([...entries, { name: 'another/BOARD.md', source: bundle.boardSource }])]),
     { message: 'This copy has more than one BOARD.md.' });
 });
+
+test('classifies vendor ZIPs together and exposes their central directory without reading artwork', async () => {
+  const svg = '<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>';
+  const azure = zip([{ name: 'Azure_Public_Service_Icons/Icons/security/10245-icon-service-Key-Vaults.svg', source: svg }], {}, 'azure.zip');
+  const google = zip([{ name: 'Unique Icons/BigQuery/BigQuery.svg', source: svg }], {}, 'core.zip');
+  const result = await project.classify([azure, google]);
+  assert.equal(result.kind, 'icons');
+  assert.deepEqual(result.files.map(item => item.provider), ['azure', 'google']);
+  const archive = await project.iconArchive(azure);
+  assert.equal(archive.entries.length, 1);
+  assert.equal(await archive.read(archive.entries[0]), svg);
+  await assert.rejects(project.iconArchive(zip([{ name: 'Icons/same.svg', source: svg }, { name: 'Icons/same.svg', source: svg }], {}, 'azure.zip')),
+    { message: 'This icon ZIP has duplicate filenames.' });
+  assert.equal((await project.classify([file('key.svg', svg, 'Azure_Public_Service_Icons/Icons/security/key.svg')])).kind, 'icons');
+});
+
+test('vendor and project ZIPs read once into memory rather than slicing each picture in Safari', async () => {
+  const svg = '<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>';
+  const tracked = (name, data) => {
+    const calls = [];
+    const input = file(name, data);
+    return { calls, input: { name, size: input.size, slice(start, end) { calls.push([start, end]); return input.slice(start, end); } } };
+  };
+  const vendor = tracked('azure.zip', makeZip(Array.from({ length: 20 }, (_, index) => ({ name: `Icons/${index}.svg`, source: svg }))));
+  const archive = await project.iconArchive(vendor.input);
+  await Promise.all(archive.entries.map(entry => archive.read(entry)));
+  assert.deepEqual(vendor.calls, [[0, vendor.input.size]]);
+  const copy = tracked('copy.zip', makeZip([
+    ...Object.entries(board()).map(([name, source]) => ({ name, source })),
+    ...Array.from({ length: 20 }, (_, index) => ({ name: `diagrams/packs/${index}.ledgerpack.json`, source: '{}' })),
+  ]));
+  assert.equal((await project.classify([copy.input])).kind, 'project');
+  assert.equal(copy.calls.filter(([start, end]) => start === 0 && end === copy.input.size).length, 1);
+  assert.ok(copy.calls.length <= 4, `The project ZIP made ${copy.calls.length} reads`);
+});

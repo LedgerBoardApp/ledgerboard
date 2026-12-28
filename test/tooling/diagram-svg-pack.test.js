@@ -18,16 +18,17 @@ const azureServices = {
   'ai + machine learning/03438-icon-service-Azure-OpenAI.svg': ['openai', 'Azure OpenAI', 'AI'],
   'analytics/00606-icon-service-Azure-Synapse-Analytics.svg': ['synapse', 'Azure Synapse Analytics', 'Analytics'],
   'compute/10021-icon-service-Virtual-Machine.svg': ['virtual-machine', 'Virtual machine', 'Compute'],
-  'containers/10023-icon-service-Kubernetes-Services.svg': ['kubernetes-service', 'Kubernetes service', 'Containers'],
+  'containers/10023-icon-service-Kubernetes-Services.svg': ['aks', 'Azure Kubernetes Service', 'Containers'],
   'databases/10121-icon-service-Azure-Cosmos-DB.svg': ['cosmos-db', 'Azure Cosmos DB', 'Databases'],
   'general/10007-icon-service-Resource-Groups.svg': ['resource-group', 'Resource groups', 'General'],
   'identity/10227-icon-service-Entra-Managed-Identities.svg': ['managed-identity', 'Microsoft Entra managed identities', 'Identity'],
   'integration/10836-icon-service-Azure-Service-Bus.svg': ['service-bus', 'Azure Service Bus', 'Integration'],
+  'iot/10162-icon-service-IoT-Hub.svg': ['iot-hub', 'IoT Hub', 'IoT'],
   'monitor/00001-icon-service-Monitor.svg': ['monitor', 'Azure Monitor', 'Monitoring'],
   'networking/10061-icon-service-Virtual-Networks.svg': ['virtual-network', 'Virtual network', 'Networking'],
   'other/00327-icon-service-Azure-Virtual-Desktop.svg': ['virtual-desktop', 'Azure Virtual Desktop', 'Other'],
   'security/10245-icon-service-Key-Vaults.svg': ['key-vault', 'Key Vault', 'Security'],
-  'storage/10086-icon-service-Storage-Accounts.svg': ['storage-account', 'Storage account', 'Storage'],
+  'storage/10086-icon-service-Storage-Accounts.svg': ['storage-account', 'Blob Storage', 'Storage'],
   'web/10035-icon-service-App-Services.svg': ['app-service', 'App Service', 'Web'],
 };
 
@@ -44,11 +45,11 @@ function put(directory, name, data) {
   return target;
 }
 
-function run(input, output, extra = [], nodeOptions = []) {
+function run(input, output, extra = [], nodeOptions = [], original = false) {
   const keys = new Set(extra.filter(value => value.startsWith('--')).map(value => value.split('=')[0]));
   const filtered = [];
   for (let index = 0; index < options.length; index += 2) if (!keys.has(options[index])) filtered.push(options[index], options[index + 1]);
-  const result = spawnSync(process.execPath, [...nodeOptions, cli, 'pack-from-svg', input, output, ...filtered, ...extra], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [...nodeOptions, cli, 'pack-from-svg', input, output, ...filtered, ...(!original && !extra.includes('--paths') ? ['--paths'] : []), ...extra], { encoding: 'utf8' });
   assert.ifError(result.error);
   return result;
 }
@@ -132,6 +133,21 @@ test('a generated pack validates, installs through the pack manager and renders 
   assert.deepEqual(json(path.join(output, 'report.json')).summary, { total: 1, exact: 1, approximated: 0, skipped: 0 });
 });
 
+test('the converter preserves original artwork by default and flattens only when explicitly requested', async t => {
+  const root = workspace(t);
+  const input = path.join(root, 'input');
+  fs.mkdirSync(input);
+  const artwork = svgFixture('elements');
+  put(input, 'network-router.svg', artwork);
+  const output = path.join(root, 'output');
+  const result = run(input, output, [], [], true);
+  assert.equal(result.status, 0, result.stderr);
+  const pack = json(path.join(output, 'svg-test.ledgerpack.json'));
+  assert.equal(pack.shapes[0].geometry[0].svg, artwork);
+  assert.equal(pack.shapes[0].geometry[0].d, undefined);
+  assert.deepEqual(json(path.join(output, 'report.json')).summary, { total: 1, exact: 1, approximated: 0, skipped: 0 });
+});
+
 test('the Azure mapping is valid, versioned and uses only unique service and generated pack IDs', () => {
   const map = azureMap();
   assert.equal(map.version, 'V25');
@@ -159,7 +175,7 @@ test('the Azure mapping is valid, versioned and uses only unique service and gen
   for (const [file, [id, name, category]] of Object.entries(azureServices)) {
     assert.deepEqual([map.mapping[`**/${file}`].id, map.mapping[`**/${file}`].name, map.mapping[`**/${file}`].category], [id, name, category]);
   }
-  assert.deepEqual([...categories].sort(), ['AI', 'Analytics', 'Compute', 'Containers', 'Databases', 'General', 'Identity', 'Integration',
+  assert.deepEqual([...categories].sort(), ['AI', 'Analytics', 'Compute', 'Containers', 'Databases', 'General', 'Identity', 'Integration', 'IoT',
     'Monitoring', 'Networking', 'Other', 'Security', 'Storage', 'Web']);
 });
 
@@ -237,13 +253,15 @@ test('the Azure guide command converts official filename shapes, installs its pa
     assert.equal((await manager.add(pack.file, fs.readFileSync(path.join(output, pack.file), 'utf8'))).ok, true);
   }
   assert.equal(registry.resolveShape('azure-networking.virtual-network').name, 'Virtual network');
-  assert.ok(shapeGeometry('azure-networking.virtual-network', 64, 88).paths[0].transform);
+  assert.ok(shapeGeometry('azure-networking.virtual-network', 64, 88).paths[0].image);
   const { sceneSvg } = await import('../../src/webview/diagram-render.mjs');
   const drawing = { version: 2, id: 'azure', title: 'Azure', tickets: [], pageOrder: ['p1'], pages: { p1: { name: 'Page', objects: {
     a: { kind: 'shape', shape: 'azure-networking.virtual-network', text: 'Virtual network', box: [0, 0, 64, 88] },
   }, order: ['a'] } } };
   const rendered = sceneSvg(drawing, 'p1');
-  assert.match(rendered, /fill="#123456"/);
+  assert.match(rendered, /<image [^>]*href="data:image\/svg\+xml;base64,/);
+  const encoded = rendered.match(/href="data:image\/svg\+xml;base64,([^"]+)"/)[1];
+  assert.match(Buffer.from(encoded, 'base64').toString('utf8'), /fill="#123456"/);
   assert.match(rendered, /Virtual<\/tspan><tspan[^>]*>network/);
   assert.doesNotMatch(rendered, /not available/);
   assert.match(guide, /gradients/i);

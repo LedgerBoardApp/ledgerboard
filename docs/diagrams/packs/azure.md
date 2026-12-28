@@ -1,70 +1,47 @@
-# Azure architecture packs
+# Azure architecture icons
 
-LedgerBoard includes original MIT boundary shapes for Azure architecture diagrams. It does not
-bundle Microsoft artwork in the repository, VSIX, web app or `media/index.html`. This guide shows
-how to build icon packs from the official download on your own machine. Azure and the service
-names in the mapping are used nominatively to identify Microsoft services; they do not imply
-affiliation or endorsement.
+LedgerBoard uses original MIT boundary shapes by default. It never bundles Microsoft artwork in the
+repository, web app or extension. Add the official set once on your device, then use its icons in
+any project. The names identify Microsoft services; they do not imply affiliation or endorsement.
 
-## Get the official icon set
+## Add icons in LedgerBoard
 
-1. Open [Azure Icons on Microsoft Learn](https://learn.microsoft.com/en-us/azure/architecture/icons/).
-   Read the [icon terms](https://learn.microsoft.com/en-us/azure/architecture/icons/#icon-terms)
-   before using the artwork. Microsoft permits use in architectural diagrams, training materials
-   and documentation; it reserves all other rights. The icons are not open-source artwork.
-2. Agree to the terms on that page and download
+1. Open [Azure Icons on Microsoft Learn](https://learn.microsoft.com/en-us/azure/architecture/icons/)
+   and read the [icon terms](https://learn.microsoft.com/en-us/azure/architecture/icons/#icon-terms).
+   Microsoft permits use in architectural diagrams, training materials and documentation, including
+   copying, distributing and displaying icons for those permitted uses. It reserves all other
+   rights. Do not crop, flip, rotate, distort or use an icon to represent your own product.
+2. Agree to the terms and download
    [Azure_Public_Service_Icons_V25.zip](https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V25.zip).
-   The mapping was written against **V25** (November 2026); if the page offers a newer version,
-   check its filenames and categories before using the mapping unchanged.
-3. Extract the ZIP outside your LedgerBoard checkout. The example below assumes it is beside the
-   checkout, so `../Azure_Public_Service_Icons/Icons` exists. Keep the `Icons` folder and its
-   subfolders intact: the mapping uses the official folder structure.
+   Keep the ZIP as downloaded; you do not need to extract it.
+3. In **Diagrams**, open **Shapes** > **Azure** and choose **Add icons**. Select the ZIP, or
+   choose **Choose folder** to select the unpacked folder. You can also drop the ZIP anywhere on
+   the web page, even when no diagram is open. In VS Code, **Add icons** opens the native picker.
+4. Search for a service such as **Key Vault**, **Azure AI Search** or **Blob Storage**. The icon
+   is placed above its name. The set stays on this device; only icons placed in a drawing are
+   shared in that project's `diagrams/packs/`. Other people do not need the ZIP to open the drawing.
 
-The download uses `Icons/<category>/<number>-icon-service-<service-name>.svg`, for example
-`Icons/networking/10061-icon-service-Virtual-Networks.svg` and
-`Icons/ai + machine learning/03438-icon-service-Azure-OpenAI.svg`. The numbers can have different
-lengths. The mapping uses `**/` so it also works when the input is the enclosing
-`Azure_Public_Service_Icons` folder. It gives common services stable IDs, names and search keywords;
-the remaining icons use their filename and a category for their official folder, or `Other`.
-Copies of a service in several official folders can produce separate shapes; colliding IDs receive
-numeric suffixes. No artwork or vendor path data is stored in the mapping.
+The V25 set contains 721 SVGs, including 87 exact duplicates in other folders. LedgerBoard shows
+each distinct icon once and keeps the other folder names searchable. Newer sets may use different
+filenames: the [mapping](azure.map.json) gives common services stable names and search terms; unknown
+icons use their filename and an official folder. The original SVG, including gradients, clipping,
+masks and local references, is preserved and rendered as an isolated image. Nothing is uploaded.
 
-## Convert locally
+To remove a set from this device, open **Shapes and icons** and choose **Remove** on its row.
+Drawings and their shared project icons are unchanged. The [sample drawing](azure-sample.ledgerdraw)
+uses only built-in boundaries and basic shapes and opens without a download.
 
-From the LedgerBoard checkout with Node 22, run:
+## Optional: convert locally
+
+From a LedgerBoard checkout with Node 22, unpack the ZIP outside the checkout and run:
 
 ```shell
 npm run diagram -- pack-from-svg ../Azure_Public_Service_Icons/Icons ../azure-packs --id azure --name "Azure icons" --license "Microsoft icon terms" --origin "Microsoft Azure architecture icons V25" --map docs/diagrams/packs/azure.map.json --split category
 ```
 
-The output directory must not exist. `--id azure` is the suggested prefix; `--split category`
-writes separate packs such as `azure-compute.ledgerpack.json`, `azure-networking.ledgerpack.json`
-and `azure-security.ledgerpack.json`. A category exceeding a pack limit can split further into IDs
-such as `azure-networking-1`. The converter writes `report.json` alongside the packs: it lists
-every icon as `exact`, `approximated` or `skipped`, with reasons. The licence and origin strings
-are provenance you supply, not a rights check; confirm that your intended use is permitted.
-
-The converter does not support gradients in the pack format: a gradient becomes its first solid
-stop by offset. Non-uniform arcs become cubic curves; non-uniform stroke widths and unsupported
-stroke treatments can also be approximated. Unsupported artwork such as images, text, filters,
-masks, clipping or external references is skipped and reported, not fetched. Review `report.json`
-before relying on a converted icon. Add `--strict` to refuse any non-exact icon and write nothing
-if you want an exact-only conversion instead. The converter reads local files only: **nothing is
-uploaded**, and it never contacts a service.
-
-## Install and use
-
-1. Open **Diagrams** and choose **Shapes** > **Packs…** > **Add pack…**.
-2. Select one generated `.ledgerpack.json` file, review its name, ID, version, licence and origin,
-   and choose **Install pack**. Repeat for the packs you need. The Studio copies each file unchanged
-   into `diagrams/packs/` beside your diagrams; it does not upload anything.
-3. Search **Shapes** for a service name such as `Virtual network` or `Key Vault`. The Azure icon
-   packs are separate from the built-in `azure-groups` boundaries: the manager shows a link to
-   this guide when no installed pack has ID `azure` or an `azure-…` ID other than `azure-groups`.
-4. Keep any locally generated artwork out of this repository and `media/index.html`. A separate
-   maintainer decision and attribution would be required to bundle vendor artwork; do not commit
-   it here. Only share generated files with others if your intended use is permitted by the terms.
-
-The [sample drawing](azure-sample.ledgerdraw) is editable and uses only original boundary and basic
-shapes; it works without an icon download. See [Shape packs](../packs.md) for installation limits,
-collision rules and the complete converter reference.
+The output directory must not exist. The converter preserves each safe SVG exactly and writes
+`report.json` beside the packs. `--strict` refuses a skipped icon. `--paths` is an optional
+legacy conversion to bounded paths; it can approximate gradients and skip masks or clipping, so do
+not use it when exact vendor artwork is required. Install generated `.ledgerpack.json` files
+through **Shapes and icons** > **Add pack…** only when you need manual packs. See
+[Shape packs](../packs.md) for the format and limits.

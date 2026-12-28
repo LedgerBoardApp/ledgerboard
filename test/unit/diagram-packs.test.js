@@ -71,6 +71,129 @@ function assertInside([x, y], width, height, label) {
   assert.ok(x >= -slack && x <= width + slack && y >= -slack && y <= height + slack, `${label} (${x}, ${y}) lies in ${width}x${height}`);
 }
 
+const originalSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><title>A &amp; B</title><defs><linearGradient id="a"><stop stop-color="#123456"/></linearGradient><clipPath id="b"><path d="M0 0h18v18H0z"/></clipPath></defs><style>.same{fill:url(#a)}</style><path class="same" clip-path="url(#b)" d="M0 0h18v18H0z"/><use href="#a"/></svg>';
+
+test('an image shape keeps original SVG, its frame and its isolated data URL', async (t) => {
+  const api = await load();
+  assert.deepEqual(api.inspectIconSvg(originalSvg), { viewBox: [0, 0, 18, 18] });
+  assert.equal(api.svgImageUrl(originalSvg), `data:image/svg+xml;base64,${Buffer.from(originalSvg).toString('base64')}`);
+  const pack = register(t, api, withShape({ geometry: [{ svg: originalSvg, frame: { x: 4, y: 2, width: 'w-8', height: 40 } }] }));
+  assert.equal(pack.shapes[0].geometry[0].svg, originalSvg);
+  const geometry = api.shapeGeometry('sample.box', 80, 70);
+  assert.deepEqual(geometry.paths[0].image, { x: 20, y: 2, width: 40, height: 40 });
+  assert.equal(geometry.paths[0].svg, originalSvg);
+  assert.deepEqual(geometry.outline, [[0, 0], [80, 0], [80, 70], [0, 70]]);
+  const page = { name: 'Page', objects: { icon: { kind: 'shape', shape: 'sample.box', box: [10, 20, 80, 70] } }, order: ['icon'] };
+  const record = api.renderPage(page)[0];
+  const image = record.children[0].children[0];
+  assert.equal(image.tag, 'image');
+  assert.equal(image.attrs.href, api.svgImageUrl(originalSvg));
+  assert.equal(image.attrs.x, '20');
+  assert.equal(image.attrs.y, '2');
+  assert.match(api.serializeElement(record), /<image [^>]+href="data:image\/svg\+xml;base64,/);
+});
+
+test('paired artwork uses the dark SVG without a tile and rejects hostile dark artwork', async t => {
+  const api = await load();
+  const dark = originalSvg.replace('#123456', '#abcdef');
+  const input = withShape({ geometry: [{ svg: originalSvg, darkSvg: dark, tile: false }] });
+  assert.deepEqual(api.validatePack(input), { ok: true, errors: [] });
+  register(t, api, input);
+  const geometry = api.shapeGeometry('sample.box', 80, 70);
+  assert.equal(geometry.paths[0].darkSvg, dark);
+  assert.deepEqual(geometry.paths[0].darkImage, geometry.paths[0].image);
+  const page = { name: 'Page', objects: { icon: { kind: 'shape', shape: 'sample.box', box: [10, 20, 80, 70] } }, order: ['icon'] };
+  assert.equal(api.renderPage(page)[0].children[0].children[0].attrs.href, api.svgImageUrl(originalSvg));
+  const rendered = api.renderPage(page, { theme: api.darkTheme })[0].children[0].children;
+  assert.equal(rendered.length, 1);
+  assert.equal(rendered[0].tag, 'image');
+  assert.equal(rendered[0].attrs.href, api.svgImageUrl(dark));
+  assert.match(errorsOf(api, withShape({ geometry: [{ svg: originalSvg, darkSvg: '<svg><script/></svg>' }] })), /darkSvg/);
+});
+
+test('SVG images refuse active and external content without refusing entities, masks or repeated ids', async () => {
+  const api = await load();
+  for (const source of [
+    '<svg><script>run()</script></svg>',
+    '<svg onLoad="run()"></svg>',
+    '<svg><foreignObject><div/></foreignObject></svg>',
+    '<svg><image href="https://example.test/icon.svg"/></svg>',
+    '<svg><use href="//example.test/icon.svg#x"/></svg>',
+    '<svg><path fill="url(https://example.test/x)"/></svg>',
+    '<svg><style>@import "https://example.test/x";</style></svg>',
+    '<svg><style>path{fill:u\\72l(https://example.test/x)}</style></svg>',
+    '<!DOCTYPE svg [<!ENTITY x "a">]><svg/>',
+    '<svg><path id="same"/><path id="same"></svg>',
+  ]) assert.throws(() => api.inspectIconSvg(source), undefined, source);
+  assert.doesNotThrow(() => api.inspectIconSvg('<svg viewBox="0 0 8 8"><defs><mask id="same"/><mask id="same"/></defs><title>A &amp; B</title><path mask="url(#same)"/></svg>'));
+});
+
+test('local use expansion is bounded and cycles cannot freeze a drawing', async () => {
+  const api = await load();
+  const levels = (depth, width) => `<svg viewBox="0 0 8 8"><defs>${Array.from({ length: depth }, (_, index) =>
+    `<g id="n${index}">${index ? `<use href="#n${index - 1}"/>`.repeat(width) : '<path d="M0 0h8v8H0z"/>'}</g>`).join('')}</defs><use href="#n${depth - 1}"/></svg>`;
+  assert.doesNotThrow(() => api.inspectIconSvg(levels(4, 3)));
+  assert.throws(() => api.inspectIconSvg(levels(12, 10)), /20000/);
+  assert.throws(() => api.inspectIconSvg('<svg><defs><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></defs><use href="#a"/></svg>'), /circular/);
+  assert.doesNotThrow(() => api.inspectIconSvg('<svg><defs><g id="a"><use href="#a"/></g></defs><path d="M0 0h8v8H0z"/></svg>'));
+  assert.doesNotThrow(() => api.inspectIconSvg('<svg><defs><path id="leaf" d="M0 0h8v8H0z"/></defs><use href="#leaf"/><use href="#leaf"/></svg>'));
+});
+
+test('SVG syntax, dimensions and stored artwork remain bounded and inert', async () => {
+  const api = await load();
+  for (const source of [
+    null, '', ' '.repeat(2), '<svg>' + ' '.repeat(api.packLimits.svg) + '</svg>', 'outside<svg/>',
+    '<svg><!-- open', '<![CDATA[outside]]><svg/>', '<svg><![CDATA[open', '<?xml version="1.0"', '<?xml-stylesheet href="x"?>',
+    '<svg><1/></svg>', '<svg><path', '<svg><path></svg>', '<svg><path @="x"/></svg>', '<svg><path id="a" id="b"/></svg>',
+    '<svg><path id=x/></svg>', '<svg xmlns="https://example.test/ns"/>', '<svg><path style="fill:expression(run())"/></svg>',
+    '<svg><path data-x="javascript:run()"/></svg>', '<svg><path fill="url(&unknown;)"/></svg>', '<svg><title>&#0;</title></svg>',
+    '<svg><title>&#xD800;</title></svg>', '<svg viewBox="0 0 0 8"/>', '<svg width="-1" height="8"/>',
+    '<svg width="bad" height="8"/>', '<svg/><svg/>',
+  ]) assert.throws(() => api.inspectIconSvg(source), undefined, source);
+  assert.doesNotThrow(() => api.inspectIconSvg('\uFEFF<?xml version="1.0"?><!-- comment --><svg width="2in" height="3cm"><style><![CDATA[path{fill:u\\72l("#g")}]]></style><title>&#65; &#x42; &lt; &gt; &quot; &apos;</title></svg>'));
+  assert.deepEqual(api.inspectIconSvg('<svg width="2in" height="3cm"/>').viewBox, [0, 0, 192, 3 * 96 / 2.54]);
+  assert.deepEqual(api.inspectIconSvg('<svg width="100%" height="20pt"/>').viewBox, [0, 0, 300, 20 * (96 / 72)]);
+  assert.deepEqual(api.inspectIconSvg('<svg width="8px" height="9mm"/>').viewBox, [0, 0, 8, 9 * 96 / 25.4]);
+  assert.deepEqual(api.inspectIconSvg('<svg width="2pc" height="8"/>').viewBox, [0, 0, 32, 8]);
+  assert.deepEqual(api.inspectIconSvg('<svg/>').viewBox, [0, 0, 300, 150]);
+  const attrs = Array.from({ length: api.packLimits.svgAttributes + 1 }, (_, index) => `a${index}="x"`).join(' ');
+  assert.throws(() => api.inspectIconSvg(`<svg ${attrs}/>`), /too many attributes/);
+  assert.throws(() => api.inspectIconSvg(`<svg>${'<g>'.repeat(api.packLimits.svgDepth)}${'</g>'.repeat(api.packLimits.svgDepth)}</svg>`), /deeply nested/);
+  assert.throws(() => api.inspectIconSvg(`<svg>${'<path/>'.repeat(api.packLimits.svgNodes + 1)}</svg>`), /too many/);
+});
+
+test('stored SVG dimensions are checked without rescanning artwork and invalid paths remain explicit', async t => {
+  const api = await load();
+  const art = '<svg width="2in" height="50%"><path d="M0 0h8v8H0z"/></svg>';
+  const pack = { ...withShape({ geometry: [{ svg: art }] }), id: 'azure-icons', iconSet: { provider: 'azure' } };
+  api.registerDeviceIconPack(pack, { stored: true });
+  t.after(() => api.unregisterDeviceIconPack(pack.id));
+  assert.deepEqual(api.shapeGeometry('azure-icons.box', 192, 150).paths[0].image, { x: 0, y: 0, width: 192, height: 150 });
+  assert.equal(api.listDeviceIconPacks().find(entry => entry.id === pack.id).shapes.length, 1);
+  assert.throws(() => api.registerDeviceIconPack({ ...pack, shapes: [{ ...pack.shapes[0], geometry: [{ svg: 'not an SVG' }] }] }, { stored: true }), /no root/);
+  assert.throws(() => api.registerDeviceIconPack({ ...pack, shapes: [{ ...pack.shapes[0], geometry: [{ svg: 7 }] }] }, { stored: true }), /Stored SVG is invalid/);
+  assert.match(errorsOf(api, withShape({ geometry: [{ d: [['M', 0, 0]], tile: true, darkSvg: '<svg/>' }] })), /tile.*applies only to svg/);
+  assert.match(errorsOf(api, withShape({ geometry: [{ icon: { viewBox: [0, 0, 8, 8], d: 'M0 0h8v8H0z' }, tile: true, darkSvg: '<svg/>' }] })), /tile.*applies only to svg/);
+  assert.match(errorsOf(api, withShape({ geometry: [{ svg: originalSvg, tile: 'yes' }] })), /must be a boolean/);
+});
+
+test('device icon sets and project fragments share refs without replacing a device set', async () => {
+  const api = await load();
+  const pack = withShape({ id: 'one', geometry: [{ svg: originalSvg }] });
+  const set = { ...pack, id: 'azure-icons', iconSet: { provider: 'azure' }, shapes: pack.shapes };
+  const fragment = { ...set, iconSet: { provider: 'azure', fragment: true }, shapes: [{ ...pack.shapes[0], id: 'two' }] };
+  api.registerDeviceIconPack(set);
+  api.registerProjectIconPack(fragment);
+  assert.deepEqual(api.resolveShape('azure-icons.one').geometry, pack.shapes[0].geometry);
+  assert.equal(api.resolveShape('azure-icons.two').id, 'two');
+  assert.equal(api.listPacks().filter(entry => entry.id === 'azure-icons').length, 1);
+  api.unregisterProjectIconPack('azure-icons');
+  assert.equal(api.resolveShape('azure-icons.two'), undefined);
+  assert.equal(api.resolveShape('azure-icons.one').id, 'one');
+  api.unregisterDeviceIconPack('azure-icons');
+  assert.equal(api.resolveShape('azure-icons.one'), undefined);
+});
+
 test('the built-in packs register every shape with complete, searchable metadata', async () => {
   const api = await load();
   const registered = api.listPacks();
@@ -431,7 +554,7 @@ test('the validator rejects malformed packs with one located message per problem
   assert.match(categories, /categories\[1\]: must have an id and a name/);
   assert.match(categories, /categories\[2\]: repeats category "things"/);
   assert.match(categories, /categories\[3\]: has unknown field "icon"/);
-  assert.match(errorsOf(api, samplePack({ shapes: [] })), /^shapes: must be a list of 1 to 512 shapes$/);
+  assert.match(errorsOf(api, samplePack({ shapes: [] })), /^shapes: must be a list of 1 to 2048 shapes$/);
   assert.match(errorsOf(api, samplePack({ shapes: 'box' })), /^shapes: must be a list/);
 });
 
@@ -471,7 +594,7 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
     [withShape({ geometry: [{ d: [['M', 0, 0]], href: 'x' }] }), 'shapes[0].geometry[0]: has unknown field "href"'],
     [withShape({ geometry: [{}] }), 'shapes[0].geometry[0]: must declare exactly one of d or icon'],
     [withShape({ geometry: [{ d: [['M', 0, 0]], icon: { viewBox: [0, 0, 1, 1], d: 'M0 0' } }] }), 'exactly one of d or icon'],
-    [withShape({ geometry: [{ d: [['M', 0, 0]], frame: {} }] }), 'shapes[0].geometry[0].frame: applies only to icon paths'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], frame: {} }] }), 'shapes[0].geometry[0].frame: applies only to icon and svg paths'],
     [withShape({ geometry: [{ d: 'M0 0' }] }), 'shapes[0].geometry[0].d: must be a list of 1 to 160 commands'],
     [withShape({ geometry: [{ d: [['M', 0, 0], ['X', 1]] }] }), 'shapes[0].geometry[0].d[1]: must start with one of M, L'],
     [withShape({ geometry: [{ d: [['M', 0, 0], 'L'] }] }), 'shapes[0].geometry[0].d[1]: must start with one of'],

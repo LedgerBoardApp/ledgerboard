@@ -18,10 +18,10 @@
   const PACK_FOLDER = "packs";
   const PACK_EXTENSION = ".ledgerpack.json";
   const PACK_BYTE_LIMIT = 4 * 1024 * 1024;
-  const PACK_COUNT_LIMIT = 32;
-  const PACK_TOTAL_BYTE_LIMIT = 16 * 1024 * 1024;
+  const PACK_COUNT_LIMIT = 2048;
+  const PACK_TOTAL_BYTE_LIMIT = 64 * 1024 * 1024;
   const PACK_SCAN_LIMIT = 5000;
-  const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups", "aws-groups"]);
+  const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups", "aws-groups", "cloud-boundaries", "services"]);
   /** The most segments a tree path may have, so a diagram sits at most five folders deep. */
   const TREE_DEPTH_LIMIT = 6;
   const TREE_ENTRY_LIMIT = 5000;
@@ -82,6 +82,10 @@
     return typeof name === "string" && name.toLowerCase().endsWith(PACK_EXTENSION);
   }
 
+  function isIconFragmentName(name) {
+    return /^(?:azure|aws|google)-icons-[a-z0-9-]+\.ledgerpack\.json$/i.test(name);
+  }
+
   function packFileNameProblem(name) {
     const problem = nameProblem(name);
     if (problem) return problem;
@@ -116,7 +120,7 @@
 
   function packLimitProblem(count, total) {
     if (count > PACK_COUNT_LIMIT) return `The packs folder can hold at most ${PACK_COUNT_LIMIT} shape packs.`;
-    if (total > PACK_TOTAL_BYTE_LIMIT) return "The packs folder can hold at most 16 MiB of shape packs in total.";
+    if (total > PACK_TOTAL_BYTE_LIMIT) return "The packs folder can hold at most 64 MiB of shape packs in total.";
     return null;
   }
 
@@ -196,6 +200,7 @@
         try {
           const stat = await packFileStat(entry, adapter);
           item.size = stat.size;
+          if (isIconFragmentName(entry.name) && stat.modified !== undefined) item.modified = stat.modified;
           total += stat.size;
           const sizeProblem = packSizeProblem(stat.size);
           if (sizeProblem) item.error = `${entry.name} exceeds the 4 MiB pack limit.`;
@@ -236,15 +241,30 @@
   async function writePackFile(folder, name, source, adapter, parse) {
     const parsed = packInput(name, source, parse);
     const listing = await listPackFiles(folder, adapter);
-    const existing = listing.entries.some((entry) => nameKey(entry.name) === nameKey(name));
-    if (existing) throw packError(`${name} already exists. Nothing was overwritten.`, "exists");
+    const existing = listing.entries.find((entry) => nameKey(entry.name) === nameKey(name));
+    if (existing) {
+      if (parsed.pack?.iconSet?.fragment === true && !existing.error) {
+        const current = parse(await adapter.read(existing.ref));
+        if (current.ok && current.pack.iconSet?.fragment === true && current.id === parsed.id
+          && current.pack.shapes.length === 1 && parsed.pack.shapes.length === 1
+          && current.pack.shapes[0].id === parsed.pack.shapes[0].id) {
+          return { name: existing.name, existing: true };
+        }
+      }
+      throw packError(`${name} already exists. Nothing was overwritten.`, "exists");
+    }
     if (listing.error && listing.truncated) throw packError(listing.error);
     const limit = packLimitProblem(listing.count + 1, listing.total + packByteLength(source));
     if (limit) throw packError(limit);
     for (const entry of listing.entries) {
       if (entry.error || packSizeProblem(entry.size)) continue;
+      if (parsed.pack?.iconSet?.fragment === true && isIconFragmentName(entry.name)) continue;
       const other = parse(await adapter.read(entry.ref));
       if (other.ok && other.id === parsed.id) {
+        if (parsed.pack?.iconSet?.fragment === true && other.pack?.iconSet?.fragment === true
+          && parsed.pack.iconSet.provider === other.pack.iconSet.provider
+          && parsed.pack.shapes.length === 1 && other.pack.shapes.length === 1
+          && parsed.pack.shapes[0].id !== other.pack.shapes[0].id) continue;
         throw packError(`Shape pack "${parsed.id}" is already registered by ${entry.name}. Nothing was written.`, "exists");
       }
     }

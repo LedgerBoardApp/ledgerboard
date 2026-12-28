@@ -1,0 +1,2388 @@
+{
+  "version": "2025",
+  "packId": "google-icons",
+  "mapping": {
+    "**/*.svg": {
+      "keywords": [
+        "Google Cloud"
+      ]
+    },
+    "**/Unique Icons/Security Operations/**/*.svg": {
+      "id": "security-operations",
+      "name": "Security Operations",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "SecOps",
+        "security"
+      ]
+    },
+    "**/Unique Icons/Apigee/**/*.svg": {
+      "id": "apigee",
+      "name": "Apigee",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "API",
+        "gateway"
+      ]
+    },
+    "**/Unique Icons/GKE/**/*.svg": {
+      "id": "gke",
+      "name": "Google Kubernetes Engine",
+      "category": "Containers",
+      "keywords": [
+        "Google Cloud",
+        "GKE",
+        "Kubernetes"
+      ]
+    },
+    "**/Unique Icons/Cloud Storage/**/*.svg": {
+      "id": "cloud-storage",
+      "name": "Cloud Storage",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "GCS",
+        "bucket"
+      ]
+    },
+    "**/Unique Icons/AI Hypercomputer/**/*.svg": {
+      "id": "ai-hypercomputer",
+      "name": "AI Hypercomputer",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AI",
+        "compute"
+      ]
+    },
+    "**/Unique Icons/Distributed Cloud/**/*.svg": {
+      "id": "distributed-cloud",
+      "name": "Distributed Cloud",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "hybrid",
+        "edge"
+      ]
+    },
+    "**/Unique Icons/Security Command Center/**/*.svg": {
+      "id": "security-command-center",
+      "name": "Security Command Center",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "security",
+        "threats"
+      ]
+    },
+    "**/Unique Icons/BigQuery/**/*.svg": {
+      "id": "bigquery",
+      "name": "BigQuery",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "SQL",
+        "warehouse"
+      ]
+    },
+    "**/Unique Icons/Vertex AI/**/*.svg": {
+      "id": "vertex-ai",
+      "name": "Vertex AI",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AI",
+        "machine learning"
+      ]
+    },
+    "**/Unique Icons/Cloud Spanner/**/*.svg": {
+      "id": "cloud-spanner",
+      "name": "Cloud Spanner",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "SQL",
+        "database"
+      ]
+    },
+    "**/Unique Icons/Looker/**/*.svg": {
+      "id": "looker",
+      "name": "Looker",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "BI",
+        "dashboards"
+      ]
+    },
+    "**/Unique Icons/Cloud Run/**/*.svg": {
+      "id": "cloud-run",
+      "name": "Cloud Run",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "serverless",
+        "containers"
+      ]
+    },
+    "**/Unique Icons/Mandiant/**/*.svg": {
+      "id": "mandiant",
+      "name": "Mandiant",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "security",
+        "threats"
+      ]
+    },
+    "**/Unique Icons/Anthos/**/*.svg": {
+      "id": "anthos",
+      "name": "Anthos",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "hybrid",
+        "Kubernetes"
+      ]
+    },
+    "**/Unique Icons/Threat Intelligence/**/*.svg": {
+      "id": "threat-intelligence",
+      "name": "Threat Intelligence",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "security",
+        "threats"
+      ]
+    },
+    "**/Unique Icons/AlloyDB/**/*.svg": {
+      "id": "alloydb",
+      "name": "AlloyDB",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "PostgreSQL",
+        "database"
+      ]
+    },
+    "**/Unique Icons/Compute Engine/**/*.svg": {
+      "id": "compute-engine",
+      "name": "Compute Engine",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "VM",
+        "virtual machine"
+      ]
+    },
+    "**/Unique Icons/Hyperdisk/**/*.svg": {
+      "id": "hyperdisk",
+      "name": "Hyperdisk",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "disk",
+        "storage"
+      ]
+    },
+    "**/Unique Icons/Cloud SQL/**/*.svg": {
+      "id": "cloud-sql",
+      "name": "Cloud SQL",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "SQL",
+        "database"
+      ]
+    },
+    "**/Category Icons/Data Analytics/**/*.svg": {
+      "id": "data-analytics",
+      "name": "Data Analytics",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Data analytics"
+      ]
+    },
+    "**/Category Icons/Integration Services/**/*.svg": {
+      "id": "integration-services",
+      "name": "Integration Services",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Messaging"
+      ]
+    },
+    "**/Category Icons/AI _ Machine Learning/**/*.svg": {
+      "id": "ai-machine-learning",
+      "name": "AI & Machine Learning",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "AI"
+      ]
+    },
+    "**/Category Icons/Migration/**/*.svg": {
+      "id": "migration",
+      "name": "Migration",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Migration"
+      ]
+    },
+    "**/Category Icons/DevOps/**/*.svg": {
+      "id": "devops",
+      "name": "DevOps",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "DevOps"
+      ]
+    },
+    "**/Category Icons/Hybrid & Multicloud/**/*.svg": {
+      "id": "hybrid-multicloud",
+      "name": "Hybrid & multicloud",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Hybrid and multicloud"
+      ]
+    },
+    "**/Category Icons/Operations/**/*.svg": {
+      "id": "operations",
+      "name": "Operations",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Observability"
+      ]
+    },
+    "**/Category Icons/Collaboration/**/*.svg": {
+      "id": "collaboration",
+      "name": "Collaboration",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Collaboration"
+      ]
+    },
+    "**/Category Icons/Web & Mobile/**/*.svg": {
+      "id": "web-mobile",
+      "name": "Web & Mobile",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Web"
+      ]
+    },
+    "**/Category Icons/Observability/**/*.svg": {
+      "id": "observability",
+      "name": "Observability",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Observability"
+      ]
+    },
+    "**/Category Icons/Media Services/**/*.svg": {
+      "id": "media-services",
+      "name": "Media Services",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Media"
+      ]
+    },
+    "**/Category Icons/Containers/**/*.svg": {
+      "id": "containers",
+      "name": "Containers",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Containers"
+      ]
+    },
+    "**/Category Icons/Management Tools/**/*.svg": {
+      "id": "management-tools",
+      "name": "Management Tools",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Management"
+      ]
+    },
+    "**/Category Icons/Developer Tools/**/*.svg": {
+      "id": "developer-tools",
+      "name": "Developer Tools",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "DevOps"
+      ]
+    },
+    "**/Category Icons/Networking/**/*.svg": {
+      "id": "networking",
+      "name": "Networking",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Networking"
+      ]
+    },
+    "**/Category Icons/Security Identity/**/*.svg": {
+      "id": "security-identity",
+      "name": "Security Identity",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Security"
+      ]
+    },
+    "**/Category Icons/Agents/**/*.svg": {
+      "id": "agents",
+      "name": "Agents",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "AI"
+      ]
+    },
+    "**/Category Icons/Business Intelligence/**/*.svg": {
+      "id": "business-intelligence",
+      "name": "Business Intelligence",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Data analytics"
+      ]
+    },
+    "**/Category Icons/Mixed Reality/**/*.svg": {
+      "id": "mixed-reality",
+      "name": "Mixed Reality",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Other"
+      ]
+    },
+    "**/Category Icons/Compute/**/*.svg": {
+      "id": "compute",
+      "name": "Compute",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Compute"
+      ]
+    },
+    "**/Category Icons/Web3/**/*.svg": {
+      "id": "web3",
+      "name": "Web3",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Web"
+      ]
+    },
+    "**/Category Icons/Databases/**/*.svg": {
+      "id": "databases",
+      "name": "Databases",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Databases"
+      ]
+    },
+    "**/Category Icons/Maps & Geospatial/**/*.svg": {
+      "id": "maps-geospatial",
+      "name": "Maps & geospatial",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Maps"
+      ]
+    },
+    "**/Category Icons/Serverless Computing/**/*.svg": {
+      "id": "serverless-computing",
+      "name": "Serverless Computing",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Compute"
+      ]
+    },
+    "**/Category Icons/Marketplace/**/*.svg": {
+      "id": "marketplace",
+      "name": "Marketplace",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Marketplace"
+      ]
+    },
+    "**/Category Icons/Storage/**/*.svg": {
+      "id": "storage",
+      "name": "Storage",
+      "category": "Categories",
+      "keywords": [
+        "Google Cloud",
+        "Storage"
+      ]
+    },
+    "**/advanced_agent_modeling/*.svg": {
+      "id": "advanced-agent-modeling",
+      "name": "Advanced Agent Modeling",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Advanced Agent Modeling"
+      ]
+    },
+    "**/agent_assist/*.svg": {
+      "id": "agent-assist",
+      "name": "Agent Assist",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Agent Assist"
+      ]
+    },
+    "**/ai_hub/*.svg": {
+      "id": "ai-hub",
+      "name": "AI Hub",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AI Hub"
+      ]
+    },
+    "**/ai_platform/*.svg": {
+      "id": "ai-platform",
+      "name": "AI Platform",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AI Platform"
+      ]
+    },
+    "**/ai_platform_unified/*.svg": {
+      "id": "ai-platform-unified",
+      "name": "AI Platform Unified",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AI Platform Unified"
+      ]
+    },
+    "**/automl/*.svg": {
+      "id": "automl",
+      "name": "AutoML",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AutoML"
+      ]
+    },
+    "**/automl_natural_language/*.svg": {
+      "id": "automl-natural-language",
+      "name": "AutoML Natural Language",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AutoML Natural Language"
+      ]
+    },
+    "**/automl_tables/*.svg": {
+      "id": "automl-tables",
+      "name": "AutoML Tables",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AutoML Tables"
+      ]
+    },
+    "**/automl_translation/*.svg": {
+      "id": "automl-translation",
+      "name": "AutoML Translation",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AutoML Translation"
+      ]
+    },
+    "**/automl_video_intelligence/*.svg": {
+      "id": "automl-video-intelligence",
+      "name": "AutoML Video Intelligence",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AutoML Video Intelligence"
+      ]
+    },
+    "**/automl_vision/*.svg": {
+      "id": "automl-vision",
+      "name": "AutoML Vision",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "AutoML Vision"
+      ]
+    },
+    "**/cloud_inference_api/*.svg": {
+      "id": "cloud-inference-api",
+      "name": "Cloud Inference API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Inference API"
+      ]
+    },
+    "**/cloud_jobs_api/*.svg": {
+      "id": "cloud-jobs-api",
+      "name": "Cloud Jobs API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Jobs API"
+      ]
+    },
+    "**/cloud_natural_language_api/*.svg": {
+      "id": "cloud-natural-language-api",
+      "name": "Cloud Natural Language API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Natural Language API"
+      ]
+    },
+    "**/cloud_optimization_ai/*.svg": {
+      "id": "cloud-optimization-ai",
+      "name": "Cloud Optimization AI",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Optimization AI"
+      ]
+    },
+    "**/cloud_optimization_ai_-_fleet_routing_api/*.svg": {
+      "id": "cloud-optimization-ai-fle-2abshe",
+      "name": "Cloud Optimization AI - Fleet Routing API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Optimization AI - Fleet Routing AP"
+      ]
+    },
+    "**/cloud_translation_api/*.svg": {
+      "id": "cloud-translation-api",
+      "name": "Cloud Translation API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Translation API"
+      ]
+    },
+    "**/cloud_vision_api/*.svg": {
+      "id": "cloud-vision-api",
+      "name": "Cloud Vision API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Vision API"
+      ]
+    },
+    "**/contact_center_ai/*.svg": {
+      "id": "contact-center-ai",
+      "name": "Contact Center AI",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Contact Center AI"
+      ]
+    },
+    "**/dialogflow/*.svg": {
+      "id": "dialogflow",
+      "name": "Dialogflow",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Dialogflow"
+      ]
+    },
+    "**/dialogflow_cx/*.svg": {
+      "id": "dialogflow-cx",
+      "name": "Dialogflow CX",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Dialogflow CX"
+      ]
+    },
+    "**/dialogflow_insights/*.svg": {
+      "id": "dialogflow-insights",
+      "name": "Dialogflow Insights",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Dialogflow Insights"
+      ]
+    },
+    "**/document_ai/*.svg": {
+      "id": "document-ai",
+      "name": "Document AI",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Document AI"
+      ]
+    },
+    "**/fleet_engine/*.svg": {
+      "id": "fleet-engine",
+      "name": "Fleet Engine",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Fleet Engine"
+      ]
+    },
+    "**/healthcare_nlp_api/*.svg": {
+      "id": "healthcare-nlp-api",
+      "name": "Healthcare NLP API",
+      "category": "Healthcare",
+      "keywords": [
+        "Google Cloud",
+        "Healthcare NLP API"
+      ]
+    },
+    "**/media_translation_api/*.svg": {
+      "id": "media-translation-api",
+      "name": "Media Translation API",
+      "category": "Media",
+      "keywords": [
+        "Google Cloud",
+        "Media Translation API"
+      ]
+    },
+    "**/recommendations_ai/*.svg": {
+      "id": "recommendations-ai",
+      "name": "Recommendations AI",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Recommendations AI"
+      ]
+    },
+    "**/retail_api/*.svg": {
+      "id": "retail-api",
+      "name": "Retail API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Retail API"
+      ]
+    },
+    "**/speech-to-text/*.svg": {
+      "id": "speech-to-text",
+      "name": "Speech-to-Text",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Speech-to-Text"
+      ]
+    },
+    "**/tensorflow_enterprise/*.svg": {
+      "id": "tensorflow-enterprise",
+      "name": "TensorFlow Enterprise",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "TensorFlow Enterprise"
+      ]
+    },
+    "**/text-to-speech/*.svg": {
+      "id": "text-to-speech",
+      "name": "Text-to-Speech",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Text-to-Speech"
+      ]
+    },
+    "**/vertexai/*.svg": {
+      "id": "vertex-ai",
+      "name": "Vertex AI",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Vertex AI"
+      ]
+    },
+    "**/video_intelligence_api/*.svg": {
+      "id": "video-intelligence-api",
+      "name": "Video Intelligence API",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Video Intelligence API"
+      ]
+    },
+    "**/visual_inspection/*.svg": {
+      "id": "visual-inspection",
+      "name": "Visual Inspection",
+      "category": "AI",
+      "keywords": [
+        "Google Cloud",
+        "Visual Inspection"
+      ]
+    },
+    "**/cloud_for_marketing/*.svg": {
+      "id": "cloud-for-marketing",
+      "name": "Cloud for Marketing",
+      "category": "Applications",
+      "keywords": [
+        "Google Cloud",
+        "Cloud for Marketing"
+      ]
+    },
+    "**/game_servers/*.svg": {
+      "id": "game-servers",
+      "name": "Game Servers",
+      "category": "Applications",
+      "keywords": [
+        "Google Cloud",
+        "Game Servers"
+      ]
+    },
+    "**/app_engine/*.svg": {
+      "id": "app-engine",
+      "name": "App Engine",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "App Engine"
+      ]
+    },
+    "**/bare_metal_solutions/*.svg": {
+      "id": "bare-metal-solutions",
+      "name": "Bare Metal Solutions",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Bare Metal Solutions"
+      ]
+    },
+    "**/batch/*.svg": {
+      "id": "batch",
+      "name": "Batch",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Batch"
+      ]
+    },
+    "**/cloud_functions/*.svg": {
+      "id": "run-functions",
+      "name": "Cloud Run functions",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Run functions"
+      ]
+    },
+    "**/cloud_gpu/*.svg": {
+      "id": "cloud-gpu",
+      "name": "Cloud GPU",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Cloud GPU"
+      ]
+    },
+    "**/cloud_run/*.svg": {
+      "id": "cloud-run",
+      "name": "Cloud Run",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Run"
+      ]
+    },
+    "**/cloud_run_for_anthos/*.svg": {
+      "id": "cloud-run-for-anthos",
+      "name": "Cloud Run for Anthos",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Run for Anthos"
+      ]
+    },
+    "**/cloud_tpu/*.svg": {
+      "id": "cloud-tpu",
+      "name": "Cloud TPU",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Cloud TPU"
+      ]
+    },
+    "**/compute_engine/*.svg": {
+      "id": "compute-engine",
+      "name": "Compute Engine",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Compute Engine"
+      ]
+    },
+    "**/gce_systems_management/*.svg": {
+      "id": "gce-systems-management",
+      "name": "GCE Systems Management",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "GCE Systems Management"
+      ]
+    },
+    "**/kuberun/*.svg": {
+      "id": "kuberun",
+      "name": "KubeRun",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "KubeRun"
+      ]
+    },
+    "**/quantum_engine/*.svg": {
+      "id": "quantum-engine",
+      "name": "Quantum Engine",
+      "category": "Compute",
+      "keywords": [
+        "Google Cloud",
+        "Quantum Engine"
+      ]
+    },
+    "**/artifact_registry/*.svg": {
+      "id": "artifact-registry",
+      "name": "Artifact Registry",
+      "category": "Containers",
+      "keywords": [
+        "Google Cloud",
+        "Artifact Registry"
+      ]
+    },
+    "**/container_optimized_os/*.svg": {
+      "id": "container-optimized-os",
+      "name": "Container-Optimized OS",
+      "category": "Containers",
+      "keywords": [
+        "Google Cloud",
+        "Container-Optimized OS"
+      ]
+    },
+    "**/container_registry/*.svg": {
+      "id": "container-registry",
+      "name": "Container Registry",
+      "category": "Containers",
+      "keywords": [
+        "Google Cloud",
+        "Container Registry"
+      ]
+    },
+    "**/google_kubernetes_engine/*.svg": {
+      "id": "gke",
+      "name": "Google Kubernetes Engine",
+      "category": "Containers",
+      "keywords": [
+        "Google Cloud",
+        "Google Kubernetes Engine"
+      ]
+    },
+    "**/analytics_hub/*.svg": {
+      "id": "analytics-hub",
+      "name": "Analytics Hub",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Analytics Hub"
+      ]
+    },
+    "**/bigquery/*.svg": {
+      "id": "bigquery",
+      "name": "BigQuery",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "BigQuery"
+      ]
+    },
+    "**/cloud_composer/*.svg": {
+      "id": "cloud-composer",
+      "name": "Cloud Composer",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Composer"
+      ]
+    },
+    "**/cloud_data_fusion/*.svg": {
+      "id": "cloud-data-fusion",
+      "name": "Cloud Data Fusion",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Data Fusion"
+      ]
+    },
+    "**/data_catalog/*.svg": {
+      "id": "data-catalog",
+      "name": "Data Catalog",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data Catalog"
+      ]
+    },
+    "**/data_labeling/*.svg": {
+      "id": "data-labeling",
+      "name": "Data Labeling",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data Labeling"
+      ]
+    },
+    "**/data_layers/*.svg": {
+      "id": "data-layers",
+      "name": "Data Layers",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data Layers"
+      ]
+    },
+    "**/data_qna/*.svg": {
+      "id": "data-qna",
+      "name": "Data QnA",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data QnA"
+      ]
+    },
+    "**/data_studio/*.svg": {
+      "id": "data-studio",
+      "name": "Data Studio",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data Studio"
+      ]
+    },
+    "**/data_transfer/*.svg": {
+      "id": "data-transfer",
+      "name": "Data Transfer",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data Transfer"
+      ]
+    },
+    "**/datalab/*.svg": {
+      "id": "datalab",
+      "name": "Data Lab",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Data Lab"
+      ]
+    },
+    "**/dataplex/*.svg": {
+      "id": "dataplex",
+      "name": "Dataplex",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Dataplex"
+      ]
+    },
+    "**/datapol/*.svg": {
+      "id": "datapol",
+      "name": "Datapol",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Datapol"
+      ]
+    },
+    "**/dataprep/*.svg": {
+      "id": "dataprep",
+      "name": "Dataprep",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Dataprep"
+      ]
+    },
+    "**/dataproc/*.svg": {
+      "id": "dataproc",
+      "name": "Dataproc",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Dataproc"
+      ]
+    },
+    "**/dataproc_metastore/*.svg": {
+      "id": "dataproc-metastore",
+      "name": "Dataproc Metastore",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Dataproc Metastore"
+      ]
+    },
+    "**/datashare/*.svg": {
+      "id": "datashare",
+      "name": "Datashare",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Datashare"
+      ]
+    },
+    "**/datastream/*.svg": {
+      "id": "datastream",
+      "name": "Datastream",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Datastream"
+      ]
+    },
+    "**/dataflow/*.svg": {
+      "id": "dataflow",
+      "name": "Dataflow",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Dataflow"
+      ]
+    },
+    "**/looker/*.svg": {
+      "id": "looker",
+      "name": "Looker",
+      "category": "Data analytics",
+      "keywords": [
+        "Google Cloud",
+        "Looker"
+      ]
+    },
+    "**/alloydb/*.svg": {
+      "id": "alloydb",
+      "name": "Alloydb",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Alloydb"
+      ]
+    },
+    "**/bigtable/*.svg": {
+      "id": "bigtable",
+      "name": "Bigtable",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Bigtable"
+      ]
+    },
+    "**/cloud_spanner/*.svg": {
+      "id": "cloud-spanner",
+      "name": "Cloud Spanner",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Spanner"
+      ]
+    },
+    "**/cloud_sql/*.svg": {
+      "id": "cloud-sql",
+      "name": "Cloud SQL",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Cloud SQL"
+      ]
+    },
+    "**/datastore/*.svg": {
+      "id": "datastore",
+      "name": "Datastore",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Datastore"
+      ]
+    },
+    "**/firestore/*.svg": {
+      "id": "firestore",
+      "name": "Firestore",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Firestore"
+      ]
+    },
+    "**/memorystore/*.svg": {
+      "id": "memorystore",
+      "name": "Memorystore",
+      "category": "Databases",
+      "keywords": [
+        "Google Cloud",
+        "Memorystore"
+      ]
+    },
+    "**/binary_authorization/*.svg": {
+      "id": "binary-authorization",
+      "name": "Binary Authorization",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Binary Authorization"
+      ]
+    },
+    "**/cloud_build/*.svg": {
+      "id": "cloud-build",
+      "name": "Cloud Build",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Build"
+      ]
+    },
+    "**/cloud_code/*.svg": {
+      "id": "cloud-code",
+      "name": "Cloud Code",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Code"
+      ]
+    },
+    "**/cloud_deploy/*.svg": {
+      "id": "cloud-deploy",
+      "name": "Cloud Deploy",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Deploy"
+      ]
+    },
+    "**/cloud_deployment_manager/*.svg": {
+      "id": "cloud-deployment-manager",
+      "name": "Cloud Deployment Manager",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Deployment Manager"
+      ]
+    },
+    "**/cloud_shell/*.svg": {
+      "id": "cloud-shell",
+      "name": "Cloud Shell",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Shell"
+      ]
+    },
+    "**/cloud_test_lab/*.svg": {
+      "id": "cloud-test-lab",
+      "name": "Cloud Test Lab",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Test Lab"
+      ]
+    },
+    "**/debugger/*.svg": {
+      "id": "debugger",
+      "name": "Debugger",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Debugger"
+      ]
+    },
+    "**/developer_portal/*.svg": {
+      "id": "developer-portal",
+      "name": "Developer Portal",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Developer Portal"
+      ]
+    },
+    "**/tools_for_powershell/*.svg": {
+      "id": "tools-for-powershell",
+      "name": "Tools for PowerShell",
+      "category": "DevOps",
+      "keywords": [
+        "Google Cloud",
+        "Tools for PowerShell"
+      ]
+    },
+    "**/administration/*.svg": {
+      "id": "administration",
+      "name": "Administration",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Administration"
+      ]
+    },
+    "**/advanced_solutions_lab/*.svg": {
+      "id": "advanced-solutions-lab",
+      "name": "Advanced Solutions Lab",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Advanced Solutions Lab"
+      ]
+    },
+    "**/catalog/*.svg": {
+      "id": "catalog",
+      "name": "Catalog",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Catalog"
+      ]
+    },
+    "**/cloud_generic/*.svg": {
+      "id": "cloud-generic",
+      "name": "Cloud Generic",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Generic"
+      ]
+    },
+    "**/early_access_center/*.svg": {
+      "id": "early-access-center",
+      "name": "Early Access Center",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Early Access Center"
+      ]
+    },
+    "**/home/*.svg": {
+      "id": "home",
+      "name": "Home",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Home"
+      ]
+    },
+    "**/launcher/*.svg": {
+      "id": "launcher",
+      "name": "Launcher",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Launcher"
+      ]
+    },
+    "**/my_cloud/*.svg": {
+      "id": "my-cloud",
+      "name": "My Cloud",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "My Cloud"
+      ]
+    },
+    "**/onboarding/*.svg": {
+      "id": "onboarding",
+      "name": "Onboarding",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Onboarding"
+      ]
+    },
+    "**/partner_portal/*.svg": {
+      "id": "partner-portal",
+      "name": "Partner Portal",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Partner Portal"
+      ]
+    },
+    "**/producer_portal/*.svg": {
+      "id": "producer-portal",
+      "name": "Producer Portal",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Producer Portal"
+      ]
+    },
+    "**/project/*.svg": {
+      "id": "project",
+      "name": "Project",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Project"
+      ]
+    },
+    "**/release_notes/*.svg": {
+      "id": "release-notes",
+      "name": "Release Notes",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Release Notes"
+      ]
+    },
+    "**/support/*.svg": {
+      "id": "support",
+      "name": "Support",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "Support"
+      ]
+    },
+    "**/user_preferences/*.svg": {
+      "id": "user-preferences",
+      "name": "User Preferences",
+      "category": "General",
+      "keywords": [
+        "Google Cloud",
+        "User Preferences"
+      ]
+    },
+    "**/cloud_healthcare_api/*.svg": {
+      "id": "cloud-healthcare-api",
+      "name": "Cloud Healthcare API",
+      "category": "Healthcare",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Healthcare API"
+      ]
+    },
+    "**/genomics/*.svg": {
+      "id": "genomics",
+      "name": "Genomics",
+      "category": "Healthcare",
+      "keywords": [
+        "Google Cloud",
+        "Genomics"
+      ]
+    },
+    "**/anthos/*.svg": {
+      "id": "anthos",
+      "name": "Anthos",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "Anthos"
+      ]
+    },
+    "**/anthos_config_management/*.svg": {
+      "id": "anthos-config-management",
+      "name": "Anthos Config Management",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "Anthos Config Management"
+      ]
+    },
+    "**/anthos_service_mesh/*.svg": {
+      "id": "anthos-service-mesh",
+      "name": "Anthos Service Mesh",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "Anthos Service Mesh"
+      ]
+    },
+    "**/gke_on-prem/*.svg": {
+      "id": "gke-on-prem",
+      "name": "GKE on-prem",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "GKE on-prem"
+      ]
+    },
+    "**/vmware_engine/*.svg": {
+      "id": "vmware-engine",
+      "name": "VMware Engine",
+      "category": "Hybrid and multicloud",
+      "keywords": [
+        "Google Cloud",
+        "VMware Engine"
+      ]
+    },
+    "**/iot_core/*.svg": {
+      "id": "iot-core",
+      "name": "IoT Core",
+      "category": "IoT",
+      "keywords": [
+        "Google Cloud",
+        "IoT Core"
+      ]
+    },
+    "**/iot_edge/*.svg": {
+      "id": "iot-edge",
+      "name": "IoT Edge",
+      "category": "IoT",
+      "keywords": [
+        "Google Cloud",
+        "IoT Edge"
+      ]
+    },
+    "**/asset_inventory/*.svg": {
+      "id": "asset-inventory",
+      "name": "Asset Inventory",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Asset Inventory"
+      ]
+    },
+    "**/billing/*.svg": {
+      "id": "billing",
+      "name": "Billing",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Billing"
+      ]
+    },
+    "**/cloud_asset_inventory/*.svg": {
+      "id": "cloud-asset-inventory",
+      "name": "Cloud Asset Inventory",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Asset Inventory"
+      ]
+    },
+    "**/cloud_ops/*.svg": {
+      "id": "cloud-ops",
+      "name": "Cloud Operations",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Operations"
+      ]
+    },
+    "**/configuration_management/*.svg": {
+      "id": "configuration-management",
+      "name": "Configuration Management",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Configuration Management"
+      ]
+    },
+    "**/free_trial/*.svg": {
+      "id": "free-trial",
+      "name": "Free Trial",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Free Trial"
+      ]
+    },
+    "**/os_configuration_management/*.svg": {
+      "id": "os-configuration-management",
+      "name": "OS Configuration Management",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "OS Configuration Management"
+      ]
+    },
+    "**/os_inventory_management/*.svg": {
+      "id": "os-inventory-management",
+      "name": "OS Inventory Management",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "OS Inventory Management"
+      ]
+    },
+    "**/os_patch_management/*.svg": {
+      "id": "os-patch-management",
+      "name": "OS Patch Management",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "OS Patch Management"
+      ]
+    },
+    "**/quotas/*.svg": {
+      "id": "quotas",
+      "name": "Quotas",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Quotas"
+      ]
+    },
+    "**/runtime_config/*.svg": {
+      "id": "runtime-config",
+      "name": "Runtime Config",
+      "category": "Management",
+      "keywords": [
+        "Google Cloud",
+        "Runtime Config"
+      ]
+    },
+    "**/google_maps_platform/*.svg": {
+      "id": "google-maps-platform",
+      "name": "Google Maps Platform",
+      "category": "Maps",
+      "keywords": [
+        "Google Cloud",
+        "Google Maps Platform"
+      ]
+    },
+    "**/cloud_healthcare_marketplace/*.svg": {
+      "id": "cloud-healthcare-marketplace",
+      "name": "Cloud Healthcare Marketplace",
+      "category": "Marketplace",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Healthcare Marketplace"
+      ]
+    },
+    "**/financial_services_marketplace/*.svg": {
+      "id": "financial-services-marketplace",
+      "name": "Financial Services Marketplace",
+      "category": "Marketplace",
+      "keywords": [
+        "Google Cloud",
+        "Financial Services Marketplace"
+      ]
+    },
+    "**/google_cloud_marketplace/*.svg": {
+      "id": "google-cloud-marketplace",
+      "name": "Google Cloud Marketplace",
+      "category": "Marketplace",
+      "keywords": [
+        "Google Cloud",
+        "Google Cloud Marketplace"
+      ]
+    },
+    "**/cloud_media_edge/*.svg": {
+      "id": "cloud-media-edge",
+      "name": "Cloud Media Edge",
+      "category": "Media",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Media Edge"
+      ]
+    },
+    "**/stream_suite/*.svg": {
+      "id": "stream-suite",
+      "name": "Stream Suite",
+      "category": "Media",
+      "keywords": [
+        "Google Cloud",
+        "Stream Suite"
+      ]
+    },
+    "**/cloud_scheduler/*.svg": {
+      "id": "cloud-scheduler",
+      "name": "Cloud Scheduler",
+      "category": "Messaging",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Scheduler"
+      ]
+    },
+    "**/cloud_tasks/*.svg": {
+      "id": "cloud-tasks",
+      "name": "Cloud Tasks",
+      "category": "Messaging",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Tasks"
+      ]
+    },
+    "**/connectors/*.svg": {
+      "id": "connectors",
+      "name": "Connectors",
+      "category": "Messaging",
+      "keywords": [
+        "Google Cloud",
+        "Connectors"
+      ]
+    },
+    "**/eventarc/*.svg": {
+      "id": "eventarc",
+      "name": "Eventarc",
+      "category": "Messaging",
+      "keywords": [
+        "Google Cloud",
+        "Eventarc"
+      ]
+    },
+    "**/pubsub/*.svg": {
+      "id": "pub-sub",
+      "name": "Pub/Sub",
+      "category": "Messaging",
+      "keywords": [
+        "Google Cloud",
+        "Pub/Sub"
+      ]
+    },
+    "**/workflows/*.svg": {
+      "id": "workflows",
+      "name": "Workflows",
+      "category": "Messaging",
+      "keywords": [
+        "Google Cloud",
+        "Workflows"
+      ]
+    },
+    "**/database_migration_service/*.svg": {
+      "id": "database-migration-service",
+      "name": "Database Migration Service",
+      "category": "Migration",
+      "keywords": [
+        "Google Cloud",
+        "Database Migration Service"
+      ]
+    },
+    "**/migrate_for_anthos/*.svg": {
+      "id": "migrate-for-anthos",
+      "name": "Migrate for Anthos",
+      "category": "Migration",
+      "keywords": [
+        "Google Cloud",
+        "Migrate for Anthos"
+      ]
+    },
+    "**/migrate_for_compute_engine/*.svg": {
+      "id": "migrate-for-compute-engine",
+      "name": "Migrate for Compute Engine",
+      "category": "Migration",
+      "keywords": [
+        "Google Cloud",
+        "Migrate for Compute Engine"
+      ]
+    },
+    "**/api/*.svg": {
+      "id": "api",
+      "name": "API",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "API"
+      ]
+    },
+    "**/api_analytics/*.svg": {
+      "id": "api-analytics",
+      "name": "API Analytics",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "API Analytics"
+      ]
+    },
+    "**/api_monetization/*.svg": {
+      "id": "api-monetization",
+      "name": "API Monetization",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "API Monetization"
+      ]
+    },
+    "**/apigee_api_platform/*.svg": {
+      "id": "apigee-api-platform",
+      "name": "Apigee API Platform",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Apigee API Platform"
+      ]
+    },
+    "**/apigee_sense/*.svg": {
+      "id": "apigee-sense",
+      "name": "Apigee Sense",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Apigee Sense"
+      ]
+    },
+    "**/cloud_api_gateway/*.svg": {
+      "id": "cloud-api-gateway",
+      "name": "API Gateway",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "API Gateway"
+      ]
+    },
+    "**/cloud_apis/*.svg": {
+      "id": "cloud-apis",
+      "name": "Cloud APIs",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud APIs"
+      ]
+    },
+    "**/cloud_cdn/*.svg": {
+      "id": "cloud-cdn",
+      "name": "Cloud CDN",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud CDN"
+      ]
+    },
+    "**/cloud_dns/*.svg": {
+      "id": "cloud-dns",
+      "name": "Cloud DNS",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud DNS"
+      ]
+    },
+    "**/cloud_domains/*.svg": {
+      "id": "cloud-domains",
+      "name": "Cloud Domains",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Domains"
+      ]
+    },
+    "**/cloud_endpoints/*.svg": {
+      "id": "cloud-endpoints",
+      "name": "Cloud Endpoints",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Endpoints"
+      ]
+    },
+    "**/cloud_external_ip_addresses/*.svg": {
+      "id": "cloud-external-ip-addresses",
+      "name": "Cloud External IP Addresses",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud External IP Addresses"
+      ]
+    },
+    "**/cloud_firewall_rules/*.svg": {
+      "id": "cloud-firewall-rules",
+      "name": "Cloud Firewall Rules",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Firewall Rules"
+      ]
+    },
+    "**/cloud_interconnect/*.svg": {
+      "id": "cloud-interconnect",
+      "name": "Cloud Interconnect",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Interconnect"
+      ]
+    },
+    "**/cloud_load_balancing/*.svg": {
+      "id": "load-balancing",
+      "name": "Cloud Load Balancing",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Load Balancing"
+      ]
+    },
+    "**/cloud_nat/*.svg": {
+      "id": "cloud-nat",
+      "name": "Cloud NAT",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud NAT"
+      ]
+    },
+    "**/cloud_network/*.svg": {
+      "id": "cloud-network",
+      "name": "Cloud Network",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Network"
+      ]
+    },
+    "**/cloud_routes/*.svg": {
+      "id": "cloud-routes",
+      "name": "Cloud Routes",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Routes"
+      ]
+    },
+    "**/cloud_router/*.svg": {
+      "id": "cloud-router",
+      "name": "Cloud Router",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Router"
+      ]
+    },
+    "**/cloud_vpn/*.svg": {
+      "id": "cloud-vpn",
+      "name": "Cloud VPN",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Cloud VPN"
+      ]
+    },
+    "**/connectivity_test/*.svg": {
+      "id": "connectivity-test",
+      "name": "Connectivity Test",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Connectivity Test"
+      ]
+    },
+    "**/network_connectivity_center/*.svg": {
+      "id": "network-connectivity-center",
+      "name": "Network Connectivity Center",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Network Connectivity Center"
+      ]
+    },
+    "**/network_intelligence_center/*.svg": {
+      "id": "network-intelligence-center",
+      "name": "Network Intelligence Center",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Network Intelligence Center"
+      ]
+    },
+    "**/network_security/*.svg": {
+      "id": "network-security",
+      "name": "Network Security",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Network Security"
+      ]
+    },
+    "**/network_tiers/*.svg": {
+      "id": "network-tiers",
+      "name": "Network Tiers",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Network Tiers"
+      ]
+    },
+    "**/network_topology/*.svg": {
+      "id": "network-topology",
+      "name": "Network Topology",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Network Topology"
+      ]
+    },
+    "**/partner_interconnect/*.svg": {
+      "id": "partner-interconnect",
+      "name": "Partner Interconnect",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Partner Interconnect"
+      ]
+    },
+    "**/premium_network_tier/*.svg": {
+      "id": "premium-network-tier",
+      "name": "Premium Network Tier",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Premium Network Tier"
+      ]
+    },
+    "**/private_connectivity/*.svg": {
+      "id": "private-connectivity",
+      "name": "Private Connectivity",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Private Connectivity"
+      ]
+    },
+    "**/private_service_connect/*.svg": {
+      "id": "private-service-connect",
+      "name": "Private Service Connect",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Private Service Connect"
+      ]
+    },
+    "**/service_discovery/*.svg": {
+      "id": "service-discovery",
+      "name": "Service Discovery",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Service Discovery"
+      ]
+    },
+    "**/standard_network_tier/*.svg": {
+      "id": "standard-network-tier",
+      "name": "Standard Network Tier",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Standard Network Tier"
+      ]
+    },
+    "**/traffic_director/*.svg": {
+      "id": "traffic-director",
+      "name": "Traffic Director",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Traffic Director"
+      ]
+    },
+    "**/virtual_private_cloud/*.svg": {
+      "id": "virtual-private-cloud",
+      "name": "Virtual Private Cloud",
+      "category": "Networking",
+      "keywords": [
+        "Google Cloud",
+        "Virtual Private Cloud"
+      ]
+    },
+    "**/cloud_audit_logs/*.svg": {
+      "id": "cloud-audit-logs",
+      "name": "Cloud Audit Logs",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Audit Logs"
+      ]
+    },
+    "**/cloud_logging/*.svg": {
+      "id": "cloud-logging",
+      "name": "Cloud Logging",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Logging"
+      ]
+    },
+    "**/cloud_monitoring/*.svg": {
+      "id": "monitoring",
+      "name": "Cloud Monitoring",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Monitoring"
+      ]
+    },
+    "**/error_reporting/*.svg": {
+      "id": "error-reporting",
+      "name": "Error Reporting",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Error Reporting"
+      ]
+    },
+    "**/performance_dashboard/*.svg": {
+      "id": "performance-dashboard",
+      "name": "Performance Dashboard",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Performance Dashboard"
+      ]
+    },
+    "**/profiler/*.svg": {
+      "id": "profiler",
+      "name": "Profiler",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Profiler"
+      ]
+    },
+    "**/stackdriver/*.svg": {
+      "id": "stackdriver",
+      "name": "Stackdriver",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Stackdriver"
+      ]
+    },
+    "**/trace/*.svg": {
+      "id": "trace",
+      "name": "Trace",
+      "category": "Observability",
+      "keywords": [
+        "Google Cloud",
+        "Trace"
+      ]
+    },
+    "**/access_context_manager/*.svg": {
+      "id": "access-context-manager",
+      "name": "Access Context Manager",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Access Context Manager"
+      ]
+    },
+    "**/assured_workloads/*.svg": {
+      "id": "assured-workloads",
+      "name": "Assured Workloads",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Assured Workloads"
+      ]
+    },
+    "**/beyondcorp/*.svg": {
+      "id": "beyondcorp",
+      "name": "Beyondcorp",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Beyondcorp"
+      ]
+    },
+    "**/certificate_authority_service/*.svg": {
+      "id": "certificate-authority-service",
+      "name": "Certificate Authority Service",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Certificate Authority Service"
+      ]
+    },
+    "**/certificate_manager/*.svg": {
+      "id": "certificate-manager",
+      "name": "Certificate Manager",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Certificate Manager"
+      ]
+    },
+    "**/cloud_armor/*.svg": {
+      "id": "cloud-armor",
+      "name": "Cloud Armor",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Armor"
+      ]
+    },
+    "**/cloud_ekm/*.svg": {
+      "id": "cloud-ekm",
+      "name": "Cloud EKM",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Cloud EKM"
+      ]
+    },
+    "**/cloud_hsm/*.svg": {
+      "id": "cloud-hsm",
+      "name": "Cloud HSM",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Cloud HSM"
+      ]
+    },
+    "**/cloud_ids/*.svg": {
+      "id": "cloud-ids",
+      "name": "Cloud IDS",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Cloud IDS"
+      ]
+    },
+    "**/cloud_security_scanner/*.svg": {
+      "id": "cloud-security-scanner",
+      "name": "Cloud Security Scanner",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Security Scanner"
+      ]
+    },
+    "**/data_loss_prevention_api/*.svg": {
+      "id": "data-loss-prevention-api",
+      "name": "Data Loss Prevention API",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Data Loss Prevention API"
+      ]
+    },
+    "**/identity-aware_proxy/*.svg": {
+      "id": "identity-aware-proxy",
+      "name": "Identity-Aware Proxy",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Identity-Aware Proxy"
+      ]
+    },
+    "**/identity_and_access_management/*.svg": {
+      "id": "identity-and-access-management",
+      "name": "Identity and Access Management",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Identity and Access Management"
+      ]
+    },
+    "**/identity_platform/*.svg": {
+      "id": "identity-platform",
+      "name": "Identity Platform",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Identity Platform"
+      ]
+    },
+    "**/key_access_justifications/*.svg": {
+      "id": "key-access-justifications",
+      "name": "Key Access Justifications",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Key Access Justifications"
+      ]
+    },
+    "**/key_management_service/*.svg": {
+      "id": "key-management-service",
+      "name": "Key Management Service",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Key Management Service"
+      ]
+    },
+    "**/permissions/*.svg": {
+      "id": "permissions",
+      "name": "Permissions",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Permissions"
+      ]
+    },
+    "**/phishing_protection/*.svg": {
+      "id": "phishing-protection",
+      "name": "Phishing Protection",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Phishing Protection"
+      ]
+    },
+    "**/policy_analyzer/*.svg": {
+      "id": "policy-analyzer",
+      "name": "Policy Analyzer",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Policy Analyzer"
+      ]
+    },
+    "**/risk_manager/*.svg": {
+      "id": "risk-manager",
+      "name": "Risk Manager",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Risk Manager"
+      ]
+    },
+    "**/secret_manager/*.svg": {
+      "id": "secret-manager",
+      "name": "Secret Manager",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Secret Manager"
+      ]
+    },
+    "**/security/*.svg": {
+      "id": "security",
+      "name": "Security",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Security"
+      ]
+    },
+    "**/security_command_center/*.svg": {
+      "id": "security-command-center",
+      "name": "Security Command Center",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Security Command Center"
+      ]
+    },
+    "**/security_health_advisor/*.svg": {
+      "id": "security-health-advisor",
+      "name": "Security Health Advisor",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Security Health Advisor"
+      ]
+    },
+    "**/security_key_enforcement/*.svg": {
+      "id": "security-key-enforcement",
+      "name": "Security Key Enforcement",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Security Key Enforcement"
+      ]
+    },
+    "**/web_risk/*.svg": {
+      "id": "web-risk",
+      "name": "Web Risk",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Web Risk"
+      ]
+    },
+    "**/web_security_scanner/*.svg": {
+      "id": "web-security-scanner",
+      "name": "Web Security Scanner",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Web Security Scanner"
+      ]
+    },
+    "**/workload_identity_pool/*.svg": {
+      "id": "workload-identity-pool",
+      "name": "Workload Identity Pool",
+      "category": "Security",
+      "keywords": [
+        "Google Cloud",
+        "Workload Identity Pool"
+      ]
+    },
+    "**/cloud_storage/*.svg": {
+      "id": "cloud-storage",
+      "name": "Cloud Storage",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "Cloud Storage"
+      ]
+    },
+    "**/filestore/*.svg": {
+      "id": "filestore",
+      "name": "Filestore",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "Filestore"
+      ]
+    },
+    "**/local_ssd/*.svg": {
+      "id": "local-ssd",
+      "name": "Local SSD",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "Local SSD"
+      ]
+    },
+    "**/persistent_disk/*.svg": {
+      "id": "persistent-disk",
+      "name": "Persistent Disk",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "Persistent Disk"
+      ]
+    },
+    "**/transfer/*.svg": {
+      "id": "transfer",
+      "name": "Transfer",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "Transfer"
+      ]
+    },
+    "**/transfer_appliance/*.svg": {
+      "id": "transfer-appliance",
+      "name": "Transfer Appliance",
+      "category": "Storage",
+      "keywords": [
+        "Google Cloud",
+        "Transfer Appliance"
+      ]
+    },
+    "**/managed_service_for_microsoft_active_directory/*.svg": {
+      "id": "managed-service-for-micro-gukd4e",
+      "name": "Managed Service for Microsoft Active Directory",
+      "category": "Other",
+      "keywords": [
+        "Google Cloud",
+        "Managed Service for Microsoft Active Dir"
+      ]
+    },
+    "**/real-world_insights/*.svg": {
+      "id": "real-world-insights",
+      "name": "Real-world Insights",
+      "category": "Other",
+      "keywords": [
+        "Google Cloud",
+        "Real-world Insights"
+      ]
+    }
+  }
+}

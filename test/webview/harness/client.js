@@ -200,6 +200,8 @@
   const queuedDiagramTreeFailures = new Map();
   const diagramOpenQueue = [];
   const diagramPacks = new Map();
+  const diagramIconSets = new Map();
+  const diagramIconOpenQueue = [];
   const diagramPackOpenQueue = [];
   const diagramExports = [];
   let diagramFileNumber = 0;
@@ -540,7 +542,15 @@
       reply({ ok: false, code: "error", ...failure });
       return;
     }
-    if (message.type.startsWith("diagramPack")) {
+    if (message.type === "diagramIconList") reply({ ok: true, providers: [...diagramIconSets.keys()] });
+    else if (message.type === "diagramIconRead") reply({ ok: true, pack: diagramIconSets.get(message.provider) ?? null });
+    else if (message.type === "diagramIconWrite") { diagramIconSets.set(message.provider, message.pack); reply({ ok: true }); }
+    else if (message.type === "diagramIconDelete") { diagramIconSets.delete(message.provider); reply({ ok: true }); }
+    else if (message.type === "diagramIconOpen") {
+      const inputs = diagramIconOpenQueue.shift();
+      reply(inputs ? { ok: true, inputs } : { ok: false, code: "unsupported" });
+    }
+    else if (message.type.startsWith("diagramPack")) {
       void diagramPackRequest(message).then(reply, (error) => reply({ ok: false, code: error.code || "error", message: error.message }));
     } else if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
       if (!diagramOneDriveSession) {
@@ -867,6 +877,9 @@
     replaceSources: (sources) => { Object.assign(state, sources); },
     queueDiagramOpen: (name, source) => { diagramOpenQueue.push({ name, source }); },
     queueDiagramPackOpen: (name, source, linked = false) => { diagramPackOpenQueue.push({ name, source, linked }); },
+    seedDiagramIcons: (provider, pack) => { diagramIconSets.set(provider, pack); },
+    queueDiagramIconOpen: (inputs) => { diagramIconOpenQueue.push(inputs); },
+    diagramIcons: () => [...diagramIconSets.entries()],
     seedDiagramPacks,
     diagramPacks: () => [...diagramPacks].map(([name, entry]) => ({ name, source: entry.source, linked: entry.linked })),
     writeDiagramPackExternally: (name, source) => {

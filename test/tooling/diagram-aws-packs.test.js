@@ -91,8 +91,9 @@ test('the AWS mapping is valid, versioned and gives unique names, categories and
       assert.ok(fields.keywords.includes(pattern.includes('/Arch_') ? 'service' : 'resource'));
     }
   }
-  assert.deepEqual([...categories].sort(), ['AI', 'Analytics', 'Compute', 'Containers', 'Databases', 'Integration', 'Management', 'Networking', 'Other', 'Security', 'Storage']);
-  assert.deepEqual([...used].sort(), [...categories].filter(category => category !== 'Other').sort());
+  assert.deepEqual([...categories].sort(), ['AI', 'Analytics', 'Applications', 'Blockchain', 'Compute', 'Containers', 'Databases', 'DevOps', 'Games',
+    'General', 'Integration', 'IoT', 'Management', 'Media', 'Migration', 'Networking', 'Other', 'Quantum', 'Satellite', 'Security', 'Storage', 'Support', 'Web']);
+  assert.deepEqual([...used].sort(), ['AI', 'Analytics', 'Compute', 'Containers', 'Databases', 'General', 'Integration', 'Management', 'Networking', 'Security', 'Storage']);
   for (const [file, [id, name, category]] of Object.entries(services)) {
     const fields = map.mapping[`**/${file.split('/').at(-1)}`];
     assert.deepEqual([fields?.id, fields?.name, fields?.category], [id, name, category], file);
@@ -120,7 +121,7 @@ test('the AWS guide command converts official 48px filenames, installs packs and
   for (const [file] of Object.entries(services)) put(input, officialPath(file), synthetic(file));
   const categoryFolders = new Map([
     ['AI', 'Artificial-Intelligence'], ['Analytics', 'Analytics'], ['Compute', 'Compute'], ['Containers', 'Containers'],
-    ['Databases', 'Databases'], ['Integration', 'Application-Integration'], ['Management', 'Management-Tools'],
+    ['Databases', 'Databases'], ['General', 'General-Icons'], ['Integration', 'Application-Integration'], ['Management', 'Management-Tools'],
     ['Networking', 'Networking-Content-Delivery'], ['Security', 'Security-Identity'], ['Storage', 'Storage'],
   ]);
   for (const [pattern, fields] of explicit) {
@@ -135,9 +136,20 @@ test('the AWS guide command converts official 48px filenames, installs packs and
   const fallbacks = [
     ['Arch_Compute/48/Arch_AWS-Batch_48.svg', 'aws-batch', 'AWS Batch', 'Compute'],
     ['Res_Compute/Res_Amazon-EC2_AMI_48.svg', 'amazon-ec2-ami', 'Amazon EC2 AMI', 'Compute'],
-    ['Arch_Games/48/Arch_Amazon-GameLift-Servers_48.svg', 'amazon-gamelift-servers', 'Amazon GameLift Servers', 'Other'],
-    ['Res_General-Icons/Res_48_Light/Res_User_48_Light.svg', 'user', 'User', 'Other'],
-    ['Arch_Games/48/Arch_48.svg', 'icon', 'Icon', 'Other'],
+    ['Arch_Games/48/Arch_Amazon-GameLift-Servers_48.svg', 'amazon-gamelift-servers', 'Amazon GameLift Servers', 'Games'],
+    ['Res_General-Icons/Res_48_Light/Res_User_48_Light.svg', 'user', 'User', 'General'],
+    ['Arch_Games/48/Arch_48.svg', 'icon', 'Icon', 'Games'],
+    ['Arch_Business-Applications/48/Arch_Amazon-Connect_48.svg', 'amazon-connect', 'Amazon Connect', 'Applications'],
+    ['Arch_Blockchain/48/Arch_Amazon-Managed-Blockchain_48.svg', 'amazon-managed-blockchain', 'Amazon Managed Blockchain', 'Blockchain'],
+    ['Arch_Developer-Tools/48/Arch_AWS-CodeBuild_48.svg', 'aws-codebuild', 'AWS CodeBuild', 'DevOps'],
+    ['Arch_Internet-of-Things/48/Arch_AWS-IoT-Core_48.svg', 'aws-iot-core', 'AWS IoT Core', 'IoT'],
+    ['Arch_Media-Services/48/Arch_AWS-Elemental-MediaConvert_48.svg', 'aws-elemental-mediaconvert', 'AWS Elemental MediaConvert', 'Media'],
+    ['Arch_Migration-Modernization/48/Arch_AWS-Migration-Hub_48.svg', 'aws-migration-hub', 'AWS Migration Hub', 'Migration'],
+    ['Arch_Quantum-Technologies/48/Arch_Amazon-Braket_48.svg', 'amazon-braket', 'Amazon Braket', 'Quantum'],
+    ['Arch_Satellite/48/Arch_AWS-Ground-Station_48.svg', 'aws-ground-station', 'AWS Ground Station', 'Satellite'],
+    ['Arch_Customer-Enablement/48/Arch_AWS-Support_48.svg', 'aws-support', 'AWS Support', 'Support'],
+    ['Arch_Front-End-Web-Mobile/48/Arch_AWS-Amplify_48.svg', 'aws-amplify', 'AWS Amplify', 'Web'],
+    ['Arch_Unknown/48/Arch_Unknown_48.svg', 'unknown', 'Unknown', 'Other'],
   ];
   for (const [file] of fallbacks) put(input, officialPath(file), synthetic(file));
   const guide = read(guidePath);
@@ -194,14 +206,16 @@ test('the AWS guide command converts official 48px filenames, installs packs and
     assert.equal((await manager.add(pack.file, read(path.join(output, pack.file)))).ok, true);
   }
   assert.equal(registry.resolveShape('aws-compute.ec2').name, 'Amazon EC2');
-  assert.ok(registry.shapeGeometry('aws-compute.ec2', 48, 72).paths[0].transform);
+  assert.ok(registry.shapeGeometry('aws-compute.ec2', 48, 72).paths[0].image);
   const { sceneSvg } = await import('../../src/webview/diagram-render.mjs');
   const drawing = { version: 2, id: 'aws', title: 'AWS', tickets: [], pageOrder: ['p1'], pages: { p1: { name: 'Page', objects: {
     a: { kind: 'shape', shape: 'aws-compute.ec2', text: 'EC2', box: [0, 0, 48, 72] },
     b: { kind: 'shape', shape: 'aws-databases.dynamodb-table', text: 'Table', box: [80, 0, 48, 72] },
   }, order: ['a', 'b'] } } };
   const rendered = sceneSvg(drawing, 'p1');
-  assert.equal((rendered.match(/fill="#123456"/g) ?? []).length, 2);
+  const images = [...new Set([...rendered.matchAll(/href="data:image\/svg\+xml;base64,([^"]+)"/g)].map(match => match[1]))];
+  assert.equal(images.length, 2);
+  assert.ok(images.every(encoded => Buffer.from(encoded, 'base64').toString('utf8').includes('fill="#123456"')));
   assert.match(rendered, /EC2/);
   assert.match(rendered, /Table/);
   assert.doesNotMatch(rendered, /not available/);

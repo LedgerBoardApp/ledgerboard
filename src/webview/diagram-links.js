@@ -64,11 +64,18 @@
     const object = page.objects[id];
     if (object?.kind !== "shape") return null;
     const definition = D?.resolveShape?.(object.shape);
-    if (!definition?.geometry?.some((path) => path.icon)) return null;
+    if (!definition?.geometry?.some((path) => path.icon || path.svg)) return null;
     const geometry = D.shapeGeometry?.(object.shape, object.box[2], object.box[3], D.shapeParams?.(object));
     const paths = new Set();
     let bounds = null;
     for (const [index, path] of definition.geometry.entries()) {
+      const image = geometry?.paths[index]?.image;
+      if (path.svg && image) {
+        const { x, y, width, height } = image;
+        bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], x + width), Math.max(bounds[3], y + height)]
+          : [x, y, x + width, y + height];
+        continue;
+      }
       const transform = geometry?.paths[index]?.transform;
       if (!path.icon || !transform) continue;
       paths.add(geometry.paths[index].d);
@@ -259,7 +266,7 @@
       if (icon && record.tag === "path" && attrs?.transform && icon.paths.has(attrs.d) && factor !== 1) {
         attrs = { ...attrs, transform: `translate(${icon.cx} ${icon.cy}) scale(${factor}) translate(${-icon.cx} ${-icon.cy}) ${attrs.transform}` };
       }
-      if (icon && dark && record.attrs?.["data-object-id"] === id) {
+      if (icon && dark && record.attrs?.["data-object-id"] === id && icon.paths.size) {
         const [x, y] = page.objects[id].box;
         const width = (icon.bounds[2] - icon.bounds[0]) * factor * 0.9;
         const height = (icon.bounds[3] - icon.bounds[1]) * factor * 0.9;
@@ -409,7 +416,7 @@
     let linkedCache = null;
     const thumbnails = new Map();
     const reads = new Map();
-    const observed = new WeakMap();
+    let observed = new WeakMap();
     const intersections = new Map();
     let observer = null;
     let paintQueue = Promise.resolve();
@@ -423,6 +430,7 @@
         post({ type, requestId, ...data });
       });
     }
+    if (!landing) root.LedgerBoardDiagramLinksRequest = request;
 
     function handle(message) {
       if (message?.type === "diagramResult" && pending.has(message.requestId)) {
@@ -439,8 +447,9 @@
         void refresh({ fileId: message.fileId });
         return false;
       }
-      if (message?.type === "diagramTreeChanged" && !sampleMode && initialized) {
-        void refresh();
+      if (message?.type === "diagramTreeChanged" && !sampleMode) {
+        root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+        if (initialized) void refresh();
         return false;
       }
       return false;
@@ -589,6 +598,10 @@
     }
 
     function start(identity, { sample = false, poll = false } = {}) {
+      if (!landing) {
+        if (root.LedgerBoardDiagramLinksProject !== identity) root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+        root.LedgerBoardDiagramLinksProject = identity;
+      }
       if (!themeObserver && root.MutationObserver) {
         themeObserver = new root.MutationObserver(() => {
           const dark = prefersDark();
@@ -629,6 +642,10 @@
     }
 
     function reset() {
+      if (!landing) {
+        root.LedgerBoardDiagram?.invalidateProjectIconFragments?.();
+        root.LedgerBoardDiagramLinksProject = null;
+      }
       files.clear();
       cache.clear();
       reads.clear();
@@ -761,7 +778,17 @@
       observer.observe(node);
     }
 
-    return { start, reset, refresh, handle, list, linked, find, source, read, request, set, apply, paint, describe, prefersDark,
+    function invalidatePictures() {
+      thumbnails.clear();
+      observed = new WeakMap();
+      for (const art of root.document.querySelectorAll("[data-diagram-file]")) {
+        const file = files.get(art.dataset.diagramFile);
+        if (file) paint(art, file);
+      }
+    }
+    if (!landing) root.LedgerBoardDiagramLinksInvalidate = invalidatePictures;
+
+    return { start, reset, refresh, handle, list, linked, find, source, read, request, set, apply, paint, describe, prefersDark, invalidatePictures,
       available: () => rootAvailable, folder: () => folderExists, label: () => rootLabel };
   }
 

@@ -11,6 +11,7 @@ import { diagramSource } from './studio-chrome-fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
+const { shapePackFixture } = require('../../fixtures/diagram-fixtures.js');
 
 async function chooseDraftFolder(page) {
   await boardAction(page, '#projectPlaceButton');
@@ -691,14 +692,23 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
   await page.locator('#projectPlaceClose').click();
   await quickAdd(page, 'Exported without folder access');
+  const iconPath = 'diagrams/packs/azure-icons-key-vault.ledgerpack.json';
+  const iconArt = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>';
+  const icon = shapePackFixture('azure-icons', { iconSet: { provider: 'azure', fragment: true },
+    shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'items', size: [112, 104], geometry: [{ svg: iconArt }] }] });
+  await page.evaluate(async ({ path, source }) => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    await store.write((await store.active()).id, path, source);
+  }, { path: iconPath, source: JSON.stringify(icon) });
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
   const files = readStoredZip(await readFile(await download.path()));
-  expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+  expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md', iconPath]);
   expect(files.get('BOARD.md')).toContain('Exported without folder access');
   expect(files.get('KANBAN-HISTORY.md')).toContain('"event":"created"');
+  expect(JSON.parse(files.get(iconPath)).shapes[0].geometry[0].svg).toBe(iconArt);
   expect(model.validateBundleSources(files.get('BOARD.md'), files.get('KANBAN-CONFIG.md'), files.get('KANBAN-HISTORY.md')).cardCount).toBe(1);
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');

@@ -3,8 +3,8 @@
 A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships eight
 built-in packs, and teams can install further packs (cloud provider icons, network symbols, domain
 notations) from local files without changing the renderer, the file format or the editor. A pack
-never contains code, markup or links: every coordinate is a small arithmetic expression over the
-shape's size, so a pack can be validated completely before anything draws it.
+never executes code: coordinates are bounded arithmetic expressions, and an original SVG is shown
+only as an isolated image, never inline in the drawing.
 
 `src/webview/diagram-packs.mjs` implements the registry, the validator and the geometry engine.
 `src/webview/diagram-pack-basic.mjs` holds the built-in packs. `src/webview/diagram-render.mjs`
@@ -12,7 +12,7 @@ draws the result.
 
 ## Installing a pack
 
-1. Open **Diagrams** and choose **Shapes** in the sidebar. Select **Packs…**.
+1. Open **Diagrams** and choose **Shapes** in the sidebar. Select **Shapes and icons**.
 2. Choose **Add pack…** and select a file ending in `.ledgerpack.json`. The Studio validates it
    and shows its name, ID, version, shape count, licence, origin and destination. Nothing is copied
    until you choose **Install pack**. The first five validation errors are shown when a file is
@@ -21,26 +21,38 @@ draws the result.
    file with your repository to share it with the team. It loads in both VS Code and the web app
    when the Studio opens or the folder changes; the web app also refreshes on focus.
 
-The manager lists built-in and installed packs and their status. **Hide from palette** hides a
-pack from the category palette, library search and quick create on this device only; drawings that
-use it still render. **Remove** asks for confirmation and removes the local file (to the trash in
+The manager lists built-in and installed sets with their name, count and a **Show** switch. Turning
+it off hides a set from the category palette, library search and quick create on this device only;
+drawings still render. Version, licence and origin are under **Details**. **Remove** asks for
+confirmation for a manually installed pack and removes the local file (to the trash in
 VS Code, permanently in the web app). Drawings that use it keep their dashed placeholders and
 tooltips; install it again to restore their shapes. A missing-pack notice names every unregistered
 pack an open drawing uses and opens the manager without blocking editing. The file picker can read
 an explicitly chosen local file outside `diagrams/`; pack management never follows links or reaches
 outside the diagrams folder.
 
+For [Azure](packs/azure.md), [AWS](packs/aws.md) and [Google Cloud](packs/google.md), choose
+**Add icons** on the cloud tab and select the vendor ZIP or an unpacked folder. The full set stays
+on this device (browser storage or VS Code global storage); nothing is uploaded. When a drawing
+uses an icon, LedgerBoard shares only that icon as a small pack in `diagrams/packs/`. Another
+computer can open it without the ZIP, including in a project ZIP, a folder, OneDrive or GitHub.
+**Remove icons from this device** removes only the device set and never changes a drawing. A
+project's existing icon wins when a newer device set has different artwork under the same name.
+
 The root `diagrams/packs/` is reserved for pack files. It is hidden from the diagram tree when it
 is empty or holds only `*.ledgerpack.json` entries. An existing folder named `packs` (in any letter
 case) remains a normal diagram folder when it also holds ordinary files or subfolders; its
 diagrams and folders remain usable, and pack files are hidden from the tree. Nested folders such as
-`Team/packs/` are always ordinary diagram folders. Remove managed pack files in **Packs…** before
+`Team/packs/` are always ordinary diagram folders. Remove managed pack files in **Shapes and icons** before
 renaming, moving or deleting a root `packs/` that contains them.
 
 Files are strict UTF-8 without a byte-order mark. A pack is at most 4 MiB; the folder holds at most
-32 pack files and 16 MiB in total. The ID must not collide with a built-in or another valid
+2,048 pack files and 64 MiB in total. The ID must not collide with a built-in or another valid
 installed pack. Built-ins always win; if external files have the same ID, the file that already
 owns it keeps it, otherwise the first filename in natural order wins and the others show a conflict.
+Official project fragments are the exception: one file per used icon can share a provider ID, and
+two different icons cannot overwrite each other. The same icon filename is idempotent; an existing
+project icon is kept if its artwork differs.
 Invalid, oversized and linked entries are never registered. Loading never writes or executes data.
 The host inspects at most 5,000 directory entries if a user folder named `packs` holds unrelated
 files, and reports that limit instead of guessing.
@@ -93,7 +105,7 @@ naming the missing ref.
 | `name`, `version`, `license`, `origin` | Required text, at most 80 characters. `license` and `origin` are the provenance shown to users. |
 | `description` | Optional text, at most 400 characters. |
 | `categories` | 1 to 32 `{id, name}` entries with unique ids. Palettes group shapes by category. |
-| `shapes` | 1 to 512 shapes with unique ids. |
+| `shapes` | 1 to 2,048 shapes with unique ids. |
 
 Unknown fields are rejected at every level, so a typo fails loudly instead of being ignored.
 
@@ -119,7 +131,7 @@ Unknown fields are rejected at every level, so a typo fails loudly instead of be
 
 ### Paths
 
-A path is either a command path or an icon path.
+A path is a command path, an icon path or an original SVG image.
 
 A **command path** is `{ "d": [command, ...] }` with 1 to 160 commands. Each command is an array that
 starts with an absolute SVG command letter. Arguments are numbers or expressions:
@@ -152,6 +164,17 @@ its aspect ratio. Icon data may only use path command letters, digits, signs, de
 exponents, commas and spaces, and is at most 16,384 characters (1 MiB in total per pack). Its stroke
 width is in icon units and is not overridden by the object's stroke width, so pictograms stay crisp.
 
+An **original SVG image** uses `{ "svg": "<svg ...>...</svg>", "frame": { ... }, "tile": false }`.
+The source is preserved as supplied, including gradients, clipping, masks, `use` and styles. It is
+always rendered as an isolated SVG image, never inline; scripts cannot run and external resources
+cannot load. Scripts, event handlers, `foreignObject`, external references, executable styles and
+custom entities are refused. Standard XML entities, repeated IDs and a style element are accepted.
+An optional `tile: true` places a light tile behind dark artwork on a dark canvas. SVG source is at
+most 256 KiB per image and 8 MiB in total per pack; the 4 MiB file cap still applies.
+Local `use` references may draw at most 20,000 expanded elements; cycles and larger expansions are refused.
+An optional `darkSvg` holds the vendor's companion artwork for dark canvases. It is validated and
+rendered as a separate isolated image; the base `svg` remains the light-canvas artwork.
+
 Both kinds accept paint options:
 
 | Option | Meaning |
@@ -182,7 +205,7 @@ From a repository checkout with Node 22, convert a folder of SVG icons you have 
 
 ```shell
 npm run diagram -- pack-from-svg INPUT_DIR OUT_DIR --id PREFIX --name TEXT --license TEXT --origin TEXT
-    [--map MAPPING.json] [--size 64] [--split category|count] [--strict]
+    [--map MAPPING.json] [--size 64] [--split category|count] [--strict] [--paths]
 ```
 
 `--id` is the lowercase pack prefix (for example `cloud`). `--name`, `--license` and `--origin`
@@ -234,11 +257,13 @@ Each icon is one of:
 
 | Status | Meaning |
 | --- | --- |
-| `exact` | The supported artwork was expressed without a known loss. |
-| `approximated` | The icon is included, and the report gives each loss: gradients use the first solid stop by offset; non-uniform arcs become cubic curves; non-uniform stroke widths and unsupported stroke treatments are approximated. |
-| `skipped` | The whole icon is excluded, and the report gives each reason: images, text, filters, masks, clipping, external uses, unknown paint references, no drawable geometry, more than 16 merged paths or a merged path longer than 16,384 characters. |
+| `exact` | The original SVG was preserved without a known loss. |
+| `approximated` | With the optional `--paths` legacy mode, the icon is included and the report gives each loss: gradients use a solid stop; non-uniform arcs and strokes may be approximated. |
+| `skipped` | The whole icon is excluded, and the report gives the reason: for example, no drawable geometry or, with `--paths`, unsupported features. Active or external SVG content fails validation rather than being fetched. |
 
-The parser supports `svg` view boxes and dimensions, groups, paths, rectangles, circles, ellipses,
+By default, the converter preserves safe SVG source exactly, including gradients, masks, clipping,
+styles, entities in titles and repeated IDs. `--paths` opts into the legacy converter: it supports
+`svg` view boxes and dimensions, groups, paths, rectangles, circles, ellipses,
 lines, polylines and polygons; translate, scale, rotate and matrix transforms; fixed colours (hex,
 named or RGB), `fill`, `stroke`, `fill-rule`, simple class selectors and inline style. Internal
 `use` references are supported; external references are never fetched. Adjacent paths with identical
@@ -246,13 +271,14 @@ paint merge into one `d` without changing paint order. With `--strict`, any appr
 icon fails the command and nothing is written. Without it, skipped icons are reported and omitted;
 if none can be converted, only `report.json` is written.
 
-By default, or with `--split count`, a pack is split only when it would exceed 512 shapes, 1 MiB
-of icon data or 32 categories. Count packs keep filename order and use IDs such as `cloud-1`,
+By default, or with `--split count`, a pack is split only when it would exceed 2,048 shapes, 8 MiB
+of original SVG data (1 MiB in `--paths` mode), 32 categories or the 4 MiB pack file cap. Count
+packs keep filename order and use IDs such as `cloud-1`,
 `cloud-2`. With `--split category`, each mapped category gets its own pack when there is more than
 one category (for example `cloud-compute`); a category that exceeds a cap is split further
 (`cloud-compute-1`, `cloud-compute-2`). The pack's own `validatePack` runs on every output before
-anything is written. Install the generated files through [Packs…](#installing-a-pack); the Studio
-still limits its folder to 32 packs.
+anything is written. Install the generated files through [Shapes and icons](#installing-a-pack); the Studio
+still limits its folder to 2,048 packs and 64 MiB.
 
 ## Expression language
 
@@ -387,13 +413,14 @@ Users and teams should install local packs instead; do not bundle a team-specifi
 
 | Limit | Value |
 | --- | --- |
-| Pack size as JSON | 4 MiB (4,194,304 characters of serialised JSON) |
-| Shapes per pack, categories per pack | 512, 32 |
+| Pack size as JSON | 4 MiB (4,194,304 bytes of serialised UTF-8) |
+| Shapes per pack, categories per pack | 2,048, 32 |
 | Paths per shape, commands per path | 16, 160 |
 | Ports, parameters | 32, 8 |
 | Keywords per shape, characters per keyword | 24, 40 |
 | Expression length, tokens, nesting depth | 160 characters, 80 tokens, 12 levels |
 | Icon data per path, per pack | 16,384 characters, 1 MiB |
+| Original SVG data per image, per pack | 256 KiB, 8 MiB |
 | Default size per side | 1 to 4096 |
 | Outline points | 64 |
 | Cached geometries | 1,024 |

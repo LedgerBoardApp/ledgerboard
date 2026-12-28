@@ -399,6 +399,10 @@ import a Mermaid flowchart, and link a diagram to tickets. The Studio works with
 refuses to overwrite a file that changed elsewhere, and makes no network requests. Diagram files are
 independent of the Markdown board.
 
+Add official Azure, AWS and Google Cloud icon ZIPs in the Studio, or choose their unpacked folders.
+The artwork stays exactly as supplied. Sets stay on this device; a drawing shares only the icons it
+uses with its project, so other people can open it without downloading the sets.
+
 The [Diagram Studio guide](docs/diagrams/README.md) covers every feature and keyboard shortcut, and
 the [`.ledgerdraw` format](docs/diagrams/format.md) describes the compact, merge-friendly file
 format. Older `.ledger.json` diagrams open read-only until you upgrade them. Validate, compare,

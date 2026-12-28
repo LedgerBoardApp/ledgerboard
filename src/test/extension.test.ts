@@ -1705,25 +1705,26 @@ suite('Extension Test Suite', function () {
 	test('pack files enforce byte, count and total caps and never overwrite an invalid or oversized file', async () => {
 		await withWorkspace('diagram-pack-count', async (root) => {
 			const store = new DiagramFileStore();
-			for (let index = 0; index < 32; index++) {
+			await vscode.workspace.fs.createDirectory(diagramUri(root, 'packs'));
+			for (let index = 0; index < 2048; index++) {
 				const id = `pack${index}`;
-				await store.writePack(root, `${id}.ledgerpack.json`, JSON.stringify(shapePackFixture(id)));
+				await fs.writeFile(diagramUri(root, `packs/${id}.ledgerpack.json`).fsPath, '{}');
 			}
 			const listing = await store.listPacks(root);
-			assert.equal(listing.count, 32);
-			await rejectsDiagram(store.writePack(root, 'overflow.ledgerpack.json', JSON.stringify(shapePackFixture('overflow'))), 'invalid', /at most 32/);
+			assert.equal(listing.count, 2048);
+			await rejectsDiagram(store.writePack(root, 'overflow.ledgerpack.json', JSON.stringify(shapePackFixture('overflow'))), 'invalid', /at most 2048/);
 			await rejectsDiagram(store.writePack(root, 'large.ledgerpack.json', 'x'.repeat(4 * 1024 * 1024 + 1)), 'invalid', /4 MiB/);
-			assert.equal((await store.listPacks(root)).entries.length, 32);
+			assert.equal((await store.listPacks(root)).entries.length, 2048);
 		});
 		await withWorkspace('diagram-pack-total', async (root) => {
 			const store = new DiagramFileStore();
 			await vscode.workspace.fs.createDirectory(diagramUri(root, 'packs'));
-			for (let index = 0; index < 4; index++) {
+			for (let index = 0; index < 16; index++) {
 				await fs.writeFile(diagramUri(root, `packs/p${index}.ledgerpack.json`).fsPath, Buffer.alloc(4 * 1024 * 1024));
 			}
-			await rejectsDiagram(store.writePack(root, 'extra.ledgerpack.json', JSON.stringify(shapePackFixture('extra'))), 'invalid', /16 MiB/);
-			assert.equal((await store.listPacks(root)).total, 16 * 1024 * 1024);
-			assert.equal((await store.listPacks(root)).entries.length, 4);
+			await rejectsDiagram(store.writePack(root, 'extra.ledgerpack.json', JSON.stringify(shapePackFixture('extra'))), 'invalid', /64 MiB/);
+			assert.equal((await store.listPacks(root)).total, 64 * 1024 * 1024);
+			assert.equal((await store.listPacks(root)).entries.length, 16);
 			await fs.writeFile(diagramUri(root, 'packs/oversized.ledgerpack.json').fsPath, Buffer.alloc(4 * 1024 * 1024 + 1));
 			await rejectsDiagram(store.readPack(root, 'oversized.ledgerpack.json'), 'invalid', /4 MiB/);
 			assert.match((await store.listPacks(root)).entries.find(({ name }) => name === 'oversized.ledgerpack.json')?.error ?? '', /4 MiB/);

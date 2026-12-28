@@ -4887,6 +4887,21 @@
       showToast(classified.message, "warning");
       return;
     }
+    if (classified.kind === "icons") {
+      try {
+        const model = window.LedgerBoardDiagramAssets.loadIconSets();
+        const device = model.createIconDeviceStore({ request: (type, data) => diagramLinks.request(type, data), standalone });
+        const result = await model.addIconSets({ inputs: classified.files, device, progress: ({ current, total, added }) => {
+          if (!added && current % 64 === 0) showToast(`Reading icons: ${current} of ${total}…`);
+        } });
+        for (const item of result) showToast(`Added ${item.count} ${model.iconProviders[item.provider].name} ${item.count === 1 ? 'icon' : 'icons'}${item.skipped
+          ? ` ${item.skipped === 1 ? 'One picture could not be used.' : `${item.skipped} pictures could not be used.`}` : ''}`, "success");
+        diagramLinks.invalidatePictures();
+        diagramEditor?.store.emit("packs");
+        void diagramEditor?.shareIcons?.();
+      } catch (error) { showToast(error.message || "The icon set could not be added.", "error"); }
+      return;
+    }
     if (classified.kind === "diagrams") {
       if (classified.message) showToast(classified.message, "warning");
       await importDiagrams(classified.files, ticket);

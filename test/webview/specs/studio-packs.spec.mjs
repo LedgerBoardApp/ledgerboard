@@ -3,20 +3,31 @@ import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 
 import { authorizeDiagramFolder, installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
+import { makeZip } from '../../fixtures/project-files.js';
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { convertSvg } from '../../../scripts/diagram-svg-pack.mjs';
 import { emptyDiagram } from './studio-panels-fixture.mjs';
 import { openDiagrams, treeItem } from './studio-chrome-fixture.mjs';
+import { chooseFromMenu } from './studio-persistence-helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const { shapePackFixture } = require('../../fixtures/diagram-fixtures.js');
 const source = (id = 'sample', overrides) => JSON.stringify(shapePackFixture(id, overrides));
-const manager = (page) => page.getByRole('dialog', { name: 'Shape packs' });
-const button = (page) => page.getByRole('button', { name: 'Packs…', exact: true });
+const manager = (page) => page.getByRole('dialog', { name: 'Shapes and icons' });
+const button = (page) => page.getByRole('button', { name: 'Shapes and icons', exact: true });
 const palette = (page) => page.locator('#studioLibraryPanel');
 const search = (page) => page.getByRole('searchbox', { name: 'Search shapes' });
+const art = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="g"><stop stop-color="#123456"/></linearGradient><clipPath id="c"><path d="M0 0h18v18H0z"/></clipPath></defs><style>.same{fill:url(#g)}</style><path class="same" clip-path="url(#c)" d="M0 0h18v18H0z"/></svg>';
+const archive = () => makeZip([
+  { name: 'Icons/security/10245-icon-service-Key-Vaults.svg', source: art },
+  { name: 'Icons/other/10245-icon-service-Key-Vaults.svg', source: art },
+]);
+const iconPack = () => shapePackFixture('azure-icons', { name: 'Azure icons', iconSet: { provider: 'azure' },
+  categories: [{ id: 'security', name: 'Security' }], shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'security',
+    keywords: ['key', 'vault'], size: [64, 88], geometry: [{ svg: art }] }] });
 
 async function shapes(page) {
+  if (await palette(page).isVisible()) return;
   const home = page.locator('#studioHome');
   if (await home.isVisible()) {
     const folders = home.getByRole('button', { name: 'Folders', exact: true });
@@ -47,6 +58,145 @@ function drawing(refs = ['network.box', 'other.box']) {
 }
 
 test.describe('Studio shape pack manager', () => {
+  test('adds an Azure ZIP in the app, places and shares just that icon, and exports its original art', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
+    await treeItem(page, 'Quick').click();
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    const chooser = page.waitForEvent('filechooser');
+    await palette(page).getByRole('button', { name: 'Add icons', exact: true }).click();
+    await (await chooser).setFiles({ name: 'azure.zip', mimeType: 'application/zip', buffer: archive() });
+    await expect(page.locator('#toastRegion')).toContainText('Added 1 Azure icon');
+    await expect(palette(page)).toContainText('1 official Azure icon');
+    await search(page).fill('Key Vault');
+    const item = palette(page).locator('[data-section="results"] [data-ref="azure-icons.key-vault"]');
+    await expect(item).toBeVisible();
+    await item.click();
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    await expect(page.locator('#studioScene image')).toHaveAttribute('href', `data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`);
+    await expect(page.locator('#studioScene')).toContainText('Key Vault');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
+      .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    const fragment = await page.evaluate(() => window.ledgerboardHarness.diagramPacks()[0].source);
+    expect(JSON.parse(fragment).shapes[0].geometry[0].svg).toBe(art);
+    await chooseFromMenu(page, 'topbar-share', 'SVG');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.length)).toBe(1);
+    const exported = await page.evaluate(() => window.ledgerboardHarness.diagramExports[0].source);
+    expect(exported).toContain(`data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`);
+    expect(errors).toEqual([]);
+  });
+
+  test('saves the drawing before a failed icon share, warns once and retries after the next edit', async ({ page }) => {
+    const document = emptyDiagram();
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 64, 88], text: 'Key Vault' } };
+    document.pages.p1.order = ['s'];
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(document) }],
+      prepare: async () => page.evaluate((pack) => {
+        window.ledgerboardHarness.seedDiagramIcons('azure', pack);
+        window.ledgerboardHarness.queueDiagramFailure('diagramPackWrite', { message: 'Folder is full.' });
+      }, iconPack()) });
+    await treeItem(page, 'Quick').click();
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    await expect(page.locator('#toastRegion')).toContainText('The drawing is saved, but an icon could not be shared.');
+    await page.evaluate(() => window.LedgerBoardStudio.store.setText('s', 'Changed'));
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramTreeSource('Quick.ledgerdraw'))).toContain('Changed');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
+      .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    expect(errors).toEqual([]);
+  });
+
+  test('a missing official icon has a named placeholder and Add icons shares it back to the project', async ({ page }) => {
+    const document = emptyDiagram();
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const errors = await openDiagrams(page, { seed: [{ path: 'Missing.ledgerdraw', source: writeDiagram(document) }] });
+    await treeItem(page, 'Missing').click();
+    const banner = page.locator('[data-banner="missing-packs"]');
+    await expect(banner).toContainText('1 Azure icon is missing on this computer. Add Microsoft’s icons to see it.');
+    await expect(page.locator('#studioScene [data-unknown-shape="azure-icons.key-vault"]')).toContainText('Key Vault');
+    await page.evaluate((svg) => window.ledgerboardHarness.queueDiagramIconOpen([
+      { provider: 'azure', files: [{ path: 'Icons/security/10245-icon-service-Key-Vaults.svg', source: svg }] },
+    ]), art);
+    await banner.getByRole('button', { name: 'Add icons', exact: true }).click();
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    await expect(banner).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
+      .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    expect(errors).toEqual([]);
+  });
+
+  test('an opened single file uses device icons but does not write a pack beside it', async ({ page }) => {
+    const document = emptyDiagram();
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
+    await page.evaluate((source) => window.ledgerboardHarness.queueDiagramOpen('Single.ledgerdraw', source), writeDiagram(document));
+    await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Open a file…' }).click();
+    await expect(page.getByTestId('topbar-title')).toHaveText('Single');
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    await expect(page.locator('[data-banner="missing-packs"]')).toHaveCount(0);
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramPacks())).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('removing a device icon set is one press and leaves the used project icon and drawing intact', async ({ page }) => {
+    const document = emptyDiagram();
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(document) }],
+      prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
+    await treeItem(page, 'Quick').click();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
+      .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    await openManager(page);
+    await manager(page).getByRole('button', { name: 'Remove icons from this device: Azure icons' }).click();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramIcons())).toEqual([]);
+    await expect(manager(page)).toContainText('Shared in project');
+    await expect(page.locator('#studioAnnouncer')).toContainText('Drawings are unchanged');
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
+      .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    expect(errors).toEqual([]);
+  });
+
+  test('large cloud groups stay collapsed until opened while their icons remain searchable', async ({ page }) => {
+    const pack = iconPack();
+    pack.shapes = Array.from({ length: 50 }, (_, index) => ({ ...pack.shapes[0], id: `icon-${index}`, name: `Icon ${index}` }));
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), pack) });
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    const group = palette(page).locator('[data-section="cloud:azure:Security"]');
+    await expect(group.getByRole('button', { name: 'Security 50 shapes' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(group.locator('[data-nav="item"]')).toHaveCount(0);
+    await search(page).fill('Icon 49');
+    await expect(palette(page).locator('[data-section="results"] [data-ref="azure-icons.icon-49"]')).toBeVisible();
+    await search(page).fill('');
+    await group.getByRole('button', { name: 'Security 50 shapes' }).click();
+    await expect(group.locator('[data-nav="item"]')).toHaveCount(50);
+    expect(errors).toEqual([]);
+  });
+
+  test('an icon ZIP dropped on the landing page is kept on the device and available in the Studio', async ({ page }) => {
+    await page.goto('/?standalone');
+    const accepted = await page.evaluate((base64) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([Uint8Array.from(window.atob(base64), char => char.charCodeAt(0))], 'azure.zip', { type: 'application/zip' }));
+      return document.querySelector('#startHome').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }, archive().toString('base64'));
+    expect(accepted).toBe(false);
+    await expect(page.locator('#toastRegion')).toContainText('Added 1 Azure icon');
+    await page.locator('#landingOpenApp').click();
+    await page.locator('#startDiagramsLink').click();
+    await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+    await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
+    await expect(palette(page)).toBeVisible();
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await search(page).fill('Key Vault');
+    await expect(palette(page).locator('[data-section="results"] [data-ref="azure-icons.key-vault"]')).toBeVisible();
+  });
+
   test('lists provenance and invalid files, and adds only after keyboard confirmation', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }], prepare: async () => {
       await page.evaluate(() => window.ledgerboardHarness.seedDiagramPacks([
@@ -151,7 +301,7 @@ test.describe('Studio shape pack manager', () => {
     await expect(manager(page).locator('[data-pack="azure-networking"]')).toContainText('Installed');
     await expect(guide).toHaveCount(0);
     await expect(manager(page).getByRole('button', { name: 'Add pack…' })).toBeFocused();
-    await manager(page).locator('[data-pack="azure-networking"]').getByRole('checkbox').check();
+    await manager(page).locator('[data-pack="azure-networking"]').getByRole('switch').uncheck();
     await expect(guide).toHaveCount(0);
     await manager(page).locator('[data-pack="azure-networking"]').getByRole('button', { name: 'Remove Pack azure-networking' }).click();
     await page.getByRole('dialog', { name: 'Remove shape pack?' }).getByRole('button', { name: 'Remove' }).click();
@@ -215,7 +365,7 @@ test.describe('Studio shape pack manager', () => {
     await expect(manager(page).locator('[data-pack="aws-networking"]')).toContainText('Installed');
     await expect(guide).toHaveCount(0);
     await expect(manager(page).getByRole('button', { name: 'Add pack…' })).toBeFocused();
-    await manager(page).locator('[data-pack="aws-networking"]').getByRole('checkbox').check();
+    await manager(page).locator('[data-pack="aws-networking"]').getByRole('switch').uncheck();
     await expect(guide).toHaveCount(0);
     await manager(page).locator('[data-pack="aws-networking"]').getByRole('button', { name: 'Remove Pack aws-networking' }).click();
     await page.getByRole('dialog', { name: 'Remove shape pack?' }).getByRole('button', { name: 'Remove' }).click();
@@ -267,23 +417,23 @@ test.describe('Studio shape pack manager', () => {
     await treeItem(page, 'Drawing').click();
     await expect(page.locator('[data-banner="missing-packs"]')).toHaveCount(0);
     await openManager(page);
-    const checkbox = manager(page).locator('[data-pack="sample"]').getByRole('checkbox', { name: 'Hide from palette' });
+    const checkbox = manager(page).locator('[data-pack="sample"]').getByRole('switch', { name: 'Show' });
     await checkbox.focus();
     await page.keyboard.press('Space');
-    await expect(checkbox).toBeChecked();
+    await expect(checkbox).not.toBeChecked();
     await manager(page).getByRole('button', { name: 'Close' }).click();
     await expect(palette(page).locator('[data-section="pack:sample"]')).toHaveCount(0);
     await expect(page.locator('#studioScene [data-unknown-shape]')).toHaveCount(0);
     await search(page).fill('fixture');
     await expect(palette(page).locator('[data-section="results"]')).toContainText('No shapes match');
     await openManager(page);
-    await expect(checkbox).toBeChecked();
+    await expect(checkbox).not.toBeChecked();
     expect(errors).toEqual([]);
   });
 
   test('a generated icon keeps fixed colours and evenodd holes when its object is recoloured', async ({ page }) => {
     const artwork = convertSvg('<svg viewBox="0 0 24 24"><path fill="#123456" stroke="#abcdef" fill-rule="evenodd" d="M0 0h24v24H0z M4 4h16v16H4z"/></svg>',
-      { id: 'hole', name: 'Hole', category: 'items' });
+      { id: 'hole', name: 'Hole', category: 'items', paths: true });
     const pack = shapePackFixture('svg-render', { shapes: [artwork.shape] });
     const document = emptyDiagram();
     document.pages.p1.objects.a = { kind: 'shape', shape: 'svg-render.hole', box: [0, 0, 64, 88], text: 'Hole',

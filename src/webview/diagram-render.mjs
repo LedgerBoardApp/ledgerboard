@@ -1,6 +1,6 @@
 import { has, requireDiagram } from './diagram-document.mjs';
 import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
-import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
+import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef, svgImageUrl } from './diagram-packs.mjs';
 import { symbolOf } from './diagram-catalog.mjs';
 import { distanceToPolyline, isConnector, isNode, nodeBounds, nodeOutline, pointInPolygon, polygonIntersectsBounds, polylineIntersectsBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
 import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds, roundedConnectorPath } from './diagram-routing.mjs';
@@ -484,6 +484,18 @@ function cleanPathElement(path, fill, stroke, style) {
 // pack strokes use the system colour too.
 function packPaths(paths, colours, style, level, seed) {
   return paths.flatMap((path, index) => {
+    if (path.svg) {
+      const image = colours.dark && path.darkImage ? path.darkImage : path.image;
+      const href = svgImageUrl(colours.dark && path.darkSvg ? path.darkSvg : path.svg);
+      const result = [];
+      if (path.tile && colours.dark) { result.push({ tag: 'rect', attrs: {
+        x: String(image.x - 3), y: String(image.y - 3), width: String(image.width + 6), height: String(image.height + 6),
+        rx: '6', fill: '#ffffff', stroke: 'none', 'data-icon-tile': 'true',
+      } }); }
+      result.push({ tag: 'image', attrs: { x: String(image.x), y: String(image.y), width: String(image.width), height: String(image.height),
+        href, preserveAspectRatio: 'xMidYMid meet', 'data-icon-image': 'true', ...(path.opacity !== undefined ? { opacity: String(path.opacity) } : {}) } });
+      return result;
+    }
     const paints = path.transform ? { ...colours, stroke: colours.ink, system: colours.system && colours.ink } : colours;
     const fill = paintOf(path.fill, paints, 'fill');
     const stroke = paintOf(path.stroke, paints, 'stroke');
@@ -555,9 +567,12 @@ function roughLevel(object, ctx) {
 function placeholderChildren(object, ctx, attrs) {
   const [x, y, width, height] = object.box;
   attrs['data-unknown-shape'] = String(object.shape);
+  const names = { 'ai-search': 'Azure AI Search', 'key-vault': 'Key Vault', 'cloud-run': 'Cloud Run', 'pub-sub': 'Pub/Sub', 'gke': 'GKE' };
+  const slug = String(object.shape ?? '').split('.').at(-1);
+  const iconName = /^(?:azure|aws|google)-icons\./.test(object.shape) ? names[slug] ?? slug.replace(/-/g, ' ').replace(/\b[a-z]/g, value => value.toUpperCase()) : '?';
   const label = ctx.legacy
-    ? legacyLabel(object.text || '?', x + width / 2, y + height / 2, object, ctx.theme)
-    : boxLabel(object.text || '?', { x, y, width, height }, object, shapeText, object.style?.textColor ?? ctx.theme.text, ctx);
+    ? legacyLabel(object.text || iconName, x + width / 2, y + height / 2, object, ctx.theme)
+    : boxLabel(object.text || iconName, { x, y, width, height }, object, shapeText, object.style?.textColor ?? ctx.theme.text, ctx);
   return [
     { tag: 'title', text: `Shape ${object.shape} is not available` },
     { tag: 'rect', attrs: {
@@ -585,6 +600,7 @@ function nodeChildren(id, object, ctx, attrs) {
       fill: style.fill ?? preset.fill ?? (definition?.pack === 'cloud-boundaries' ? theme.boundaryFill : undefined) ?? theme.fill,
       stroke: style.stroke ?? preset.stroke ?? theme.stroke,
       system: ctx.forced ? theme.stroke : undefined,
+      dark: theme.background === darkTheme.background,
     };
     colours.ink = glyphInk(colours.fill, colours.stroke, ctx.forced);
     fill = colours.fill;
@@ -618,7 +634,7 @@ function nodeChildren(id, object, ctx, attrs) {
   }
   const colour = ctx.forced
     ? (hexColour.test(fill) ? contrastingText(fill) : theme.text)
-    : style.textColor ?? definition?.style?.textColor ?? readableText(fill, theme.text);
+    : style.textColor ?? definition?.style?.textColor ?? (definition?.geometry?.some(path => path.svg) ? theme.text : readableText(fill, theme.text));
   if (object.kind === 'text') {
     // Text with a visible background gets a small inset so it does not touch the border.
     const inset = has(style, 'fill') || has(style, 'stroke') ? Math.min(4, width / 4, height / 4) : 0;
@@ -1723,9 +1739,10 @@ function escapeXml(value) {
 
 export function serializeElement(element) {
   const attrs = Object.entries(element.attrs ?? {}).map(([key, value]) => ` ${key}="${escapeXml(value)}"`).join('');
+  const compatibility = element.tag === 'image' && element.attrs?.href ? ` xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="${escapeXml(element.attrs.href)}"` : '';
   const content = (element.text !== undefined ? escapeXml(element.text) : '')
     + (element.children ?? []).map(serializeElement).join('');
-  return `<${element.tag}${attrs}>${content}</${element.tag}>`;
+  return `<${element.tag}${attrs}${compatibility}>${content}</${element.tag}>`;
 }
 
 function pageOf(document, pageId) {

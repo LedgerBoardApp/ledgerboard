@@ -3358,7 +3358,8 @@
       },
       async stat(handle) {
         const kind = packHandleKind(handle);
-        return { kind, size: kind === "file" ? (await handle.getFile()).size : 0 };
+        const file = kind === "file" ? await handle.getFile() : null;
+        return { kind, size: file?.size ?? 0, ...(file ? { modified: file.lastModified } : {}) };
       },
       read: readDiagramHandle,
       async write(folder, name, source) {
@@ -3443,7 +3444,7 @@
     if (entry.type !== "folder" || entry.path.includes("/") || !diagramTreeRules().isPackFolderName(entry.name)) return;
     for await (const child of entry.handle.values()) {
       if (diagramTreeRules().isPackFileName(child.name)) {
-        throw new DiagramFileError("packs holds shape packs. Use Packs… to remove them before changing this folder.", "unmanaged");
+        throw new DiagramFileError("packs holds shape packs. Use Shapes and icons to remove them before changing this folder.", "unmanaged");
       }
     }
   }
@@ -3979,7 +3980,8 @@
   }
 
   async function diagramRequest(message) {
-    if (projectResumeWork && ["diagramList", "diagramLinks", "diagramTree", "diagramRoute"].includes(message.type)) await projectResumeWork;
+    if (projectResumeWork && ["diagramList", "diagramLinks", "diagramTree", "diagramRoute", "diagramPackList", "diagramPackRead",
+      "diagramPackWrite", "diagramPackDelete"].includes(message.type)) await projectResumeWork;
     switch (message.type) {
       case "diagramRoute": {
         const owner = await findDiagramProject(message.id, projectRecord);

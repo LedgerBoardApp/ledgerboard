@@ -14,6 +14,7 @@ function shapeEntry(shape, packName) {
   return Object.freeze({
     ref: shape.ref, id: shape.id, name: shape.name, pack: shape.pack, packName,
     category: shape.category, keywords: shape.keywords ?? [], size: shape.size,
+    ...(/^(?:azure|aws|google)-icons$/.test(shape.pack) ? { text: shape.name } : {}),
   });
 }
 
@@ -53,6 +54,10 @@ const moreBoundaries = Object.freeze({
 });
 
 const cloudNames = Object.freeze({ azure: 'Azure', aws: 'AWS', google: 'Google Cloud' });
+const cloudAliases = Object.freeze({
+  'azure.blob-storage': 'storage-account', 'azure.functions': 'function-app', 'azure.entra-external-id': 'external-identities',
+  'azure.app-gateway': 'application-gateway', 'aws.load-balancing': 'load-balancing',
+});
 const cloudServices = new Map(Object.entries(cloudGroups).flatMap(([provider, groups]) =>
   groups.flatMap(([group, services]) => services.map(([id, name, icon]) => {
     const key = `${provider}.${id}`;
@@ -60,9 +65,13 @@ const cloudServices = new Map(Object.entries(cloudGroups).flatMap(([provider, gr
   }))));
 
 /** An explicit cloud service alias; its saved ref remains a local, original service icon. */
-export function cloudLibraryEntry(key) {
+export function cloudLibraryEntry(key, available) {
   const alias = cloudServices.get(key);
   if (!alias) return null;
+  const official = (!available || available.has(`${alias.provider}-icons`))
+    && resolveShape(`${alias.provider}-icons.${cloudAliases[key] ?? alias.key.split('.')[1]}`);
+  if (official) { return Object.freeze({ ...shapeEntry(official, cloudNames[alias.provider]), ...alias, ref: official.ref, id: alias.key,
+    pack: official.pack, packName: cloudNames[alias.provider], text: alias.name }); }
   const shape = resolveShape(alias.ref);
   return shape ? Object.freeze({ ...shapeEntry(shape, 'Services'), ...alias, id: alias.key, packName: cloudNames[alias.provider] }) : null;
 }
@@ -75,12 +84,22 @@ export function cloudLibrarySections(provider, packs = listPacks()) {
     .filter(Boolean).map(entry => Object.freeze({ ...entry, boundary: true, text: entry.name }))
     : [];
   const services = cloudGroups[provider].map(([name, list]) => ({
-    name, shapes: names.has('services') ? list.map(([id]) => cloudLibraryEntry(`${provider}.${id}`)).filter(Boolean) : [],
+    name, shapes: list.map(([id]) => cloudLibraryEntry(`${provider}.${id}`, names)).filter(entry => entry && (names.has(entry.pack) || entry.pack === 'services' && names.has('services'))),
   })).filter(group => group.shapes.length);
   const more = moreBoundaries[provider].filter(ref => names.has(ref.split('.')[0]))
     .map(ref => entryFor(ref, names)).filter(Boolean).map(entry => Object.freeze({ ...entry, boundary: true, text: entry.name }));
+  const official = packs.find(pack => pack.id === `${provider}-icons`);
+  const common = new Set(services.flatMap(group => group.shapes.map(shape => shape.ref)));
+  const everyday = new Set(services.map(group => group.name));
+  const rest = official ? librarySections([official]).flatMap(section => section.groups.map(group => ({
+    name: everyday.has(group.name) ? `More ${group.name}` : group.name, shapes: group.shapes.filter(shape => !common.has(shape.ref)), closed: true,
+  }))).filter(group => group.shapes.length).sort((left, right) => {
+    const rank = name => name === 'Other' ? 2 : name === 'General' ? 1 : 0;
+    return rank(left.name) - rank(right.name) || left.name.localeCompare(right.name, 'en');
+  }) : [];
   return [...(boundaries.length ? [{ name: 'Boundaries', shapes: boundaries }] : []), ...services,
-    ...(more.length ? [{ name: 'More boundaries', shapes: more }] : [])];
+    ...(more.length ? [{ name: 'More boundaries', shapes: more }] : []),
+    ...(rest.length ? [{ name: `All ${cloudNames[provider]} icons`, shapes: [], groups: rest, all: true }] : [])];
 }
 
 /**
@@ -129,7 +148,7 @@ function packNames(packs) {
 }
 
 function entryFor(ref, names) {
-  const cloud = cloudLibraryEntry(ref);
+  const cloud = cloudLibraryEntry(ref, names);
   if (cloud) return names.has(cloud.pack) ? cloud : null;
   const shape = resolveShape(ref);
   return shape ? shapeEntry(shape, names.get(shape.pack) ?? shape.pack) : null;
@@ -140,10 +159,11 @@ export function libraryResults(query, { limit = 200, packs = listPacks() } = {})
   const value = String(query ?? '').trim().toLowerCase();
   if (!value) return [];
   const names = packNames(packs);
-  const regular = searchShapes(query, { limit, packs }).map(ref => entryFor(ref, names)).filter(Boolean);
   const aliases = names.has('services') ? [...cloudServices.keys()]
-    .map(cloudLibraryEntry).filter(Boolean).filter(entry => `${entry.name} ${cloudNames[entry.provider]} ${entry.group}`.toLowerCase().includes(value)) : [];
-  return [...regular, ...aliases.filter(entry => !regular.some(item => item.key === entry.key))].slice(0, limit);
+    .map(key => cloudLibraryEntry(key, names)).filter(Boolean).filter(entry => `${entry.name} ${cloudNames[entry.provider]} ${entry.group}`.toLowerCase().includes(value)) : [];
+  const regular = searchShapes(query, { limit, packs }).map(ref => entryFor(ref, names)).filter(Boolean)
+    .map(entry => entry.pack === 'services' ? aliases.find(alias => alias.pack === 'services' && alias.ref === entry.ref && alias.name.toLowerCase() === value) ?? entry : entry);
+  return [...regular, ...aliases.filter(entry => !regular.some(item => item.key === entry.key || item.ref === entry.ref))].slice(0, limit);
 }
 
 /** Recently used refs that still resolve, as library entries, without duplicates, at most `limit`. */
@@ -152,7 +172,7 @@ export function libraryRecents(refs, { limit = 12, packs = listPacks() } = {}) {
   const seen = new Set();
   const entries = [];
   const list = Array.isArray(refs) ? refs : [];
-  const aliases = new Set(list.map(cloudLibraryEntry).filter(Boolean).map(entry => entry.ref));
+  const aliases = new Set(list.map(key => cloudLibraryEntry(key, names)).filter(Boolean).map(entry => entry.ref));
   for (const ref of list) {
     const entry = typeof ref === 'string' ? entryFor(ref, names) : null;
     if (!entry || !names.has(entry.pack) || (!entry.key && aliases.has(entry.ref)) || seen.has(entry.key ?? entry.ref)) continue;
