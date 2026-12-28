@@ -14,16 +14,18 @@ async function watchStartingPreviews(page) {
   await page.addInitScript(() => {
     const counts = window.__startingPreviews = { home: {}, dialog: {}, other: {}, lists: 0 };
     const seen = new WeakSet();
-    new MutationObserver((records) => {
-      for (const record of records) for (const node of record.addedNodes) {
-        if (!(node instanceof Element)) continue;
-        const scope = (record.target.closest?.('#studioHome') || node.closest?.('#studioHome')) ? 'home'
-          : (record.target.closest?.('dialog') || node.closest?.('dialog')) ? 'dialog' : 'other';
-        for (const preview of [node, ...node.querySelectorAll('.studio-start-preview')]) {
-          if (!preview.matches('.studio-start-preview') || preview.classList.contains('studio-start-wait') || seen.has(preview)) continue;
-          seen.add(preview);
-          const id = preview.closest('[data-start]')?.dataset.start;
-          if (id) counts[scope][id] = (counts[scope][id] ?? 0) + 1;
+    new window.MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          const scope = (record.target.closest?.('#studioHome') || node.closest?.('#studioHome')) ? 'home'
+            : (record.target.closest?.('dialog') || node.closest?.('dialog')) ? 'dialog' : 'other';
+          for (const preview of [node, ...node.querySelectorAll('.studio-start-preview')]) {
+            if (!preview.matches('.studio-start-preview') || preview.classList.contains('studio-start-wait') || seen.has(preview)) continue;
+            seen.add(preview);
+            const id = preview.closest('[data-start]')?.dataset.start;
+            if (id) counts[scope][id] = (counts[scope][id] ?? 0) + 1;
+          }
         }
       }
     }).observe(document, { subtree: true, childList: true });
