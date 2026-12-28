@@ -145,21 +145,28 @@ test('the generated webview does not inject HTML indentation into classic script
   for (const [name, start] of Object.entries({
     'board-model': 'function initBoardModel',
     'diagram-links': 'function metadata',
-    sample: 'function drawing',
+    sample: 'LedgerBoardSample',
+    'context-menu-position': 'function initContextMenuPosition',
+    press: 'function defineLedgerBoardPress',
+    'project-files': 'function defineProjectFiles',
+    'studio-tree': 'function defineStudioTree',
+    'studio-home': 'function defineStudioHome',
     standalone: 'function initializeStandaloneHost',
     landing: 'function defineLanding',
     app: 'function startKanbanApp',
   })) {
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
-    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = ['app', 'board-model', 'diagram-links', 'standalone'].includes(name);
+    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'context-menu-position', 'press', 'project-files', 'studio-tree', 'studio-home', 'standalone', 'landing'].includes(name);
+    const syntax = ['app', 'board-model', 'diagram-links', 'sample', 'context-menu-position', 'press', 'project-files', 'studio-tree', 'studio-home', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: ['app', 'standalone'].includes(name) ? 'inline' : 'none', minifyWhitespace: true,
-      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'standalone'].includes(name),
+      minifyIdentifiers: syntax,
       minifySyntax: syntax,
     }).code.trimEnd() : source;
-    const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name];
+    const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', 'context-menu-position': 'initContextMenuPosition',
+      press: 'defineLedgerBoardPress', 'project-files': 'defineProjectFiles', 'studio-tree': 'defineStudioTree',
+      'studio-home': 'defineStudioHome', standalone: 'initializeStandaloneHost' }[name];
     if (wrapper) {
       expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
         `(function ${wrapper}(`);
