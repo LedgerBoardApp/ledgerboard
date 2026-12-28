@@ -18,6 +18,79 @@ test('empty board round-trips byte-for-byte', () => {
   assert.equal(board.columns.length, 5);
 });
 
+test('analysis rejects non-text boards and reports the physical line of a broken separator', () => {
+  assert.throws(() => model.analyzeBoardSource(null), /Board content must be a string/);
+  const source = boardWithTwoCards('\n');
+  const failure = model.analyzeBoardSource(source).errors[0];
+  assert.equal(failure.code, 'card-separator');
+  assert.equal(failure.line, 9);
+  const trouble = model.boardTrouble(failure, { boardSource: source });
+  assert.equal(trouble.line, 9);
+  assert.match(trouble.copy, /no empty line between AO-001 and AO-002/i);
+  assert.match(trouble.text, /AO-002/);
+});
+
+test('editing an empty title fails and a Git conflict is reported without normalizing it', () => {
+  const source = boardWith(card({ id: 'AO-001', title: 'A ticket' }));
+  const board = model.parseBoard(source);
+  board.columns[0].cards[0].title = ' ';
+  assert.throws(() => model.serializeBoard(board), /Ticket title for AO-001 is required/);
+  const conflict = source.replace('## Inbox', '<<<<<<< ours\n## Inbox');
+  const analysis = model.analyzeBoardSource(conflict);
+  assert.equal(analysis.errors[0].code, 'git-conflict');
+  assert.equal(analysis.canNormalize, false);
+  assert.throws(() => model.normalizeBoardSource(conflict), /open Git conflict/);
+  const separator = model.boardTrouble({ message: 'AO-001 and AO-002 must be separated by exactly one blank line.', line: 15 }, { boardSource: source });
+  assert.equal(separator.line, 15);
+  assert.match(separator.copy, /no empty line between AO-001 and AO-002/);
+});
+
+test('invalid directory entries and column IDs name what must be corrected', () => {
+  const base = model.parseConfig(CONFIG);
+  const config = (field, value) => ({ ...base, [field]: value });
+  assert.throws(() => model.validateConfig(config('columns', [null])), /Invalid column ID: empty/);
+  assert.throws(() => model.validateConfig(config('columns', [{ name: 'No ID' }])), /Invalid column ID: empty/);
+  assert.throws(() => model.validateConfig(config('columns', [{ id: 'inbox', name: 4 }])), /Column names cannot be blank/);
+  assert.throws(() => model.validateConfig(config('entities', [{ name: 'No ID', color: '#123456' }])), /Invalid label ID: empty/);
+  assert.throws(() => model.validateConfig(config('entities', [{ id: 'label', name: 4, color: '#123456' }])), /Label names cannot be blank/);
+  assert.throws(() => model.validateConfig(config('entities', [{ id: 'label', name: 'Label' }])), /Invalid color for label/);
+  assert.throws(() => model.validateConfig(config('people', [{ id: 'person', name: 4, color: '#123456' }])), /Invalid name for person/);
+  assert.throws(() => model.validateConfig(config('columns', {})), /requires a columns array/);
+  assert.throws(() => model.validateConfig(config('entities', {})), /requires the stable entities array/);
+  assert.throws(() => model.validateConfig(config('people', {})), /requires a people array/);
+});
+
+test('standalone carriage returns and a missing final line are diagnosed without changing the source', () => {
+  const source = `${EMPTY_BOARD.trimEnd()}\r`;
+  const analysis = model.analyzeBoardSource(source);
+  assert.equal(analysis.errors[0].code, 'mixed-line-endings');
+  assert.equal(analysis.errors[0].line, EMPTY_BOARD.trimEnd().split('\n').length);
+  assert.equal(analysis.canNormalize, true);
+  const repaired = model.planBundleRepair(source, CONFIG, HISTORY);
+  assert.equal(repaired.canApply, true);
+  assert.equal(repaired.boardSource, EMPTY_BOARD);
+  assert.equal(source.endsWith('\r'), true);
+  const noMarker = EMPTY_BOARD.replace(/\n\n<!-- empty -->\n$/, '');
+  const missing = model.analyzeBoardSource(noMarker);
+  assert.equal(missing.errors[0].code, 'noncanonical-formatting');
+  assert.match(missing.errors[0].message, /end of file/);
+});
+
+test('history reservations and ticket changes ignore missing fields and removed columns', () => {
+  const source = boardWith(card({ id: 'AO-001', title: 'Keep' }));
+  const before = model.parseBoard(source);
+  assert.equal(model.nextCardId(before, [{}, { card: 'AO-009' }]), 'AO-010');
+  const after = model.reconfigureColumns(model.parseBoard(source), model.COLUMNS.filter(column => column.id !== 'doing').map(column => ({ id: column.id, name: column.label })));
+  assert.deepEqual(model.diffBoardEvents(before, after, '2026-01-01T00:00:00Z'), []);
+  model.findCard(after, 'AO-001').card.area = 'other';
+  assert.deepEqual(model.diffBoardEvents(before, after, '2026-01-01T00:00:00Z')[0].changes, ['area']);
+  const history = `${HISTORY}    ${JSON.stringify({ at: '2026-01-01T00:00:00Z', card: 'AO-001', event: 'created' })}\n`;
+  const renamed = model.renumberHistory(history, { 'AO-001': 'AO-010' }, HISTORY);
+  assert.match(renamed, /# History/);
+  assert.match(renamed, /AO-010/);
+  assert.doesNotMatch(renamed, /AO-001/);
+});
+
 test('one matching offline ticket acknowledges only matching fields and keeps other offline changes', () => {
   const base = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Base' }) });
   const sent = buildBoard({ Inbox: [card({ id: 'AO-001', title: 'Moved' }), card({ id: 'AO-002', title: 'Offline ticket' })].join('\n\n') });
@@ -641,6 +714,34 @@ test('a missing label alone can be repaired without changing the ticket or histo
   assert.doesNotThrow(() => model.validateBundleSources(plan.boardSource, plan.configSource, plan.historySource));
 });
 
+test('every repair step has a stable code and a plain action independent of its diagnosis', () => {
+  const broken = boardWithTwoCards('\n');
+  const missing = boardWith(card({ id: 'AO-001', title: 'Missing', area: 'missing' }));
+  const duplicate = boardWith([card({ id: 'AO-001', title: 'First' }), card({ id: 'AO-001', title: 'Second' })].join('\n\n'));
+  const plans = [
+    model.planBundleRepair(broken, CONFIG, HISTORY),
+    model.planBundleRepair(missing, CONFIG, HISTORY),
+    model.planBundleRepair(duplicate, CONFIG, HISTORY),
+    model.planBundleRepair(EMPTY_BOARD, 'not a config', HISTORY),
+    model.planBundleRepair(EMPTY_BOARD, CONFIG, `${HISTORY}    {broken}\n`),
+  ];
+  const steps = plans.flatMap(plan => [...plan.repairs, ...plan.remainingIssues]);
+  assert.ok(steps.length > 0);
+  for (const step of steps) {
+    assert.ok(model.repairStepCodes().includes(step.code), step.code);
+    assert.ok(model.repairStepAction(step.code, 'AO-001'));
+  }
+  for (const code of model.repairStepCodes()) {
+    assert.ok(model.repairStepAction(code, 'AO-001'));
+  }
+  assert.equal(model.repairStepAction('card-separator').action, 'LedgerBoard can correct this.');
+  assert.equal(model.repairStepAction('missing-label').action, 'LedgerBoard can add it.');
+  assert.equal(model.repairStepAction('duplicate-card', 'AO-001').copy, 'Two tickets use AO-001.');
+  assert.equal(model.repairStepAction('duplicate-card').action, 'Please give one of them a new number.');
+  assert.deepEqual(model.repairStepAction('unknown'), {});
+  assert.equal(model.repairStepAction('declare-version').action, 'LedgerBoard can update it without changing ticket, label, person or column IDs.');
+});
+
 test('leaves ambiguous duplicate identifiers untouched for manual repair', () => {
   const source = boardWithTwoCards('\n\n').replace('AO-002', 'AO-001');
   const plan = model.planBundleRepair(source, CONFIG, HISTORY);
@@ -895,6 +996,63 @@ test('analytics filters current cards and their supporting history consistently'
   assert.equal(analytics.historyEvents, 2);
   assert.equal(analytics.recent.length, 2);
   assert.equal(analytics.cards[0].id, 'AO-001');
+});
+
+test('analytics excludes unrelated history and handles invalid dates and deleted tickets', () => {
+  const board = model.parseBoard(boardWith(card({ id: 'AO-001', title: 'Keep', area: 'internal' })));
+  const event = (card, extra = {}) => ({ at: '2026-01-02T10:00:00Z', card, event: 'created', to: 'inbox',
+    area: 'internal', priority: 'P2', title: card, ...extra });
+  const events = [
+    event('AO-001'), event('AO-001', { event: 'updated', to: undefined }),
+    event('AO-001', { event: 'deleted', from: 'inbox', to: undefined }),
+    event('AO-002', { area: 'other' }), event('AO-003', { priority: 'P1' }),
+    event('AO-004', { to: 'next' }), event('AO-005', { to: undefined, from: 'doing' }),
+    event('AO-006', { assignee: 'other' }), event('AO-007', { title: 'Unrelated' }),
+    event('AO-008', { at: 'bad date' }),
+  ];
+  const options = { now: '2026-01-03T12:00:00Z', days: 3, timeZone: 'Etc/UTC',
+    filters: { statuses: ['inbox'], priorities: ['P2'], areas: ['internal'], assignees: ['unassigned'], search: 'AO-001' } };
+  const result = model.buildAnalytics(board, events, options);
+  assert.equal(result.total, 1);
+  assert.equal(result.historyEvents, 3);
+  assert.equal(result.recent.length, 3);
+  assert.equal(result.cards[0].id, 'AO-001');
+  const filtered = model.buildAnalytics(board, [event('AO-002', { from: 'inbox', to: undefined }), event('AO-003', { to: 'done' })],
+    { ...options, filters: { statuses: ['inbox'], areas: ['internal'] } });
+  assert.equal(filtered.historyEvents, 1);
+  assert.equal(filtered.recent[0].card, 'AO-002');
+});
+
+test('analytics filters unrelated labels and ignores history without a matching status', () => {
+  const board = model.parseBoard(boardWith(
+    `${card({ id: 'AO-001', title: 'Keep', area: 'internal' })}\n\n${card({ id: 'AO-002', title: 'Other', area: 'other' })}`,
+  ));
+  const options = { now: '2026-01-03T12:00:00Z', days: 3, timeZone: 'Etc/UTC',
+    filters: { statuses: ['inbox'], areas: ['internal'] } };
+  const result = model.buildAnalytics(board, [{ at: '2026-01-02T10:00:00Z', card: 'AO-009', event: 'updated',
+    area: 'internal', priority: 'P2', title: 'Unknown status' }], options);
+  assert.equal(result.total, 1);
+  assert.equal(result.cards[0].id, 'AO-001');
+  assert.equal(result.historyEvents, 0);
+  assert.deepEqual(result.recent, []);
+});
+
+test('analytics forecasts an uneven history without inventing a throughput range', () => {
+  const board = model.parseBoard(boardWith(card({ id: 'AO-001', title: 'Keep' })));
+  const events = days => days.map((day, index) => ({
+    at: `2026-01-${String(day).padStart(2, '0')}T10:00:00Z`,
+    card: `AO-${String(index + 10).padStart(3, '0')}`, event: 'moved', from: 'inbox', to: 'done',
+  }));
+  const options = { now: '2026-02-01T12:00:00Z', days: 32, timeZone: 'Etc/UTC', aggregation: 'month' };
+  const forecast = model.buildAnalytics(board, events([2, 9, 16, 23, 30, 31]), options).forecast;
+  assert.equal(forecast.available, true);
+  assert.deepEqual(forecast.finishRangeWeeks, { earliest: 1, latest: 1 });
+  assert.equal(forecast.whatCanFinish, null);
+  const uneven = model.buildAnalytics(board, events([1, 2, 3, 4, 8, 9]), options).forecast;
+  assert.equal(uneven.available, false);
+  assert.match(uneven.reason, /too uneven/);
+  assert.deepEqual(uneven.finishRangeWeeks, { earliest: 1, latest: null });
+  assert.equal(model.buildAnalytics(board, [], options).forecast.available, false);
 });
 
 test('analytics offers a throughput range only after sufficient recorded history', () => {

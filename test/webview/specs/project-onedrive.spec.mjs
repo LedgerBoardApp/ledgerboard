@@ -1088,6 +1088,54 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   expect(drive.files()[path]).toContain('Another ticket');
 });
 
+test('an open waiting question follows a newer ticket saved in another tab of the same browser', async ({ page, context }) => {
+  const drive = install({});
+  await sharedFake(page, drive);
+  await newBoard(page);
+  await quickAdd(page, 'Starting title');
+  await choose(page, 'Open question');
+  const path = appFile('Open question');
+  await expect.poll(() => drive.files()[path]).toContain('Starting title');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  const id = await activeProject(page);
+  drive.offline(true);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Mine one');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(async () => storedBoard(page, id)).toContain('Mine one');
+  const remote = modelSource(drive.files()[path], (board) => { board.columns[0].cards[0].title = 'Theirs'; });
+  drive.put(path, remote);
+  drive.offline(false);
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true }));
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine one');
+  await page.keyboard.press('Escape');
+  await holdProjectSaves(page, true);
+  await quickAdd(page, 'Another ticket');
+  await expect.poll(() => page.evaluate(() => window.__heldProjectSaves?.length)).toBeGreaterThan(0);
+  await page.locator('#saveStateAction').click();
+  await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine one');
+  const second = await context.newPage();
+  await sharedFake(second, drive);
+  await second.goto('/?standalone');
+  await expect.poll(() => second.evaluate(() => Boolean(window.LedgerBoardProjectStorage))).toBe(true);
+  await second.evaluate(async (id) => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    await store.board(id, ({ bundle }) => {
+      const board = window.LedgerBoardModel.parseBoard(bundle.boardSource);
+      board.columns[0].cards[0].title = 'Mine three';
+      return { bundle: { ...bundle, boardSource: window.LedgerBoardModel.serializeBoard(board) } };
+    });
+  }, id);
+  await expect.poll(async () => storedBoard(page, id)).toContain('Mine three');
+  await expect(dialog.locator('#projectConflictMinePicture')).toHaveText('Mine three');
+  await expect(dialog.locator('#projectConflictOtherPicture')).toHaveText('Theirs');
+  await page.evaluate(() => window.__releaseProjectSaves());
+  await page.locator('#projectConflictMine').click();
+  await expect.poll(() => drive.files()[path]).toContain('Mine three');
+  await second.close();
+});
+
 test('later holds every OneDrive question when another ticket changes there', async ({ page }) => {
   const drive = install({});
   await sharedFake(page, drive);

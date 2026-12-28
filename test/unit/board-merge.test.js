@@ -564,6 +564,66 @@ test('merging distinct new columns respects the limit and moves tickets only whe
   model.validateBundleSources(moved.bundle.boardSource, moved.bundle.configSource, moved.bundle.historySource);
 });
 
+test('columns referenced by tickets are restored before a merge and a collision reserves history numbers', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [a(), b(), c(), d()], Doing: [e('Mine')] }));
+  const external = bundle(board({ Inbox: [a(), b(), c(), d()], Doing: [e('Theirs')] }));
+  const start = { ...base, historySource: fixtures.HISTORY + event('AO-009', 'Reserved in base') };
+  const localHistory = { ...local, historySource: local.historySource + event('AO-010', 'Local history') };
+  const externalHistory = { ...external, historySource: external.historySource + event('AO-011', 'External history') };
+  const merged = model.mergeBoardBundles({ base: start, local: localHistory, external: externalHistory, project: true });
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.renames, { 'AO-005': 'AO-012' });
+  assert.deepEqual(ids(merged.bundle.boardSource, 'doing'), ['AO-005', 'AO-012']);
+  const restored = model.completeBundle({ ...local, configSource: configChange(local.configSource, config => {
+    config.columns = config.columns.filter(column => column.id !== 'doing');
+  }) }, start);
+  assert.ok(model.parseConfig(restored.configSource).columns.some(column => column.id === 'doing'));
+  assert.deepEqual(ids(restored.boardSource, 'doing'), ['AO-005']);
+});
+
+test('legacy settings supply missing labels without overwriting a distinct local setting', () => {
+  const base = bundle();
+  const boardSource = board({ Inbox: [fixtures.card({ id: 'AO-001', title: 'Alpha', area: 'garden' })] });
+  const raw = JSON.parse(fixtures.LEGACY_CONFIG.match(/```json\s*([\s\S]*?)```/)[1]);
+  const legacy = fixtures.LEGACY_CONFIG.replace(JSON.stringify(raw, null, 2), JSON.stringify({
+    ...raw, customers: [...raw.customers, { id: 'garden', name: 'Garden', color: '#123456' }],
+  }, null, 2));
+  const bundleWithLegacy = { boardSource, configSource: legacy, historySource: fixtures.HISTORY };
+  const filled = model.completeBundle(bundleWithLegacy, base);
+  assert.equal(model.parseConfig(filled.configSource).entities.find(entry => entry.id === 'garden').name, 'Garden');
+  const missing = model.completeBundle({ ...bundleWithLegacy, configSource: fixtures.CURRENT_CONFIG }, bundleWithLegacy);
+  assert.equal(model.parseConfig(missing.configSource).entities.find(entry => entry.id === 'garden').name, 'Garden');
+  assert.doesNotThrow(() => model.validateBundleSources(missing.boardSource, missing.configSource, missing.historySource));
+});
+
+test('an outside deletion removes an unknown setting without losing a local name change', () => {
+  const base = bundle();
+  const setup = configChange(base.configSource, config => { config.workspace.future = 'old'; });
+  const start = { ...base, configSource: setup };
+  const local = { ...start, configSource: configChange(setup, config => { config.workspace.name = 'Local name'; }) };
+  const external = { ...start, configSource: configChange(setup, config => {
+    delete config.workspace.future;
+    config.workspace.boardTitle = 'Outside title';
+  }) };
+  const result = model.mergeBoardBundles({ base: start, local, external, project: true });
+  assert.deepEqual(result.conflicts, []);
+  const workspace = model.parseConfig(result.bundle.configSource).workspace;
+  assert.equal(workspace.name, 'Local name');
+  assert.equal(workspace.boardTitle, 'Outside title');
+  assert.equal(Object.hasOwn(workspace, 'future'), false);
+});
+
+test('different last-column removals retain the external column instead of producing an empty board', () => {
+  const base = editBundle(bundle(board()), (_board, config) => { config.columns = config.columns.slice(0, 2); });
+  const local = editBundle(base, (_board, config) => { config.columns = config.columns.filter(column => column.id === 'inbox'); });
+  const external = editBundle(base, (_board, config) => { config.columns = config.columns.filter(column => column.id === 'next'); });
+  const merged = model.mergeBoardBundles({ base, local, external, project: true });
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(model.parseConfig(merged.bundle.configSource).columns.map(column => column.id), ['next']);
+  assert.deepEqual(model.parseBoard(merged.bundle.boardSource).columns.map(column => column.id), ['next']);
+});
+
 test('waiting configuration values add, replace and delete entries and order only known IDs', () => {
   const base = bundle();
   const config = configChange(base.configSource, (value) => {
@@ -669,6 +729,43 @@ test('a configuration deletion keeps the changed entry and renumbering leaves un
   assert.deepEqual(model.renumberBoardQuestions({}, { 'AO-001': 'AO-009' }), {});
   const title = { id: 'ticket:AO-001:title', scope: 'ticket', kind: 'field', field: 'title', ticketId: 'AO-001', local: 'Mine' };
   assert.deepEqual(model.renumberBoardQuestions({ [title.id]: title }, { 'AO-002': 'AO-009' }), { [title.id]: title });
+});
+
+test('a project keeps a locally removed board title when the other side changes it', () => {
+  const base = bundle();
+  const configured = configChange(base.configSource, config => { config.workspace.boardTitle = 'Original title'; });
+  const start = { ...base, configSource: configured };
+  const local = { ...start, configSource: configChange(configured, config => { delete config.workspace.boardTitle; }) };
+  const external = { ...start, configSource: configChange(configured, config => { config.workspace.boardTitle = 'Their title'; }) };
+  const merged = model.mergeBoardBundles({ base: start, local, external, project: true });
+  assert.equal(merged.conflicts.length, 1);
+  assert.equal(merged.conflicts[0].field, 'workspace.boardTitle');
+  assert.equal(model.parseConfig(merged.bundle.configSource).workspace.boardTitle, undefined);
+  const manual = merge(start, local, external);
+  assert.equal(manual.conflicts[0].field, 'workspace.boardTitle');
+  assert.equal(manual.conflicts[0].local, undefined);
+  assert.equal(manual.conflicts[0].external, 'Their title');
+});
+
+test('a column question uses the actual column even when a moved or restored card has no column field', () => {
+  const base = bundle();
+  const board = model.parseBoard(base.boardSource);
+  const field = { id: 'ticket:AO-001:column', scope: 'ticket', kind: 'field', field: 'column', ticketId: 'AO-001' };
+  const found = model.findCard(board, 'AO-001');
+  delete found.card.columnId;
+  assert.equal(model.questionValue({ board }, field), 'inbox');
+  model.moveCard(board, 'AO-001', 'done');
+  assert.equal(model.questionValue({ board }, field), 'done');
+  const moved = model.findCard(board, 'AO-001');
+  delete moved.card.columnId;
+  assert.equal(model.questionValue({ board }, field), 'done');
+  moved.column.cards.splice(moved.cardIndex, 1);
+  assert.equal(model.questionValue({ board }, field), null);
+  board.columns.find((column) => column.id === 'next').cards.push(moved.card);
+  assert.equal(model.questionValue({ board }, field), 'next');
+  moved.card.checked = false;
+  const restored = model.reconcileBoardQuestions({ bundle: { ...base, boardSource: model.serializeBoard(board) }, pending: { [field.id]: { ...field, local: null, external: 'inbox' } } });
+  assert.equal(restored.questions[field.id].local, 'next');
 });
 
 test('a waiting deletion retains its direction when both sides restore different versions', () => {

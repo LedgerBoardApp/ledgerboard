@@ -233,11 +233,6 @@ export function createDiagramPackManager({
           entry.errors = [`Shape pack "${id}" is already registered${entry !== winner ? ` by ${winner.name}` : ''}.`];
           continue;
         }
-        if (error && !owned.has(id)) {
-          entry.status = 'Not loaded';
-          entry.errors = [error];
-          continue;
-        }
         if (sources.get(key(entry.name)) !== entry.source || !registry.listPacks().some(pack => pack.id === id)) {
           if (owned.has(id)) release(entry.name);
           try {

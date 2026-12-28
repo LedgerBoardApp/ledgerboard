@@ -299,6 +299,7 @@
   let entryChooserPending = false;
   let entryContinueRequested = false;
   const projectConflicts = new Map();
+  const projectFieldSnapshots = new Map();
 
   function boardConflict(value) {
     return model.fieldQuestion(value) || ["bundle-invalid", "reference"].includes(value?.kind);
@@ -2519,6 +2520,7 @@
       boardSwitch.cleared = true;
       return;
     }
+    projectFieldSnapshots.clear();
     diagramEditor?.forceClose?.();
     diagramGallery?.refreshContext({ reset: true });
     diagramLinks.reset();
@@ -2704,7 +2706,10 @@
   function freshFieldQuestion(value, previous) {
     if (!model.fieldQuestion(value) || !state.board || !value.field || value.field.split(".").some((part) =>
       ["__proto__", "constructor", "prototype"].includes(part))) return value;
-    const local = model.questionValue({ board: state.board, config: state.config }, value);
+    const live = model.questionValue({ board: state.board, config: state.config }, value);
+    const snapshot = projectFieldSnapshots.get(value.id);
+    if (snapshot && !model.sameMergeValue(live, snapshot.visible)) projectFieldSnapshots.delete(value.id);
+    const local = projectFieldSnapshots.has(value.id) ? model.questionValue(snapshot.bundle, value) : live;
     if (model.sameMergeValue(local, value.external)) return null;
     const next = { ...value, local };
     if (value.kind === "delete-edit" && value.scope === "ticket") next.deleted = local === null ? "here" : value.external === null ? "there" : value.deleted;
@@ -5165,6 +5170,7 @@
       projectDeletionNotices.get(previousProjectId)?.toast?.remove();
       projectDeletionNotices.delete(previousProjectId);
       projectConflicts.clear();
+      projectFieldSnapshots.clear();
       projectConflictPath = null;
       projectBoardConflict = null;
     }
@@ -5572,6 +5578,7 @@
           projectDeletionNotices.get(state.project.id)?.toast?.remove();
           projectDeletionNotices.delete(state.project.id);
           projectConflicts.clear();
+          projectFieldSnapshots.clear();
           projectBoardConflict = null;
         }
       }
@@ -6513,6 +6520,7 @@
   function applyProjectBoard(bundle, { force = false, renames = {} } = {}) {
     if (!state.project || !state.board || !bundle?.boardSource || !bundle.configSource || !bundle.historySource) return;
     if (!force && (state.dirtyBoard || state.dirtyConfig)) return;
+    projectFieldSnapshots.clear();
     renames ||= {};
     const boardChanged = bundle.boardSource !== state.boardSource;
     const configChanged = bundle.configSource !== state.configSource;
@@ -6534,27 +6542,39 @@
       restoreViewState(view);
     }
     if (historyChanged) renderAnalytics();
+    renderMergeConflicts();
+  }
+
+  function deferProjectExternal(message) {
+    state.projectExternalPending = message;
+    const current = projectConflicts.get(projectConflictPath);
+    if (projectConflictPath && elements.projectConflictDialog.open && model.fieldQuestion(current)) {
+      projectFieldSnapshots.set(projectConflictPath, {
+        visible: model.questionValue({ board: state.board, config: state.config }, current), bundle: message.bundle,
+      });
+      renderMergeConflicts();
+    }
   }
 
   function handleProjectExternal(message) {
     if (!state.project || !message.bundle) return;
     if (state.saveInFlight) {
-      state.projectExternalPending = message;
+      deferProjectExternal(message);
       return;
     }
     if (state.dirtyBoard || state.dirtyConfig) {
-      state.projectExternalPending = message;
+      deferProjectExternal(message);
       if (!state.saveInFlight) scheduleAutosave();
       return;
     }
     if (ticketPanel.pending() && state.editingCardId) {
       if (ticketPanel.flush({ focus: false }) && (state.dirtyBoard || state.dirtyConfig)) {
-        state.projectExternalPending = message;
+        deferProjectExternal(message);
         scheduleAutosave();
         return;
       }
       if (ticketPanel.pending()) {
-        state.projectExternalPending = message;
+        deferProjectExternal(message);
         return;
       }
     }

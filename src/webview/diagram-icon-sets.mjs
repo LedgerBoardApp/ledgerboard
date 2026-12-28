@@ -58,12 +58,12 @@ function googleGroup(stem) {
   return 'Other';
 }
 
-const nameId = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const nameId = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 function slug(value, fallback = 'icon') {
   const text = nameId(value);
   if (!text) return fallback;
-  const base = text.slice(0, 32).replace(/-+$/g, '') || fallback;
+  const base = text.slice(0, 32).replace(/-+$/g, '');
   return /^[0-9]/.test(base) ? `icon-${base.slice(0, 27)}` : base;
 }
 
@@ -88,7 +88,7 @@ function fileId(stem) {
 }
 
 function title(value) {
-  return String(value ?? '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return String(value).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
@@ -104,11 +104,10 @@ function friendly(value) {
 }
 
 function category(provider, value) {
-  const key = String(value ?? '').toLowerCase().replace(/[_-]+/g, ' ').trim();
+  const key = String(value).toLowerCase().replace(/[_-]+/g, ' ').trim();
   if (provider === 'azure') return azureCategories[key] ?? (title(key) || 'Other');
-  if (provider === 'google') return googleCategories[key] ?? (title(key) || 'Other');
   if (provider === 'aws') return awsCategories[nameId(key)] ?? (title(key) || 'Other');
-  return title(key) || 'Other';
+  return googleCategories[key] ?? (title(key) || 'Other');
 }
 
 function keywords(...values) {
@@ -187,7 +186,7 @@ function pathName(provider, path) {
   const root = parts.findIndex(part => /^(?:unique icons|category icons)$/i.test(part));
   const folder = root >= 0 ? parts[root + 1] : '';
   const legacy = root < 0;
-  return { stem: legacy ? file : folder ?? file, folder: legacy ? '' : parts[root], kind: !legacy && /^category icons$/i.test(parts[root]) ? 'category' : 'service', legacy };
+  return { stem: legacy ? file : folder, folder: legacy ? '' : parts[root], kind: !legacy && /^category icons$/i.test(parts[root]) ? 'category' : 'service', legacy };
 }
 
 function selectAws(path) {

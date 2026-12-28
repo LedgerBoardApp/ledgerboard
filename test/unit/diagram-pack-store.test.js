@@ -45,6 +45,7 @@ async function setup(t, initial = [], { builtIns = true, project } = {}) {
         return { ok: true };
       }
       if (type === 'diagramPackOpen') return { ok: false, cancelled: true };
+      if (type === 'diagramIconOpen') return { ok: true, files: [] };
       if (type === 'diagramChooseFolder') return { ok: true };
       throw new Error(`Unexpected ${type}`);
     },
@@ -116,6 +117,76 @@ test('fragment host errors and registration failures are shown and never silentl
   await cap.refresh();
   assert.equal(cap.entries()[0].status, 'Not loaded');
   assert.match(cap.entries()[0].errors[0], /Folder full/);
+});
+
+test('a shared fragment is reused by the manager and ordinary registration failures stay visible', async t => {
+  const [registry, , store] = await modules;
+  const iconStore = await import('../../src/webview/diagram-icon-store.mjs');
+  const pack = shapePackFixture('azure-icons', { iconSet: { provider: 'azure', fragment: true },
+    shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'icons', size: [112, 104],
+      geometry: [{ svg: '<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>' }] }],
+    categories: [{ id: 'icons', name: 'Icons' }] });
+  const name = 'azure-icons-key-vault.ledgerpack.json';
+  const source = JSON.stringify(pack);
+  const entry = { name, size: source.length, modified: 1 };
+  let reads = 0;
+  const request = async type => {
+    if (type === 'diagramPackList') return { ok: true, entries: [entry] };
+    reads++;
+    return { ok: true, file: { source } };
+  };
+  t.after(() => { iconStore.invalidateProjectIconFragments(); registry.unregisterProjectIconPack('azure-icons'); });
+  const shared = await iconStore.readProjectIconFragment(request, name, entry, false, 'shared-manager');
+  assert.equal(shared.parsed.ok, true);
+  const manager = store.createDiagramPackManager({ registry, request, project: () => 'shared-manager' });
+  await manager.refresh();
+  await manager.refresh();
+  assert.equal(reads, 1);
+  assert.equal(manager.entries()[0].status, 'Installed');
+  assert.equal(registry.resolveShape('azure-icons.key-vault').name, 'Key Vault');
+
+  const failed = store.createDiagramPackManager({
+    registry: { ...registry, registerPack: () => { throw new Error('The project refused this pack.'); } },
+    request: async type => type === 'diagramPackList' ? { ok: true, entries: [{ name: 'failed.ledgerpack.json', size: 100 }] }
+      : { ok: true, file: { source: JSON.stringify(shapePackFixture('failed-install')) } },
+  });
+  await failed.refresh();
+  assert.equal(failed.entries()[0].status, 'Invalid');
+  assert.deepEqual(failed.entries()[0].errors, ['The project refused this pack.']);
+  assert.equal(registry.resolveShape('failed-install.box'), undefined);
+});
+
+test('a registered vendor set still reports absent shapes and folder icon picking is explicit', async t => {
+  const [registry, , store] = await modules;
+  const fixture = shapePackFixture('azure-icons', { iconSet: { provider: 'azure' } });
+  registry.registerDeviceIconPack(fixture);
+  t.after(() => registry.unregisterDeviceIconPack(fixture.id));
+  const document = { pages: { main: { objects: {
+    absent: { kind: 'shape', shape: 'azure-icons.absent' }, present: { kind: 'shape', shape: 'azure-icons.box' },
+    invalid: { kind: 'shape', shape: 'not a ref' }, plain: { kind: 'rect', shape: 'another.absent' },
+  } } } };
+  assert.deepEqual(store.missingShapePacks(document, registry), ['azure-icons']);
+  const { manager, requests } = await setup(t);
+  assert.deepEqual(await manager.pickIcons('azure', true), { ok: true, files: [] });
+  assert.deepEqual(requests.at(-1), ['diagramIconOpen', { provider: 'azure', folder: true }]);
+  assert.deepEqual(await manager.pickIcons('aws'), { ok: true, files: [] });
+  assert.deepEqual(requests.at(-1), ['diagramIconOpen', { provider: 'aws' }]);
+});
+
+test('a project icon fragment registration failure is shown for its file', async () => {
+  const [registry, basic, store] = await modules;
+  const fragment = { format: 1, id: 'azure-icons', name: 'Azure icons', version: '1.0.0', license: 'Vendor', origin: 'Fixture',
+    iconSet: { provider: 'azure', fragment: true }, categories: [{ id: 'security', name: 'Security' }],
+    shapes: [{ id: 'box', name: 'Box', category: 'security', size: [112, 104], geometry: [{ svg: '<svg viewBox="0 0 18 18"><path d="M0 0h18v18H0z"/></svg>' }] }] };
+  const manager = store.createDiagramPackManager({
+    registry: { ...registry, registerProjectIconPack: () => { const error = new Error(); error.message = undefined; error.toString = () => 'Fragment refused'; throw error; } },
+    builtIns: basic.builtInShapePacks, request: async type => type === 'diagramPackList'
+      ? { ok: true, entries: [{ name: 'azure-icons-box.ledgerpack.json', size: 100 }] }
+      : { ok: true, file: { source: JSON.stringify(fragment) } },
+  });
+  await manager.refresh();
+  assert.equal(manager.entries()[0].status, 'Invalid');
+  assert.deepEqual(manager.entries()[0].errors, ['Fragment refused']);
 });
 
 test('pack byte counts match UTF-8 for ASCII, multibyte and surrogate data in both shared modules', async () => {

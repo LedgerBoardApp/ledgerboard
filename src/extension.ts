@@ -121,12 +121,12 @@ async function validateBoard(context: vscode.ExtensionContext): Promise<void> {
     );
   } catch (error) {
     const problem = boardProblem(error, sources);
-    const actions = [...(problem.canRepair ? ['See the repair'] : []), `Open ${problem.file}`];
+    const actions = [...repairActions(problem, sources), `Open ${problem.file}`];
     const action = await vscode.window.showErrorMessage(
       `Something in the board files is not right. ${problem.message}`,
       ...actions,
     );
-    if (action === 'See the repair') {
+    if (action === 'See the repair' || action === 'Show all problems') {
       await repairRepository(context, repository);
     } else if (action === `Open ${problem.file}`) {
       await openBundleMarkdown(repository, problem.file, problem.line);
@@ -161,11 +161,15 @@ async function repairRepository(context: vscode.ExtensionContext, repository: Bo
       const problem = first ? boardProblem({ message: first.diagnosis, fileName: first.fileName, line: first.line, code: first.code }, sources) : undefined;
       if (problem && !problem.canRepair) {
         const action = await vscode.window.showErrorMessage(`There is nothing to repair. ${problem.message}`, `Open ${problem.file}`);
-        if (action === `Open ${problem.file}`) await openBundleMarkdown(repository, problem.file, problem.line);
+        if (action === `Open ${problem.file}`) {
+          await openBundleMarkdown(repository, problem.file, problem.line);
+        }
         return;
       }
+      const heading = preview.remainingIssues.length > 1 ? 'LedgerBoard cannot repair this without guessing. These places need you:'
+        : `This cannot be repaired by itself. ${problem?.message || 'Correct the board files by hand, then try again.'}`;
       const action = await vscode.window.showErrorMessage(
-        `This cannot be repaired by itself. ${problem?.message || 'Correct the board files by hand, then try again.'}`,
+        heading,
         { modal: true, detail: describeRepairSteps(preview.remainingIssues, sources) },
         `Open ${problem?.file || first?.fileName || 'BOARD.md'}`,
       );
@@ -304,12 +308,12 @@ async function chooseExistingBoard(context: vscode.ExtensionContext): Promise<Bo
   if (discovery.invalid.length > 0) {
     const invalid = discovery.invalid[0];
     const problem = boardProblem(invalid.failure, invalid.sources);
-    const actions = [...(problem.canRepair ? ['See the repair'] : []), `Open ${problem.file}`, 'Choose another folder'];
+    const actions = [...repairActions(problem, invalid.sources), `Open ${problem.file}`, 'Choose another folder'];
     const action = await vscode.window.showErrorMessage(
       `There is a board in ${invalid.repository.name}, but it cannot be opened. ${problem.message}`,
       ...actions,
     );
-    if (action === 'See the repair') {
+    if (action === 'See the repair' || action === 'Show all problems') {
       recentRepository = invalid.repository;
       await repairRepository(context, invalid.repository);
       return undefined;
@@ -416,22 +420,21 @@ async function openBundleMarkdown(
   }
 }
 
-function describeRepairSteps(repairs: readonly BoardRepairPreview['repairs'][number][], sources?: BoardBundle, safe = false): string {
+export function repairActions(problem: { canRepair: boolean }, sources?: BoardBundle): string[] {
+  if (!problem.canRepair || !sources) {
+    return [];
+  }
+  const preview = boardModel.planBundleRepair(sources.boardSource, sources.configSource, sources.historySource);
+  return preview.canApply ? ['See the repair'] : preview.remainingIssues.length > 1 ? ['Show all problems'] : [];
+}
+
+export function describeRepairSteps(repairs: readonly BoardRepairPreview['repairs'][number][], sources?: BoardBundle, safe = false): string {
   return repairs
     .map((repair) => {
       const problem = boardProblem({ message: repair.diagnosis, fileName: repair.fileName, line: repair.line, code: repair.code }, sources);
-      const explanation = repair.proposedFix;
-      const duplicate = /duplicate card id/i.test(repair.diagnosis);
-      const copy = duplicate ? problem.copy.replace(/ Give one a new ticket number\./, '') : problem.copy;
-      const action = duplicate ? 'Please give one of them a new number.'
-        : safe ? explanation.startsWith('Restore canonical formatting')
-        ? 'LedgerBoard can correct this.'
-        : explanation.startsWith('Apply the deterministic')
-          ? 'LedgerBoard can update it without changing ticket, label, person or column IDs.'
-          : explanation.startsWith('Add ')
-            ? 'LedgerBoard can add it.'
-            : explanation
-        : /\b(?:correct|check|add|give|use|keep|open|choose|remove|rename|update)\b/i.test(copy) ? '' : 'Please correct this by hand.';
+      const entry = boardModel.repairStepAction(repair.code, problem.ticket);
+      const copy = entry.copy || problem.copy;
+      const action = safe || repair.code === 'duplicate-card' ? entry.action : undefined;
       return `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${lowerFirst(copy)}${action ? ` ${action}` : ''}`;
     })
     .join('\n');
@@ -469,9 +472,9 @@ function joinWords(values: readonly string[]): string {
   return `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`;
 }
 
-function lowerFirst(value: string): string {
-  return /^(?:Two|A|An|The|There|This|Some|Leave|Every|Column|Correct|Check|Give|Use|Update|Open|Choose|Keep|It|That|Tickets)\b/.test(value)
-    ? value[0].toLowerCase() + value.slice(1) : value;
+export function lowerFirst(value: string): string {
+  return /^(?:(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md|AO-\d{3,}|LedgerBoard)\b/.test(value)
+    ? value : value.charAt(0).toLowerCase() + value.slice(1);
 }
 
 function boardProblem(error: unknown, sources?: BoardBundle) {
@@ -482,7 +485,7 @@ function boardProblem(error: unknown, sources?: BoardBundle) {
     .replace(/ Use Tidy the file(?: to [^.]+)?(?:, then try again)?\./, '');
   const text = copy === 'Correct the file in a text editor and try again.' && trouble.technical
     ? trouble.technical : lowerFirst(copy);
-  return { file, line: trouble.line, copy, canRepair: trouble.canRepair, message: `${trouble.title}: ${text}` };
+  return { file, line: trouble.line, copy, canRepair: trouble.canRepair, ticket: trouble.ticket, message: `${trouble.title}: ${text}` };
 }
 
 export function deactivate(): void {}

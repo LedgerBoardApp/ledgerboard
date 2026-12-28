@@ -13,6 +13,7 @@ import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect, expli
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
 import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
+import { describeRepairSteps, lowerFirst, repairActions } from '../extension';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { StartupProfile } from '../startupProfile';
@@ -121,6 +122,42 @@ suite('Extension Test Suite', function () {
 		assert.ok(commands.includes('ledgerBoard.restoreRepairBackup'));
 		assert.ok(commands.includes('ledgerBoard.openStandard'));
 		assert.ok(commands.includes('ledgerBoard.openDiagrams'));
+	});
+
+	test('VS Code repair details use codes and never offer repair for manual-only problems', () => {
+		const base = boardModel.createDraftBundle();
+		const missing = { ...base, boardSource: base.boardSource.replace('<!-- empty -->', card({ id: 'AO-001', title: 'Missing', area: 'missing' })) };
+		const duplicate = { ...base, boardSource: base.boardSource.replace('<!-- empty -->', [card({ id: 'AO-001', title: 'First', area: 'general' }), card({ id: 'AO-001', title: 'Second', area: 'general' })].join('\n\n')) };
+		const history = { ...base, historySource: `${base.historySource}    {broken}\n` };
+		const formatting = { ...base, boardSource: base.boardSource.replace('<!-- empty -->', [card({ id: 'AO-001', title: 'First', area: 'general' }), card({ id: 'AO-002', title: 'Second', area: 'general' })].join('\n')) };
+		const many = { ...base, boardSource: base.boardSource.replace('<!-- empty -->', `${card({ id: 'AO-001', title: 'Many', area: 'general' })}\n    - **Description:** First\n    - **Description:** Second\n    - **Assignee:** jordan-lee\n    - **Assignee:** jordan-lee`) };
+		for (const [bundle, expected] of [[missing, ['See the repair']], [duplicate, []], [history, []], [formatting, ['See the repair']], [many, ['Show all problems']]] as const) {
+			const steps = boardModel.planBundleRepair(bundle.boardSource, bundle.configSource, bundle.historySource);
+			assert.deepEqual(repairActions({ canRepair: true }, bundle), expected);
+			for (const step of [...steps.repairs, ...steps.remainingIssues]) {
+				const detail = describeRepairSteps([{ ...step, diagnosis: 'An unrelated diagnosis', proposedFix: 'An unrelated fix' }], bundle, steps.repairs.includes(step));
+				assert.ok(detail);
+				assert.doesNotMatch(detail, /An unrelated/);
+			}
+		}
+		const manyPlan = boardModel.planBundleRepair(many.boardSource, many.configSource, many.historySource);
+		assert.equal(manyPlan.remainingIssues.length, 2);
+		assert.match(describeRepairSteps(manyPlan.remainingIssues, many), /AO-001 has two descriptions/);
+		assert.match(describeRepairSteps(manyPlan.remainingIssues, many), /AO-001 has two people listed/);
+		assert.deepEqual(repairActions({ canRepair: false }, formatting), []);
+		assert.deepEqual(repairActions({ canRepair: true }), []);
+		assert.equal(lowerFirst('Another line'), 'another line');
+		assert.equal(lowerFirst('BOARD.md is ready'), 'BOARD.md is ready');
+		assert.equal(lowerFirst('KANBAN-HISTORY.md is ready'), 'KANBAN-HISTORY.md is ready');
+		assert.equal(lowerFirst('AO-001 is ready'), 'AO-001 is ready');
+		assert.equal(lowerFirst('LedgerBoard is ready'), 'LedgerBoard is ready');
+		assert.equal(lowerFirst(''), '');
+		for (const code of boardModel.repairStepCodes()) {
+			const detail = describeRepairSteps([{ fileName: BOARD_FILE, line: null, diagnosis: 'An unrelated diagnosis', proposedFix: 'An unrelated fix', code }], base, true);
+			assert.ok(detail.startsWith('BOARD.md: '), code);
+			assert.doesNotMatch(detail, /An unrelated/, code);
+			assert.ok(detail.length > 'BOARD.md: '.length, code);
+		}
 	});
 
 	test('startup profiling is disabled by default and records timing without board content', () => {

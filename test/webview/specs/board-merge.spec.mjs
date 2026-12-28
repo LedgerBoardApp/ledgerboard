@@ -494,7 +494,7 @@ test.describe('semantic board changes', () => {
         await input.fill(local);
         await closeSettings(page);
       }
-      const send = (external) => page.evaluate(({ field, local, external }) => {
+      const send = (external) => page.evaluate(({ field, external }) => {
         const harness = window.ledgerboardHarness;
         const model = window.LedgerBoardModel;
         const config = model.parseConfig(harness.configSource());
@@ -513,7 +513,7 @@ test.describe('semantic board changes', () => {
           bundle: { boardSource, configSource, historySource: harness.historySource() },
           conflicts: [{ id: `config:${field}`, scope: 'config', kind: 'field', field, base: external, local: 'An old local value', external }],
         } }));
-      }, { field, local, external });
+      }, { field, external });
       await send(external);
       const dialog = page.locator('#projectConflictDialog');
       if (await dialog.isHidden()) await page.locator('#saveStateAction').click();

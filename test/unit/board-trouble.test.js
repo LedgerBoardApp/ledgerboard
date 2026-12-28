@@ -321,3 +321,35 @@ test('details need four spaces and the documented adjacent ticket example is val
   assert.throws(() => model.validateBundleSources(source, CONFIG, HISTORY), /four spaces/);
   assert.doesNotThrow(() => model.validateBundleSources(source.replace('  - **Description:**', '    - **Description:**'), CONFIG, HISTORY));
 });
+
+test('old settings explain each safe migration and manual settings failures retain their field', () => {
+  const problems = [
+    ['KANBAN-CONFIG.md does not declare a bundle version.', /older version and can be updated/],
+    ['KANBAN-CONFIG.md uses the legacy "customers" key.', /older name for labels/],
+    ['KANBAN-CONFIG.md omits canonical people or column defaults.', /missing the usual people or columns/],
+    ['KANBAN-CONFIG.md requires a previewed migration.', /older version and must be updated/],
+    ['KANBAN-CONFIG.md: invalid color for a person.', /six-digit colour/],
+    ['KANBAN-CONFIG.md: invalid person entry.', /invalid ID/],
+    ['KANBAN-CONFIG.md: invalid name for a label.', /A name.*is missing/],
+    ['KANBAN-CONFIG.md: duplicate person ID.', /same ID/],
+    ['KANBAN-CONFIG.md cannot contain both entities and customers.', /lists labels twice/],
+    ['KANBAN-CONFIG.md: configuration requires people array.', /list of people/],
+  ];
+  for (const [message, expected] of problems) {
+    const trouble = model.boardTrouble(message);
+    assert.equal(trouble.file, 'KANBAN-CONFIG.md');
+    assert.match(trouble.copy, expected);
+    assert.equal(trouble.canRepair, true);
+  }
+  assert.equal(model.boardTrouble({ code: 'unsupported-bundle-version', fileName: 'KANBAN-CONFIG.md' }).canRepair, false);
+  assert.equal(model.boardTrouble({ code: 'unsupported-bundle-version', fileName: 'KANBAN-CONFIG.md' }).copy,
+    'This version of LedgerBoard cannot open that file. Open it with a newer version of LedgerBoard. Nothing was changed.');
+  const source = boardWith('- [ ] AO-001 — First · P2 · area:internal\n\n- [ ] AO-001 — Second · P2 · area:internal');
+  assert.throws(() => model.validateBundleSources(source, CONFIG, HISTORY), (error) => {
+    const trouble = model.boardTrouble(error, { boardSource: source });
+    assert.equal(trouble.ticket, 'AO-001');
+    assert.equal(trouble.line, source.split('\n').findLastIndex(line => line.includes('AO-001')) + 1);
+    assert.match(trouble.copy, /Give one a new ticket number/);
+    return true;
+  });
+});

@@ -15,7 +15,7 @@ const {
 const { repositoryPath } = require('../helpers/repository.js');
 const buildInfo = require('../../src/webview/build-info.js');
 
-function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home, menu = true, projectDialog = false } = {}) {
+function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home, menu = true, projectDialog = false, downloadName = 'ledgerboard-board.zip' } = {}) {
   const url = new URL('https://ledgerboard.app/');
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
@@ -213,7 +213,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
         } else if (selector === '#exportBundleButton') {
           assert.equal(saved, true);
           if (home) assert.ok(visible.has('#boardActionsMenu'), 'Export must be opened from the board actions menu.');
-          events.get('download')({ suggestedFilename: () => 'ledgerboard-board.zip', failure: async () => null });
+          events.get('download')({ suggestedFilename: () => downloadName, failure: async () => null });
         }
       },
       setInputFiles: async (files) => {
@@ -528,6 +528,15 @@ test('production fallback imports through the board and explicitly edits and exp
     assert.ok(fake.calls.some(([action, target]) => action === 'event' && target === 'download'));
     assert.equal(fake.closed(), true);
   }
+});
+
+test('production fallback accepts the older copy filename used by rollback releases', async () => {
+  for (const downloadName of ['ledgerboard-board.zip', 'ledgerboard-board-bundle.zip']) {
+    const fake = fakeSmoke({ home: false, downloadName });
+    assert.deepEqual(await smokeFallbackContext(fake.browser, fake.url), []);
+  }
+  const unexpected = fakeSmoke({ home: false, downloadName: 'other.zip' });
+  await assert.rejects(smokeFallbackContext(unexpected.browser, unexpected.url), /ledgerboard-board/);
 });
 
 test('production fallback opens the project dialog and imports from the board when folder access is unavailable', async () => {

@@ -79,6 +79,34 @@
     "mixed-line-endings",
     "noncanonical-formatting",
   ]);
+  const manualRepair = () => ({});
+  const tidyRepair = () => ({ action: "LedgerBoard can correct this." });
+  const migrationRepair = () => ({ action: "LedgerBoard can update it without changing ticket, label, person or column IDs." });
+  const entryRepair = () => ({ action: "LedgerBoard can add it." });
+  const REPAIR_STEP_ACTIONS = Object.freeze({
+    "board-parse": manualRepair,
+    "board-invalid": manualRepair,
+    "duplicate-card": (ticket) => ({ copy: `Two tickets use ${ticket || "the same number"}.`, action: "Please give one of them a new number." }),
+    "git-conflict": manualRepair,
+    "card-separator": tidyRepair,
+    "mixed-line-endings": tidyRepair,
+    "noncanonical-formatting": tidyRepair,
+    "detail-indentation": manualRepair,
+    "duplicate-detail": manualRepair,
+    "description-continuation": manualRepair,
+    "multiline-detail": manualRepair,
+    "unsupported-card-content": manualRepair,
+    "config-invalid": manualRepair,
+    "missing-config-comma": manualRepair,
+    "invalid-bundle-version": manualRepair,
+    "unsupported-bundle-version": manualRepair,
+    "history-invalid": manualRepair,
+    "declare-version": migrationRepair,
+    "rename-customers-to-entities": migrationRepair,
+    "materialize-v1-defaults": migrationRepair,
+    "missing-label": entryRepair,
+    "missing-person": entryRepair,
+  });
   const REPAIR_ENTRY_COLOR = "#64748b";
   const BOARD_TEMPLATE = [
     "# Kanban Board",
@@ -298,6 +326,8 @@
         "board-parse",
         "error",
         error.message || String(error),
+        undefined,
+        { ...(error.repairCode ? { repairCode: error.repairCode } : {}), ...(error.ticketId ? { card: error.ticketId } : {}) },
       ));
       return buildAnalysis(markdown, null, null, diagnostics, lineEndings.preferred);
     }
@@ -580,7 +610,7 @@
     }
     if (line && !text && lines[line - 1] !== undefined) text = lines[line - 1];
     if (line && title === `${file} has a mistake`) title = `${file} has a mistake in line ${line}`;
-    return { title, copy, file, line, text, help, technical: message, canNormalize: Boolean(data.canNormalize), canRepair };
+    return { title, copy, file, line, text, help, technical: message, canNormalize: Boolean(data.canNormalize), canRepair, ticket };
   }
 
   function planBundleSave(request) {
@@ -780,7 +810,7 @@
     }
     const board = bundle.board || parseBoard(bundle.boardSource);
     const found = findCard(board, question.ticketId);
-    return found ? ticketField(found.card, question.field) : null;
+    return found ? question.field === "column" ? found.column.id : ticketField(found.card, question.field) : null;
   }
 
   function ticketField(card, field) {
@@ -1195,8 +1225,7 @@
     const relativeChanged = (side, id) => {
       const { ids, positions } = orderedSide(side);
       const before = neighbors(base, id);
-      const index = positions.get(id) ?? -1;
-      if (index < 0 || !before) return false;
+      const index = positions.get(id);
       return (before[0] !== null && positions.has(before[0]) && positions.get(before[0]) > index)
         || (before[1] !== null && positions.has(before[1]) && positions.get(before[1]) < index)
         || (before[0] === null && index !== 0)
@@ -1571,8 +1600,7 @@
           const conflict = ticketConflict(id, "ticket", old, mine ?? null, theirs ?? null, "delete-edit");
           conflict.deleted = mine ? "there" : "here";
           conflict.position = (here.get(id) ? localBoard.columns.find((column) => column.id === here.get(id).columnId)
-            : there.get(id) ? externalBoard.columns.find((column) => column.id === there.get(id).columnId)
-              : baseBoard.columns.find((column) => column.id === before.get(id).columnId)).cards.map((card) => card.id);
+            : externalBoard.columns.find((column) => column.id === there.get(id).columnId)).cards.map((card) => card.id);
           const decision = mergeChoice(resolutions, conflict, theirs ?? null);
           if (!decision.selected) conflicts.push(conflict);
           if (decision.value) chosen.set(id, decision.value);
@@ -1600,9 +1628,7 @@
       const old = new Set(baseConfig.columns.map((column) => column.id));
       const surplus = mergedConfig.columns.findLast((column) => !known.has(column.id) && !used.columns.has(column.id))
         || mergedConfig.columns.findLast((column) => !old.has(column.id) && !used.columns.has(column.id))
-        || mergedConfig.columns.findLast((column) => !known.has(column.id))
-        || mergedConfig.columns.findLast((column) => !old.has(column.id));
-      if (!surplus) break;
+        || mergedConfig.columns.findLast((column) => !known.has(column.id));
       const index = mergedConfig.columns.indexOf(surplus);
       const neighbor = mergedConfig.columns[index ? index - 1 : 1].id;
       mergedConfig.columns = mergedConfig.columns.filter((column) => column !== surplus);
@@ -1632,6 +1658,7 @@
       }
       column.cards = order.ids.map((id) => chosen.get(id));
     }
+    // Never silently drop a ticket if a future change breaks column restoration.
     const missingColumns = [...chosen.values()].filter((card) => !aligned.columns.some((column) => column.id === card.columnId));
     if (missingColumns.length) {
       conflicts.push({ id: "bundle:reference", scope: "bundle", kind: "reference", field: "column",
@@ -1757,7 +1784,7 @@
           diagnostic.line,
           diagnostic.message,
           "Correct this file by hand because LedgerBoard cannot make a safe change.",
-          diagnostic.code,
+          diagnostic.repairCode || diagnostic.code,
         )));
         return repairPlan(nextBoardSource, nextConfigSource, historySource, repairs, remainingIssues);
       }
@@ -1783,6 +1810,7 @@
           null,
           migration.description,
           `Apply the deterministic bundle format ${BUNDLE_FORMAT_VERSION} migration without changing ticket, label, person, or column IDs.`,
+          migration.code,
         ));
       });
     }
@@ -1828,6 +1856,7 @@
           sourceLineForCard(nextBoardSource, cards.find((card) => card.area === id)?.id),
           `Ticket references missing label "${id}".`,
           `Add "${id}" to KANBAN-CONFIG.md without changing the ticket reference.`,
+          "missing-label",
         ));
       });
       missingPeople.forEach((id) => {
@@ -1836,6 +1865,7 @@
           sourceLineForCard(nextBoardSource, cards.find((card) => card.detailValues.assignee === id)?.id),
           `Ticket references missing person "${id}".`,
           `Add "${id}" to KANBAN-CONFIG.md without changing the ticket reference.`,
+          "missing-person",
         ));
       });
     }
@@ -1867,21 +1897,27 @@
   }
 
   function repairIssue(fileName, line, diagnosis, proposedFix, code) {
+    const fallback = fileName === "KANBAN-CONFIG.md" ? "config-invalid" : fileName === "KANBAN-HISTORY.md" ? "history-invalid" : "board-invalid";
+    const key = typeof code === "string" && code.startsWith("multiline-") ? "multiline-detail" : code;
     return {
       fileName,
       line: line || null,
       diagnosis,
       proposedFix,
-      ...(code ? { code } : {}),
+      code: Object.hasOwn(REPAIR_STEP_ACTIONS, key) ? key : fallback,
     };
   }
 
+  function repairStepCodes() {
+    return Object.keys(REPAIR_STEP_ACTIONS);
+  }
+
+  function repairStepAction(code, ticket) {
+    return Object.hasOwn(REPAIR_STEP_ACTIONS, code) ? REPAIR_STEP_ACTIONS[code](ticket) : {};
+  }
+
   function sourceLineForCard(source, cardId) {
-    if (!cardId) {
-      return null;
-    }
-    const lineIndex = source.split(/\r?\n/).findIndex((line) => line.includes(`] ${cardId} — `));
-    return lineIndex === -1 ? null : lineIndex + 1;
+    return source.split(/\r?\n/).findIndex((line) => line.includes(`] ${cardId} — `)) + 1;
   }
 
   function sourceErrorLine(error) {
@@ -2070,15 +2106,14 @@
 
   function diagnosticError(analysis) {
     const first = analysis.errors[0];
-    const error = new Error(first?.message || "BOARD.md is invalid.");
-    error.code = first?.code || "board-invalid";
-    error.line = first?.line || sourceErrorLine(first);
+    const error = new Error(first.message);
+    error.code = first.code;
+    error.line = first.line || sourceErrorLine(first);
     error.fileName = "BOARD.md";
-    if (first?.card) error.ticketId = first.card;
     error.diagnostics = analysis.diagnostics;
     error.canNormalize = analysis.canNormalize;
-    if (first?.card) error.ticketId = first.card;
-    if (first?.field) error.field = first.field;
+    if (first.card) error.ticketId = first.card;
+    if (first.field) error.field = first.field;
     return error;
   }
 
@@ -2091,7 +2126,6 @@
         return { line: index + 1, actual: actualLines[index], expected: expectedLines[index] };
       }
     }
-    return { line: 1, actual: actualLines[0], expected: expectedLines[0] };
   }
 
   function quoteLine(line) {
@@ -2455,6 +2489,7 @@
     const seenColumns = new Set();
     const issues = [];
     let ticketIssue = null;
+    let duplicateId = null;
 
     if (!document || !Array.isArray(document.columns)
       || document.columns.length < MIN_COLUMNS || document.columns.length > MAX_COLUMNS) {
@@ -2471,6 +2506,7 @@
       column.cards.forEach((card) => {
         if (seenIds.has(card.id)) {
           issues.push(`Duplicate card ID ${card.id}.`);
+          duplicateId = card.id;
         }
         seenIds.add(card.id);
 
@@ -2491,6 +2527,7 @@
     if (issues.length > 0) {
       const error = new Error(issues.join("\n"));
       if (issues.length === 1 && ticketIssue) Object.assign(error, ticketIssue);
+      if (duplicateId) Object.assign(error, { repairCode: "duplicate-card", ticketId: duplicateId });
       throw error;
     }
 
@@ -3353,7 +3390,6 @@
   }
 
   function percentile(values, percent) {
-    if (values.length === 0) return null;
     const sorted = [...values].sort((left, right) => left - right);
     const position = (percent / 100) * (sorted.length - 1);
     const lower = Math.floor(position);
@@ -3626,16 +3662,14 @@
     const target = normalizeDateKey(forecastDate);
     const targetDays = target ? Math.max(0, dateKeyDistance(range.end, target)) : null;
     return {
-      available: typical !== null && typical > 0,
-      reason: typical !== null && typical > 0 ? null : "Recorded throughput is too uneven to form a useful range.",
+      available: typical > 0,
+      reason: typical > 0 ? null : "Recorded throughput is too uneven to form a useful range.",
       weeklyThroughput: { slow, typical, fast },
       finishRangeWeeks: {
         earliest: fast > 0 ? Math.ceil(activeCount / fast) : null,
         latest: slow > 0 ? Math.ceil(activeCount / slow) : null,
       },
-      whatCanFinish: targetDays === null || typical === null
-        ? null
-        : Math.floor((typical / 7) * targetDays),
+      whatCanFinish: targetDays === null ? null : Math.floor((typical / 7) * targetDays),
       targetDate: target,
     };
   }
@@ -4166,6 +4200,8 @@
     normalizeText,
     planBundleMigration,
     planBundleRepair,
+    repairStepCodes,
+    repairStepAction,
     planBundleSave,
     planBundleMergeSave,
     parseBoard,

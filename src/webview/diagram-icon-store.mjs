@@ -56,7 +56,7 @@ export function projectIconFragment(ref) {
   delete definition.ref;
   delete definition.pack;
   return { name: fragmentName(ref), pack: { ...pack, iconSet: { provider: pack.iconSet.provider, fragment: true },
-    categories: category ? [category] : [], shapes: [definition] } };
+    categories: [category], shapes: [definition] } };
 }
 
 export function registerProjectIconFragments(packs, { replace = false } = {}) {
