@@ -172,6 +172,8 @@ cannot load. Scripts, event handlers, `foreignObject`, external references, exec
 custom entities are refused. Standard XML entities, repeated IDs and a style element are accepted.
 An optional `tile: true` places a light tile behind dark artwork on a dark canvas. SVG source is at
 most 256 KiB per image and 8 MiB in total per pack; the 4 MiB file cap still applies.
+Official imports choose a tile for dark-only Azure and Google artwork; paired AWS artwork uses its
+vendor-supplied dark companion without a tile.
 Local `use` references may draw at most 20,000 expanded elements; cycles and larger expansions are refused.
 An optional `darkSvg` holds the vendor's companion artwork for dark canvases. It is validated and
 rendered as a separate isolated image; the base `svg` remains the light-canvas artwork.

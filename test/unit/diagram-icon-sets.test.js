@@ -30,6 +30,7 @@ test('Azure imports exact artwork, deduplicates copies and keeps all folder sear
   const key = pack.shapes.find(shape => shape.id === 'key-vault');
   assert.equal(key.name, 'Key Vault');
   assert.equal(key.geometry[0].svg, art);
+  assert.equal(key.geometry[0].tile, true);
   assert.ok(key.keywords.includes('security'));
   assert.ok(key.keywords.includes('other'));
   assert.equal(pack.shapes.find(shape => shape.id === 'ai-search').name, 'Azure AI Search');
@@ -43,6 +44,22 @@ test('Azure imports exact artwork, deduplicates copies and keeps all folder sear
   assert.deepEqual(large.paths[0].image, { x: 48, y: 0, width: 128, height: 128 });
   assert.deepEqual(large.ports.map(({ x, y }) => [x, y]), [[112, 0], [176, 64], [112, 128], [48, 64]]);
   assert.deepEqual(large.textBox, { x: 2, y: 130, width: 220, height: 78 });
+});
+
+test('dark Azure and Google artwork gets a light tile without changing bright artwork or AWS dark partners', async () => {
+  const { readIconSet } = await sets;
+  for (const provider of ['azure', 'google']) {
+    const pack = await readIconSet(provider, [{ files: [
+      { path: `${provider}/dark.svg`, source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path style="fill:#111;stroke:#0078d4" d="M0 0h18v18H0z"/></svg>' },
+      { path: `${provider}/bright.svg`, source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path fill="#ffcc00" d="M0 0h18v18H0z"/></svg>' },
+      { path: `${provider}/stroke.svg`, source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path fill="none" stroke="rgb(10%,10%,10%)" d="M0 0h18v18H0z"/></svg>' },
+      { path: `${provider}/transparent.svg`, source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path fill="rgba(0,0,0,0)" d="M0 0h18v18H0z"/></svg>' },
+    ] }], { files: projectFiles });
+    assert.equal(pack.shapes.find(shape => shape.id === 'dark').geometry[0].tile, true);
+    assert.equal(pack.shapes.find(shape => shape.id === 'bright').geometry[0].tile, false);
+    assert.equal(pack.shapes.find(shape => shape.id === 'stroke').geometry[0].tile, true);
+    assert.equal(pack.shapes.find(shape => shape.id === 'transparent').geometry[0].tile, false);
+  }
 });
 
 test('AWS selects 64px services and keeps resource variants and group artwork', async () => {

@@ -75,6 +75,9 @@ test.describe('Studio shape pack manager', () => {
     await expect(page.locator('#studioScene image')).toHaveCount(1);
     await expect(page.locator('#studioScene image')).toHaveAttribute('href', `data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`);
     await expect(page.locator('#studioScene')).toContainText('Key Vault');
+    await page.evaluate(() => window.LedgerBoardStudio.store.setSettings({ theme: 'dark' }));
+    await expect(page.locator('#studioScene [data-icon-tile]')).toHaveCount(1);
+    await page.evaluate(() => window.LedgerBoardStudio.store.setSettings({ theme: 'light' }));
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
       .toEqual(['azure-icons-key-vault.ledgerpack.json']);
     const fragment = await page.evaluate(() => window.ledgerboardHarness.diagramPacks()[0].source);

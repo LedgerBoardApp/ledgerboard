@@ -205,6 +205,36 @@ function awsName(info) {
   return [short, thing].filter(Boolean).join(' ');
 }
 
+function darkArtwork(svg) {
+  const paints = { primary: { dark: false, bright: false }, stroke: { dark: false, bright: false } };
+  for (const match of svg.matchAll(/(fill|stroke|stop-color|color)\s*[:=]\s*["']?(#[\da-f]{3,8}|black|gray|grey|white|rgba?\([^)]+\))/gi)) {
+    const key = match[1].toLowerCase() === 'stroke' ? 'stroke' : 'primary';
+    const value = match[2].toLowerCase();
+    let rgb;
+    if (value.startsWith('#')) {
+      const hex = value.slice(1);
+      if (![3, 4, 6, 8].includes(hex.length)) continue;
+      if (hex.length === 8 && parseInt(hex.slice(6), 16) < 128) continue;
+      const full = hex.length <= 4 ? hex.slice(0, 3).split('').map(char => char + char).join('') : hex.slice(0, 6);
+      rgb = [0, 2, 4].map(index => parseInt(full.slice(index, index + 2), 16));
+    } else if (value.startsWith('rgb')) {
+      const channels = value.slice(value.indexOf('(') + 1, -1).split(',');
+      if (channels[3] !== undefined && Number(channels[3].trim()) < 0.5) continue;
+      rgb = channels.slice(0, 3).map(part => {
+        const text = part.trim();
+        return text.endsWith('%') ? Number(text.slice(0, -1)) * 2.55 : Number(text);
+      });
+      if (rgb.some(number => !Number.isFinite(number))) continue;
+    } else rgb = value === 'black' ? [0, 0, 0] : value === 'white' ? [255, 255, 255] : [128, 128, 128];
+    if (rgb.every(channel => channel > 230)) continue;
+    const light = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    if (light > 100) paints[key].bright = true;
+    if (light < 65) paints[key].dark = true;
+  }
+  const primary = paints.primary;
+  return primary.dark || primary.bright ? primary.dark && !primary.bright : paints.stroke.dark && !paints.stroke.bright;
+}
+
 function iconOf(provider, path, svg, { priority = 0 } = {}) {
   const info = pathName(provider, path);
   const mapped = mapping(provider, path);
@@ -228,7 +258,7 @@ function iconOf(provider, path, svg, { priority = 0 } = {}) {
     id, name: name.slice(0, 80), ...(fullName ? { fullName: fullName.slice(0, 80) } : {}),
     category: group, keywords: keywords(search),
     size: [112, 104], resize: 'aspect', labelTitle: true,
-    geometry: [{ svg, tile: false, frame: { x: 0, y: 0, width: 'w', height: 'min(w,h*64/104)' } }],
+    geometry: [{ svg, tile: provider !== 'aws' && darkArtwork(svg), frame: { x: 0, y: 0, width: 'w', height: 'min(w,h*64/104)' } }],
     textBox: { x: 2, y: 'min(w,h*64/104)+2', width: 'w-4', height: 'h-min(w,h*64/104)-2' },
     ports: [{ id: 'north', x: 'w/2', y: 0, dir: 'north' }, { id: 'east', x: 'min(w,(w+min(w,h*64/104))/2)', y: 'min(w,h*64/104)/2', dir: 'east' },
       { id: 'south', x: 'w/2', y: 'min(w,h*64/104)', dir: 'south' }, { id: 'west', x: 'max(0,(w-min(w,h*64/104))/2)', y: 'min(w,h*64/104)/2', dir: 'west' }],
