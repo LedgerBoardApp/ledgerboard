@@ -183,8 +183,9 @@
       "data-testid": "home-search",
     });
     const searchBox = el("label", { class: "studio-home__search" }, icon("search", { size: 15 }), searchInput);
+    const searchActions = el("div", { class: "studio-home__search-actions" }, searchBox, newButton);
     const filters = el("div", { class: "studio-home__filters", role: "group", "aria-label": "Diagram kinds" });
-    const toolbar = el("div", { class: "studio-home__toolbar" }, filters, quietActions, searchBox, newButton);
+    const toolbar = el("div", { class: "studio-home__toolbar" }, filters, quietActions, searchActions);
     const ticketStrip = el("div", { class: "studio-home__ticket", "data-testid": "home-ticket", hidden: true });
     const content = el("div", { class: "studio-home__content", id: "studioHomeContent", "aria-live": "off" });
     const press = root.LedgerBoardPress.guard(content, () => {
@@ -756,6 +757,7 @@
       const ticketId = current.filter?.ticketId ?? "";
       toolbar.hidden = false;
       searchBox.hidden = !rooted || !total;
+      searchActions.hidden = searchBox.hidden && newButton.hidden;
       const available = new Set((current.entries ?? []).flatMap(file => metadata.get(file.fileId)?.kinds ?? []));
       filters.hidden = !rooted || !total || available.size < 2;
       const choices = FILTERS.filter(([id]) => id === "all" || available.has(id));
