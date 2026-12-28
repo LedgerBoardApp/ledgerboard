@@ -977,8 +977,8 @@
       loading.clear();
       render({ force: true });
     };
-    root.document?.addEventListener("ledgerboard-diagram-icons-changed", onIcons);
-    cleanups.push(() => root.document?.removeEventListener("ledgerboard-diagram-icons-changed", onIcons));
+    root.document?.addEventListener("diagram-icons-changed", onIcons);
+    cleanups.push(() => root.document?.removeEventListener("diagram-icons-changed", onIcons));
 
     render({ force: true });
 

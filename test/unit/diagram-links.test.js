@@ -72,6 +72,30 @@ test('landing links never replace the project request or invalidate its icon fra
   return pending;
 });
 
+test('project icon changes notify the gallery without letting landing pages invalidate it', () => {
+  const filename = path.join(__dirname, '../../src/webview/diagram-links.js');
+  const events = [];
+  let invalidated = 0;
+  const sandbox = {
+    Event, document: { dispatchEvent: (event) => events.push(event.type) },
+    LedgerBoardDiagram: { invalidateProjectIconFragments: () => invalidated++ },
+    requestAnimationFrame: () => 0, setTimeout, clearTimeout,
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
+  const live = sandbox.LedgerBoardDiagramLinks.create({ post() {} });
+  live.start('project');
+  assert.deepEqual(events, ['diagram-icons-changed']);
+  assert.equal(invalidated, 1);
+  const landing = sandbox.LedgerBoardDiagramLinks.create({ post() {}, landing: true });
+  landing.invalidatePictures();
+  assert.deepEqual(events, ['diagram-icons-changed']);
+  live.handle({ type: 'diagramTreeChanged' });
+  live.invalidatePictures();
+  assert.deepEqual(events, ['diagram-icons-changed', 'diagram-icons-changed', 'diagram-icons-changed']);
+  assert.equal(invalidated, 3);
+});
+
 test('the small Swimlanes picture keeps its lane names and short decisions', async () => {
   const api = await load();
   const source = api.writeDiagram(api.exampleDiagram('swimlanes'));
