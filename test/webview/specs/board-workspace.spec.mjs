@@ -93,6 +93,10 @@ test('exposes secondary board actions through a keyboard menu without a legacy t
   await page.keyboard.press('Escape');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('/');
   await expect(page.locator('#searchInput')).toBeFocused();
 });
