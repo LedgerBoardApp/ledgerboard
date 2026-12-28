@@ -1764,7 +1764,7 @@ test('remembers only the selected directory handle and disconnects without delet
   await showBoardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#disconnectBoardButton')).toBeVisible();
 
-  const stored = await page.evaluate(() => new Promise((resolve, reject) => {
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
     const request = indexedDB.open('ledgerboard-standalone', 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -1776,8 +1776,7 @@ test('remembers only the selected directory handle and disconnects without delet
         kind: read.result?.handle?.kind,
       });
     };
-  }));
-  expect(stored).toEqual({ keys: ['handle', 'kind'], kind: 'directory' });
+  }))).toEqual({ keys: ['handle', 'kind'], kind: 'directory' });
 
   await page.reload();
   await expect(page.locator('#welcomePanel')).toBeHidden();
@@ -1799,7 +1798,7 @@ test('remembers only the selected directory handle and disconnects without delet
     return (await file.getFile()).text();
   });
   expect(filesRemain).toContain('Confirm research themes');
-  const savedHandle = await page.evaluate(() => new Promise((resolve, reject) => {
+  await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
     const request = indexedDB.open('ledgerboard-standalone', 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -1808,8 +1807,7 @@ test('remembers only the selected directory handle and disconnects without delet
       read.onerror = () => reject(read.error);
       read.onsuccess = () => resolve(read.result ?? null);
     };
-  }));
-  expect(savedHandle).toBeNull();
+  }))).toBeNull();
   await page.reload();
   await expect(page.locator('#boardOpenProjectButton')).toHaveText('Open a project');
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
