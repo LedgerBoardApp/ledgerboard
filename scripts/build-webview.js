@@ -270,7 +270,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_PROJECT_GITHUB -->', inlineCritical('project-github.js', 'project-github')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineCritical('google-drive-storage.js', 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_PROJECT_FILES -->', inlineCritical('project-files.js', 'project-files')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(compact(readSource('diagram-tree-rules.js')), 'diagram-tree-rules', 0)],
+    ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules', 0)],
     ['    <!-- LEDGERBOARD_DIAGRAM_LOADER -->', inlineCritical('diagram-loader.js')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineCritical('standalone.js')],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineCritical('context-menu-position.js')],
