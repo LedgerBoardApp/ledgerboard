@@ -130,10 +130,10 @@ The artifact and deployed checks both run `check-pages-production`:
   Home; older rollback builds retain their welcome screen. Diagram Studio is checked when supplied;
   `/about/` opens the landing page with `/` as its canonical address, while rollback builds that
   supplied a separate About page keep their original `/about/` canonical address;
-- the visible fallback import action opens the file chooser, imports a complete synthetic bundle,
-  edits a ticket, completes the reviewed save, and exports the ZIP. The current landing page opens
-  **Open your own** first and selects **Folder on this computer**; older rollback builds keep
-  their directly visible folder button or visible import action; and
+- the project chooser opens the file picker, imports a complete synthetic project, edits a
+  ticket, waits for its browser copy to save and downloads the ZIP. The current landing page
+  opens **Open a project** first and selects **This computer**; older rollback builds keep
+  their directly visible folder button or file picker; and
 - every browser context is isolated and closes without screenshots, traces, video, or a real
   board.
 

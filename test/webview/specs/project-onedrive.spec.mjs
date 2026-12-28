@@ -650,8 +650,8 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await page.goto('/?standalone=1');
   await page.locator('#landingOpenMenuButton').click();
   const chooser = await page.evaluate(() => typeof window.showDirectoryPicker === 'function');
-  await expect(page.locator('#projectPlaceComputer span')).toHaveText(chooser ? 'Pick the folder it is in.' : 'Works in Chrome and Edge.');
-  await expect(page.locator('#projectPlaceComputer small')).toHaveText(chooser ? 'Any folder' : 'Works in Chrome and Edge');
+  await expect(page.locator('#projectPlaceComputer span')).toHaveText(chooser ? 'Pick the folder it is in.' : 'Pick a ZIP copy or the files of a project. It becomes a copy in this browser.');
+  await expect(page.locator('#projectPlaceComputer small')).toHaveText(chooser ? 'Any folder' : 'No account needed');
   await expect(page.locator('#projectPlaceOneDrive span')).toHaveText('Sign in to see your projects.');
   await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
   await expect(page.locator('#projectPlaceGithub span')).toHaveText('Sign in and pick a repository.');
@@ -2501,7 +2501,6 @@ test('a browser without a folder chooser offers Download a copy in the place dia
   await newBoard(page);
   await quickAdd(page, 'Download this ticket');
   await page.locator('#draftSaveShortcut').click();
-  await expect(page.locator('#projectPlaceComputer')).toContainText('Works in Chrome and Edge');
   await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
   const download = page.waitForEvent('download');
   await page.locator('#projectPlaceComputer').click();

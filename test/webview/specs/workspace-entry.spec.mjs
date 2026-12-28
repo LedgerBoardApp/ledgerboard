@@ -527,20 +527,20 @@ test('Home opens a valid board folder and returns to it without reopening the pi
   expect(await page.evaluate(() => window.__startPickerCalls)).toBe(0);
 });
 
-test('Home offers real fallback import and drop paths when direct folder access is unavailable', async ({ page }) => {
+test('Home picks files and accepts project drops when direct folder access is unavailable', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
   await page.goto('/?standalone');
   await page.locator('#landingOpenMenuButton').click();
   const guide = page.getByRole('dialog', { name: 'Open a project' });
+  await expect(guide).toContainText('Pick a ZIP copy or the files of a project');
+  const chooser = page.waitForEvent('filechooser');
   await guide.getByRole('button', { name: /This computer/ }).click();
-  await expect(guide).toContainText('Works in Chrome and Edge. You can open a project from OneDrive or GitHub here.');
+  await (await chooser).setFiles([]);
   await page.keyboard.press('Escape');
-  await page.locator('#landingOpenApp').click();
-  await expect(page.getByRole('button', { name: 'Import board files' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Import board folder' })).toBeVisible();
-  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#importBoardFilesButton')).toHaveCount(0);
+  await expect(page.locator('#importBoardFolderButton')).toHaveCount(0);
   await page.evaluate((sources) => {
     const transfer = new DataTransfer();
     for (const [name, source] of Object.entries(sources)) {
@@ -549,7 +549,7 @@ test('Home offers real fallback import and drop paths when direct folder access 
     document.querySelector('#startHome').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   }, { 'BOARD.md': EMPTY_BOARD, 'KANBAN-CONFIG.md': CURRENT_CONFIG, 'KANBAN-HISTORY.md': HISTORY });
   await expect(page.locator('.kanban-column')).toHaveCount(5);
-  await expect(page.locator('#boardTitle')).toHaveText('Current board');
+  await expect(page.locator('#draftBoardTitle')).toHaveText('Current board');
   await expect(start(page)).toBeHidden();
 });
 

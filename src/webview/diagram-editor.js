@@ -134,6 +134,8 @@
       show,
       save,
       openFile,
+      openExternal,
+      leaveCurrent,
       versionSnapshot,
       openVersion,
       openProposalReview,
@@ -1065,6 +1067,13 @@
       loadDocument(next, { ...hostFile }, canonical(writeAdoption ? original : next), { keepSelection });
       if (!quiet) announce(`Opened ${model.diagramStem(hostFile.name) || hostFile.name}.`);
       return true;
+    }
+
+    async function openExternal(hostFile) {
+      if (sampleMode) return false;
+      if (busy || store.hasOpenGesture()) return false;
+      if (!(await leaveCurrent())) return false;
+      return openFile({ fileId: null, path: null, ...hostFile, gallery: false });
     }
 
     /** Flushes autosave, then asks before discarding work that could not be saved. */

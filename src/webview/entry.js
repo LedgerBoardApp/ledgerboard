@@ -198,7 +198,7 @@
   function capture(event) {
     if (ready || host !== "site" || !(event.target instanceof Element) || event.button !== 0
         || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startGuideClose, #projectPlaceClose, #projectPlaceComputer");
+    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startGuideClose, #projectPlaceClose, #projectPlaceComputer, #projectPlaceZip");
     if (!node) return;
     if (node.id === "startThemeButton") {
       event.preventDefault(); event.stopPropagation();
@@ -223,6 +223,7 @@
     else if (node.id === "startContinue") kind = "continue";
     else if (node.id === "landingOpenMenuButton") kind = "menu";
     else if (node.id === "projectPlaceComputer" && byId("projectPlaceDialog")?.open) kind = "folder";
+    else if (node.id === "projectPlaceZip" && byId("projectPlaceDialog")?.open) kind = "zip";
     if (!kind) return;
     event.preventDefault(); event.stopPropagation();
     queued = { kind, id: node.id };
@@ -231,8 +232,8 @@
       if (dialog && !dialog.open) {
         byId("projectPlaceTitle").textContent = "Open a project";
         byId("projectPlaceCopy").textContent = "The board, its diagrams and their links all open together.";
-        byId("projectPlaceComputer").querySelector("span").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Pick the folder it is in." : "Works in Chrome and Edge.";
-        byId("projectPlaceComputer").querySelector("small").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Any folder" : "Works in Chrome and Edge";
+        byId("projectPlaceComputer").querySelector("span").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Pick the folder it is in." : "Pick a ZIP copy or the files of a project. It becomes a copy in this browser.";
+        byId("projectPlaceComputer").querySelector("small").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Any folder" : "No account needed";
         byId("projectPlaceOneDrive").querySelector("span").textContent = "Sign in to see your projects.";
         byId("projectPlaceOneDrive").querySelector("small").textContent = "Apps / LedgerBoard";
         byId("projectPlaceGithub").querySelector("span").textContent = "Sign in and pick a repository.";
@@ -243,9 +244,10 @@
       }
       acknowledge(node.id, "Opening projects.");
     } else {
-      if (kind === "folder" && node.id === "projectPlaceComputer") byId("projectPlaceDialog")?.close();
+      if (kind === "folder" || kind === "zip") byId("projectPlaceDialog")?.close();
       acknowledge(node.id, kind === "sample" ? "Opening the sample board." : kind === "board" ? "Opening a new board."
-        : kind === "diagram" ? "Opening a new diagram." : kind === "continue" ? "Opening your project." : "Opening a diagram file.");
+        : kind === "diagram" ? "Opening a new diagram." : kind === "continue" ? "Opening your project."
+          : kind === "zip" ? "Opening a ZIP copy." : kind === "folder" ? "Opening a project." : "Opening a diagram file.");
     }
   }
 

@@ -1,0 +1,103 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { File } = require('node:buffer');
+const project = require('../../src/webview/project-files.js');
+const model = require('../../src/webview/board-model.js');
+const fixtures = require('../fixtures/board-fixtures.js');
+const { makeZip } = require('../fixtures/project-files.js');
+
+const bundle = model.createDraftBundle({ timeZone: 'UTC' });
+const board = () => ({ 'BOARD.md': bundle.boardSource, 'KANBAN-CONFIG.md': fixtures.CURRENT_CONFIG, 'KANBAN-HISTORY.md': fixtures.HISTORY });
+const drawing = '["ledgerdraw",2,{"id":"d1","title":"First","tickets":[] }]\n["page","p1","Page 1"]\n';
+const file = (name, source, path = '') => Object.assign(new File([source], name), path ? { webkitRelativePath: path } : {});
+const zip = (entries, options, name = 'copy.zip') => file(name, makeZip(entries, options));
+
+test('classifies diagrams by their contents and recognizes multiple picked diagrams', async () => {
+  const first = file('drawing.txt', drawing);
+  const second = file('different.json', JSON.stringify({ version: 1, id: 'other', title: 'Other', tickets: [], pages: { page: { name: 'Page', objects: {}, order: [] } }, pageOrder: ['page'] }));
+  assert.deepEqual(await project.classify([first, second]), { kind: 'diagrams', files: [
+    { name: 'drawing.txt', source: drawing }, { name: 'different.json', source: await second.text() },
+  ] });
+  assert.deepEqual(await project.classify([file('not.ledgerdraw', 'a note'), file('other.json', '{"hello":1}')]),
+    { kind: 'other', message: project.OTHER });
+  assert.deepEqual(await project.classify([file('other.json', '{"version":1,"id":"thing","pages":{"page":{}}}')]),
+    { kind: 'other', message: project.OTHER });
+  assert.deepEqual(await project.classify([file('not.ledgerdraw', '["ledgerdraw",not a drawing]')]),
+    { kind: 'other', message: project.OTHER });
+  assert.deepEqual(await project.classify([file('diagram.zip', drawing)]), { kind: 'diagrams', files: [{ name: 'diagram.zip', source: drawing }] });
+  assert.deepEqual(await project.classify([file('binary', Buffer.from([0xff, 0xfe, 0xfd]))]),
+    { kind: 'other', message: project.OTHER });
+});
+
+test('collects project files with their folder and ignores unrelated files', async () => {
+  const files = Object.entries(board()).map(([name, source]) => file(name, source, `Project/${name}`));
+  files.push(file('Flow.ledgerdraw', drawing, 'Project/diagrams/Flows/Flow.ledgerdraw'));
+  files.push(file('private.txt', 'not copied', 'Project/private.txt'));
+  files.folders = ['Project/diagrams/Empty', 'Project/other'];
+  const result = await project.classify(files);
+  assert.equal(result.kind, 'project');
+  assert.equal(result.name, 'Project');
+  assert.deepEqual([...result.files.keys()], [...project.BOARD, 'diagrams/Flows/Flow.ledgerdraw']);
+  assert.deepEqual(result.folders, ['diagrams', 'diagrams/Empty', 'diagrams/Flows']);
+  assert.equal(result.files.get('diagrams/Flows/Flow.ledgerdraw'), drawing);
+});
+
+test('opens stored and deflated copies, with a single folder and macOS metadata beside it', async () => {
+  for (const method of [0, 8]) {
+    const entries = Object.entries(board()).map(([name, source]) => ({ name: `Project/${name}`, source, method }));
+    entries.push({ name: 'Project/diagrams/Flow.ledgerdraw', source: drawing, method });
+    entries.push({ name: 'Project/diagrams/packs/Services.ledgerpack.json', source: '{"pack":true}', method });
+    entries.push({ name: 'Project/diagrams/Empty/', source: '' });
+    entries.push({ name: '__MACOSX/._Project', source: 'ignore' }, { name: 'Project/.DS_Store', source: 'ignore' },
+      { name: 'Project/other.bin', source: Buffer.from([255, 0]), method: 99 });
+    const result = await project.classify([zip(entries, {}, 'not-an-ending.bin')]);
+    assert.equal(result.kind, 'project');
+    assert.equal(result.name, 'Project');
+    assert.deepEqual([...result.files.keys()], [...project.BOARD, 'diagrams/Flow.ledgerdraw', 'diagrams/packs/Services.ledgerpack.json']);
+    assert.deepEqual(result.folders, ['diagrams', 'diagrams/Empty', 'diagrams/packs']);
+  }
+});
+
+test('rejects an archive without a board, and reports a damaged, encrypted or excessive archive in one sentence', async () => {
+  const entry = { name: 'BOARD.md', source: bundle.boardSource };
+  await assert.rejects(project.classify([zip([{ name: 'readme.txt', source: 'hello' }])]), { message: 'This ZIP copy has no BOARD.md.' });
+  await assert.rejects(project.classify([zip([entry], { flags: 1 })]), { message: 'This ZIP copy is encrypted.' });
+  await assert.rejects(project.classify([zip([{ ...entry, checksum: 1 }])]), { message: 'This ZIP copy could not be opened.' });
+  const film = { name: 'repo/film.bin', source: '', size: project.MAX_TOTAL + 1, method: 99, flags: 1 };
+  assert.equal((await project.classify([zip([...Object.entries(board()).map(([name, source]) => ({ name: `repo/${name}`, source })), film])])).kind, 'project');
+  await assert.rejects(project.classify([zip([{ name: 'BOARD.md', source: '', size: project.MAX_TOTAL + 1 }])]), { message: 'This ZIP copy is too large.' });
+  await assert.rejects(project.classify([zip([{ ...entry, method: 8, size: 100 }])]), { message: 'This ZIP copy could not be opened.' });
+  assert.deepEqual(await project.classify([file('copy.zip', 'not a ZIP')]), { kind: 'other', message: 'This ZIP copy could not be opened.' });
+});
+
+test('reads unflagged macOS UTF-8 and Windows CP437 names, normalizes them, and keeps a repository-sized entry list', async () => {
+  const entries = Object.entries(board()).map(([name, source]) => ({ name: `repo/${name}`, source }));
+  entries.push({ name: Buffer.from('repo/diagrams/U\u0308ber.ledgerdraw'), source: drawing, flags: 0 });
+  entries.push({ name: Buffer.from('repo/diagrams/Caf\x82.ledgerdraw', 'latin1'), source: drawing, flags: 0 });
+  for (let index = 0; index < 10001; index++) entries.push({ name: `repo/other/${index}.bin`, source: '' });
+  const result = await project.classify([zip(entries)]);
+  assert.equal(result.kind, 'project');
+  assert.ok(result.files.has('diagrams/Über.ledgerdraw'));
+  assert.ok(result.files.has('diagrams/Café.ledgerdraw'));
+  assert.equal(result.files.size, 5);
+});
+
+test('reports invalid UTF-8 in an archive project file with the same sentence as a picked file', async () => {
+  const entries = Object.entries(board()).map(([name, source]) => ({ name, source }));
+  entries[0].source = Buffer.from([0xff]);
+  await assert.rejects(project.classify([zip(entries)]), { message: 'BOARD.md is not UTF-8 text.', code: 'file-encoding' });
+  await assert.rejects(project.classify([file('BOARD.md', Buffer.from([0xff]))]), { message: 'BOARD.md is not UTF-8 text.', code: 'file-encoding' });
+});
+
+test('refuses traversal, duplicate project files, and nested competing boards', async () => {
+  const entries = Object.entries(board()).map(([name, source]) => ({ name, source }));
+  for (const path of ['../BOARD.md', '/BOARD.md', 'C:\\BOARD.md', 'diagrams/../outside.ledgerdraw',
+    'diagrams/.. /outside.ledgerdraw', 'diagrams/C:/outside.ledgerdraw']) {
+    await assert.rejects(project.classify([zip([...entries, { name: path, source: drawing }])]), { message: 'This ZIP copy could not be opened.' });
+  }
+  await assert.rejects(project.classify([zip([...entries, entries[0]])]), { code: 'duplicate-import-file' });
+  await assert.rejects(project.classify([zip([...entries, { name: 'another/BOARD.md', source: bundle.boardSource }])]),
+    { message: 'This copy has more than one BOARD.md.' });
+});

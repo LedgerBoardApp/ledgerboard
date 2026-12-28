@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
+import { makeZip } from '../../fixtures/project-files.js';
 import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
 import { diagramSource } from './studio-chrome-fixture.mjs';
 
@@ -687,7 +688,6 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   await page.locator('#addCardButton').click();
   await expect(page.locator('#draftSaveShortcut')).toHaveText('Choose where to save');
   await chooseDraftFolder(page);
-  await expect(page.locator('#projectPlaceComputer')).toContainText('Works in Chrome and Edge');
   await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
   await page.locator('#projectPlaceClose').click();
   await quickAdd(page, 'Exported without folder access');
@@ -2849,40 +2849,34 @@ test('presents revoked, prompt, and persistence-failure states explicitly', asyn
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
 });
 
-test('imports, edits, and exports a complete bundle without live folder synchronization', async ({ page }) => {
+test('picks a persistent browser copy without folder access, edits it and reopens its ZIP', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
   await page.goto('/?standalone');
   await openOwn(page, 'projectPlaceDialog');
-  await page.locator('#projectPlaceComputer').click();
-  await expect(page.locator('#projectPlaceMessage')).toContainText('Works in Chrome and Edge');
-  await page.keyboard.press('Escape');
-  await page.locator('#landingOpenApp').click();
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Pick a ZIP copy or the files of a project');
+  await expect(page.locator('#projectPlaceComputer')).toContainText('It becomes a copy in this browser');
+  await expect(page.locator('#projectPlaceZip')).toContainText('Open a ZIP copy');
   const chooserPromise = page.waitForEvent('filechooser');
-  await page.locator('#importBoardFilesButton').click();
+  await page.locator('#projectPlaceComputer').click();
   await (await chooserPromise).setFiles(importFiles(bundle));
 
   await expect(page.locator('#welcomeConnectButton')).toBeHidden();
   await expect(page.getByRole('region', { name: 'What happens next' })).toBeHidden();
-  await expect(page.locator('#fallbackImportActions')).toBeHidden();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Open a project');
   await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#statusMessage')).toContainText('Imported board loaded in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 
   await openCardDialog(page, 'AO-001');
-  await page.locator('#cardTitle').fill('Exported from the fallback browser');
+  await page.locator('#cardTitle').fill('Kept in the browser');
   await page.locator('#cardPanelClose').click();
   await waitForSaved(page);
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
-  await boardAction(page, '#disconnectBoardButton');
-  await expect(page.locator('#appConfirmDialog')).toBeVisible();
-  await page.locator('#appConfirmDialog').getByRole('button', { name: 'Keep it' }).click();
-  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#saveStateLabel')).toHaveText('Only in this browser');
 
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
@@ -2891,23 +2885,35 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   const archive = await readFile(await download.path());
   const files = readStoredZip(archive);
   expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
-  expect(files.get('BOARD.md')).toContain('Exported from the fallback browser');
+  expect(files.get('BOARD.md')).toContain('Kept in the browser');
   expect(files.get('KANBAN-HISTORY.md')).toContain('"event":"updated"');
 
   await page.reload();
-  await expect(page.locator('#fallbackImportActions')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept in the browser');
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startContinue')).toBeVisible();
+  await page.locator('#startContinue').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
-  await expect(page.locator('.kanban-card')).toHaveCount(0);
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept in the browser');
+  await page.locator('#startHomeLink').click();
+  await openOwn(page, 'projectPlaceDialog');
+  const zipChooser = page.waitForEvent('filechooser');
+  await page.locator('#projectPlaceZip').click();
+  await (await zipChooser).setFiles({ name: 'A copy.zip', mimeType: 'application/zip', buffer: archive });
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept in the browser');
+  await expect(page.locator('#projectName')).toHaveText('Harness board (2)');
+  const projects = await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).map(({ name }) => name));
+  expect(projects.sort()).toEqual(['Harness board', 'Harness board (2)']);
 });
 
-test('switches from an imported bundle to the browser-folder adapter when a folder is selected', async ({ page }) => {
+test('switches from a browser copy to the browser-folder adapter when a folder is selected', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
   await page.goto('/?standalone=1#board');
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
-  await expect(page.locator('#statusMessage')).toContainText('Imported board loaded in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 
   await page.evaluate((initial) => {
     const sources = {
@@ -2950,7 +2956,7 @@ test('switches from an imported bundle to the browser-folder adapter when a fold
   await expect(page.locator('#exportBundleButton')).toBeHidden();
 });
 
-test('rejects missing, duplicate, and malformed imported bundles', async ({ page }) => {
+test('rejects missing, duplicate and malformed files without keeping a partial project', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
@@ -2961,6 +2967,7 @@ test('rejects missing, duplicate, and malformed imported bundles', async ({ page
   await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
   await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-HISTORY.md is missing');
   await expect(page.locator('#welcomeCopy')).toContainText('The record of changes is in that file');
+  await expect(page.locator('#welcomeRetryButton')).toHaveText('Choose the files again');
 
   await page.locator('#importBoardFilesInput').setInputFiles([
     ...importFiles(bundle),
@@ -2974,31 +2981,50 @@ test('rejects missing, duplicate, and malformed imported bundles', async ({ page
   await expect(page.locator('#welcomeTitle')).toContainText('KANBAN-CONFIG.md');
   await expect(page.locator('#welcomeCopy')).toContainText('The columns, people and labels');
   await expect(page.locator('#welcomeCopy')).not.toContainText(/syntaxerror|invalid json/i);
+  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle, { board: Buffer.from([0xff, 0xfe]) }));
+  await expect(page.locator('#welcomeTitle')).toHaveText('BOARD.md is not UTF-8 text.');
+  await expect(page.locator('#welcomeRetryButton')).toHaveText('Choose the files again');
+  await page.locator('#importBoardFilesInput').setInputFiles({
+    name: 'broken.zip', mimeType: 'application/zip',
+    buffer: makeZip([{ name: 'README.md', source: 'not a board' }]),
+  });
+  await expect(page.locator('#welcomeTitle')).toHaveText('This ZIP copy has no BOARD.md.');
+  await expect(page.locator('#welcomeRetryButton')).toHaveText('Choose the files again');
+  const projects = await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).length);
+  expect(projects).toBe(0);
+  const retry = page.waitForEvent('filechooser');
+  await page.locator('#welcomeRetryButton').click();
+  await (await retry).setFiles(importFiles(bundle));
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 });
 
-test('imports a complete bundle by drag and drop in an unsupported browser', async ({ page }) => {
+test('opens a project ZIP dropped on the board in an unsupported browser', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
   await page.goto('/?standalone=1#board');
-  await expect(page.locator('#welcomeDropzone')).toBeVisible();
+  await expect(page.locator('#welcomeDropzone')).toHaveCount(0);
 
-  await page.evaluate((sources) => {
+  const accepted = await page.evaluate((bytes) => {
     const transfer = new DataTransfer();
-    for (const [name, source] of Object.entries(sources)) {
-      transfer.items.add(new File([source], name, { type: 'text/markdown' }));
-    }
-    document.querySelector('#welcomeDropzone').dispatchEvent(
-      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
-    );
-  }, {
-    'BOARD.md': bundle.boardSource,
-    'KANBAN-CONFIG.md': bundle.configSource,
-    'KANBAN-HISTORY.md': bundle.historySource,
-  });
+    transfer.items.add(new File([new Uint8Array(bytes)], 'project.zip', { type: 'application/zip' }));
+    const target = document.querySelector('#boardView');
+    const fire = (type) => target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    const enter = fire('dragenter');
+    const over = fire('dragover');
+    const drop = fire('drop');
+    return [enter, over, drop];
+  }, [...makeZip([
+    { name: 'BOARD.md', source: bundle.boardSource },
+    { name: 'KANBAN-CONFIG.md', source: bundle.configSource },
+    { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+  ])]);
+  expect(accepted).toEqual([false, false, false]);
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Open a project');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 });
 
 test('offers installation in the Pages shell', async ({ page }) => {
@@ -3406,7 +3432,7 @@ test('a failed save keeps the board open and the update waiting', async ({ page 
   expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
 });
 
-test('a download-only update waits for the diagram copy and the separate board bundle', async ({ page }) => {
+test('an update waits for an unsaved external diagram but not for a persistent board copy', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
@@ -3414,10 +3440,9 @@ test('a download-only update waits for the diagram copy and the separate board b
   });
   const id = await openSwapScope(page, 'release-9.8.7');
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
-  await editFirstCard(page, 'Exported before the update');
-  await expect(page.locator('#saveButton')).toBeInViewport({ ratio: 1 });
+  await editFirstCard(page, 'Kept before the update');
   await waitForSaved(page);
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Only in this browser');
 
   const diagramsTab = page.locator('#startDiagramsLink');
   await expect(diagramsTab).toBeInViewport({ ratio: 1 });
@@ -3438,21 +3463,13 @@ test('a download-only update waits for the diagram copy and the separate board b
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
   await page.locator('#studioBanners [data-banner="download"]').getByRole('button', { name: 'I kept the file' }).click();
   await page.locator('#startBoardLink').click();
-  // Saved in this tab is not a disk save, so the update offers an export.
-  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Export before reloading');
-  const downloadPromise = page.waitForEvent('download');
-  await page.locator('#ledgerboardUpdateButton').click();
-  const download = await downloadPromise;
-  const files = readStoredZip(await readFile(await download.path()));
-  expect([...files.keys()].sort()).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
-  expect(files.get('BOARD.md')).toContain('Exported before the update');
-  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Bundle exported');
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Reload to update');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
 
   await page.locator('#ledgerboardUpdateButton').click();
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept before the update');
 });
 test('an update from a Draw-era worker drops its cached Draw page and opens the board at old Draw URLs', async ({ page }) => {
   const id = await openSwapScope(page, 'draw-era');

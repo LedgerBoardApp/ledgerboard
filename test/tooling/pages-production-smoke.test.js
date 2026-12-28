@@ -20,13 +20,13 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
   const exists = new Set([
-    '#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton',
+    '#appShell', '#welcomePanel',
     '#importBoardFilesInput', '#boardView', '#ledgerboardOfflineNotice', '#diagramsView',
     '#studioHome', '#cardDialog', '#cardTitle', '#cardPanelClose', '#saveButton',
     '#saveReviewDialog', '#replaceReviewedButton', '#saveStateLabel', '#exportBundleButton',
     '#quickAddComposer textarea', '[data-card-id="AO-001"]', 'link[rel="canonical"]',
   ]);
-  const visible = new Set(home ? [] : ['#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton']);
+  const visible = new Set(home ? [] : ['#appShell', '#welcomePanel']);
   const homeSelectors = [
     '#startHome', '#startNewBoardButton', '#startHomeLink', '#startBoardLink',
     '#startGuideDialog', '#draftBoardHeading',
@@ -46,7 +46,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       visible.add('#landingOpenMenuButton');
     }
     if (projectDialog) {
-      for (const selector of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceMessage', '#projectPlaceClose']) exists.add(selector);
+      for (const selector of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceComputer span', '#projectPlaceClose']) exists.add(selector);
     }
   }
   if (aboutEntry) {
@@ -65,6 +65,17 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
   let draftTitle = '';
   let selectedFiles = null;
   const card = '[data-card-id="AO-001"]';
+  const select = (files) => {
+    selectedFiles = files;
+    visible.delete('#startHome');
+    visible.delete('#welcomePanel');
+    for (const selector of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceComputer span', '#projectPlaceClose']) visible.delete(selector);
+    visible.add('#appShell');
+    visible.add('#boardView');
+    visible.add(card);
+    if (home) visible.add('#boardActionsToggle');
+    else visible.add('#exportBundleButton');
+  };
   const context = {
     on: (name, listener) => {
       assert.equal(name, 'request');
@@ -122,7 +133,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
     waitForFunction: async (callback) => {
       if (callback.toString().includes('serviceWorker.controller')) return;
       assert.match(callback.toString(), /saveStateLabel/);
-      assert.equal(saved, true, 'The reviewed save must finish before export.');
+      assert.equal(saved, true, 'The browser copy must finish saving before export.');
     },
     waitForEvent: (type) => {
       calls.push(['event', type]);
@@ -138,7 +149,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       },
       textContent: async () => selector === card ? title || draftTitle
         : selector === '#projectPlaceTitle' ? 'Open a project'
-          : selector === '#projectPlaceMessage' ? 'Works in Chrome and Edge. You can open a project from OneDrive or GitHub here.' : '',
+          : selector === '#projectPlaceComputer span' ? 'Pick a ZIP copy or the files of a project. It becomes a copy in this browser.' : '',
       waitFor: async ({ state = 'visible' } = {}) => {
         calls.push(['wait', selector, state]);
         assert.equal(visible.has(selector), state === 'visible', `${selector} must be ${state}`);
@@ -162,41 +173,28 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           visible.delete('#startHomeLink');
           visible.add('#startHome');
         } else if (selector === '#landingOpenMenuButton') {
-          for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceClose']) visible.add(element);
+          for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceComputer span', '#projectPlaceClose']) visible.add(element);
         } else if (selector === '#projectPlaceComputer') {
-          visible.add('#projectPlaceMessage');
+          const resolve = events.get('filechooser');
+          assert.ok(resolve, 'The project picker must open a file chooser.');
+          resolve({ setFiles: async (files) => select(files) });
         } else if (selector === '#projectPlaceClose') {
-          for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceMessage', '#projectPlaceClose']) visible.delete(element);
+          for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceComputer span', '#projectPlaceClose']) visible.delete(element);
         } else if (selector === '#startBoardLink' || selector === '#landingOpenApp') {
           visible.delete('#startHome');
           visible.add('#appShell');
           visible.add('#welcomePanel');
-          visible.add('#fallbackImportActions');
-          visible.add('#importBoardFilesButton');
+          visible.add('#boardView');
         } else if (selector === '#boardActionsToggle') {
           visible.add('#boardActionsMenu');
           visible.add('#exportBundleButton');
-        } else if (selector === '#importBoardFilesButton') {
-          const resolve = events.get('filechooser');
-          assert.ok(resolve, 'The explicit import action must open a file chooser.');
-          resolve({ setFiles: async (files) => {
-            selectedFiles = files;
-            visible.delete('#startHome');
-            visible.delete('#welcomePanel');
-            visible.delete('#fallbackImportActions');
-            visible.add('#appShell');
-            visible.add('#boardView');
-            visible.add(card);
-            visible.add('#saveButton');
-            if (home) visible.add('#boardActionsToggle');
-            else visible.add('#exportBundleButton');
-          } });
         } else if (selector === card) {
           visible.add('#cardDialog');
           visible.add('#cardTitle');
           visible.add('#cardPanelClose');
         } else if (selector === '#cardPanelClose') {
           visible.delete('#cardDialog');
+          if (title) saved = true;
         } else if (selector === '#saveButton') {
           assert.equal(title, 'Synthetic production smoke');
           visible.add('#saveReviewDialog');
@@ -209,6 +207,11 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           if (home) assert.ok(visible.has('#boardActionsMenu'), 'Export must be opened from the board actions menu.');
           events.get('download')({ suggestedFilename: () => 'ledgerboard-board-bundle.zip', failure: async () => null });
         }
+      },
+      setInputFiles: async (files) => {
+        calls.push(['files', selector]);
+        assert.equal(selector, '#importBoardFilesInput');
+        select(files);
       },
       fill: async (value) => {
         calls.push(['fill', selector, value]);
@@ -501,16 +504,11 @@ test('production fallback imports through the board and explicitly edits and exp
       ['KANBAN-HISTORY.md', 'text/markdown', true],
     ]);
     assert.match(fake.selectedFiles()[0].buffer.toString(), /AO-001/);
-    const importIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#importBoardFilesButton');
-    assert.ok(importIndex >= 0);
-    assert.deepEqual(fake.calls[importIndex - 1], ['event', 'filechooser']);
+    assert.ok(fake.calls.some(([action, target]) => action === 'files' && target === '#importBoardFilesInput'));
     if (home) assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === (menu ? '#landingOpenApp' : '#startBoardLink')));
-    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
     assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#welcomePanel' && state === 'hidden'));
     assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#boardView' && state === 'visible'));
     assert.ok(fake.calls.some(([action, target, value]) => action === 'fill' && target === '#cardTitle' && value === 'Synthetic production smoke'));
-    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#saveReviewDialog' && state === 'visible'));
-    assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#replaceReviewedButton'));
     assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#exportBundleButton'));
     assert.ok(fake.calls.some(([action, target]) => action === 'event' && target === 'download'));
     assert.equal(fake.closed(), true);
@@ -521,9 +519,9 @@ test('production fallback opens the project dialog and imports from the board wh
   const fake = fakeSmoke({ projectDialog: true });
   assert.deepEqual(await smokeFallbackContext(fake.browser, fake.url), []);
   const clicked = fake.calls.filter(([action]) => action === 'click').map(([, target]) => target);
-  assert.deepEqual(clicked.slice(0, 5), ['#landingOpenMenuButton', '#projectPlaceComputer', '#projectPlaceClose', '#landingOpenApp', '#importBoardFilesButton']);
+  assert.deepEqual(clicked.slice(0, 3), ['#landingOpenMenuButton', '#projectPlaceComputer', '[data-card-id="AO-001"]']);
   assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#projectPlaceDialog' && state === 'hidden'));
-  assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
+  assert.deepEqual(fake.calls.find(([, target]) => target === 'filechooser'), ['event', 'filechooser']);
 });
 
 test('production smoke uses isolated synthetic browser contexts without content capture', () => {
@@ -540,8 +538,8 @@ test('production smoke uses isolated synthetic browser contexts without content 
   assert.match(source, /await context\.close\(\)/);
   assert.match(
     source,
-    /saveButton.*saveReviewDialog.*replaceReviewedButton/s,
-    'The fallback smoke must complete the reviewed-save flow before checking Saved.',
+    /saveStateLabel.*Only in this browser/s,
+    'The fallback smoke must wait for the browser copy to save before export.',
   );
   assert.doesNotMatch(source, /screenshot|tracing|recordVideo|page\.content\(/);
   assert.doesNotMatch(source, /console\.(?:log|error)\([^)]*(?:body|archive|bundle)/);

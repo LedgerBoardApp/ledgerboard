@@ -405,6 +405,12 @@ async function smokeFallbackContext(browser, url) {
     const page = await context.newPage();
     await page.goto(url.href, { waitUntil: 'load' });
     const home = await page.locator('#startHome').count() > 0;
+    const files = [
+      { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
+      { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.configSource) },
+      { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.historySource) },
+    ];
+    let picked = false;
     if (home) {
       await page.locator('#startHome').waitFor({ state: 'visible' });
       const project = page.locator('#projectPlaceDialog');
@@ -413,26 +419,20 @@ async function smokeFallbackContext(browser, url) {
         await menu.click();
         await project.waitFor({ state: 'visible' });
         assert.equal(await page.locator('#projectPlaceTitle').textContent(), 'Open a project');
+        assert.match(await page.locator('#projectPlaceComputer span').textContent(), /Pick a ZIP copy or the files of a project/);
+        const chooserPromise = page.waitForEvent('filechooser');
         await page.locator('#projectPlaceComputer').click();
-        await page.locator('#projectPlaceMessage').waitFor({ state: 'visible' });
-        assert.match(await page.locator('#projectPlaceMessage').textContent(), /Works in Chrome and Edge/);
-        await page.locator('#projectPlaceClose').click();
+        await (await chooserPromise).setFiles(files);
+        picked = true;
         await project.waitFor({ state: 'hidden' });
+      } else {
+        const board = page.locator('#startBoardLink');
+        const app = page.locator('#landingOpenApp');
+        if (await board.isVisible()) await board.click();
+        else if (await app.isVisible()) await app.click();
       }
-      const board = page.locator('#startBoardLink');
-      const app = page.locator('#landingOpenApp');
-      if (await board.isVisible()) await board.click();
-      else if (await app.isVisible()) await app.click();
     }
-    await page.locator('#fallbackImportActions').waitFor({ state: 'visible' });
-    const chooserPromise = page.waitForEvent('filechooser');
-    await page.locator('#importBoardFilesButton').click();
-    const chooser = await chooserPromise;
-    await chooser.setFiles([
-      { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
-      { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.configSource) },
-      { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.historySource) },
-    ]);
+    if (!picked) await page.locator('#importBoardFilesInput').setInputFiles(files);
     await page.locator('#welcomePanel').waitFor({ state: 'hidden' });
     await page.locator('#boardView').waitFor({ state: 'visible' });
     if (home) await page.locator('#startHome').waitFor({ state: 'hidden' });
@@ -440,12 +440,9 @@ async function smokeFallbackContext(browser, url) {
     await page.locator('#cardTitle').fill('Synthetic production smoke');
     await page.locator('#cardPanelClose').click();
     assert.ok((await page.locator('[data-card-id="AO-001"]').textContent()).includes('Synthetic production smoke'));
-    await page.locator('#saveButton').click();
-    await page.locator('#saveReviewDialog').waitFor({ state: 'visible' });
-    await page.locator('#replaceReviewedButton').click();
     await page.waitForFunction(() => {
       const label = globalThis.document.querySelector('#saveStateLabel');
-      return label?.textContent === 'Saved in this tab';
+      return label?.textContent === 'Only in this browser';
     });
     if (await page.locator('#boardActionsToggle').count()) {
       await page.locator('#boardActionsToggle').click();

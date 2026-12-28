@@ -195,21 +195,21 @@ transaction. A different process can still change a file after a reread and befo
 
 ### Import and explicit re-import
 
-When direct directory access is unavailable, use import and export as a transfer boundary:
+When direct directory access is unavailable, use a browser copy and explicit export as a transfer boundary:
 
-1. Import all three files from the same coherent base commit.
-2. Edit the bundle in browser memory. Ordinary edits autosave in the tab; **Saved in this tab**
+1. Open all three files from the same coherent base commit, or open a ZIP copy.
+2. Edit the project in this browser. Ordinary edits autosave to its working copy; **Only in this browser**
    is not a claim that the original repository changed.
-3. Export the validated ZIP before closing the tab.
+3. Download a validated ZIP copy when you are ready to transfer the work back to Git.
 4. Extract the ZIP into the change branch's review location and deliberately replace the complete
    set of `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md`.
 5. Compare every file to Git, validate, and commit only if the result is coherent. Never copy only
    the file that looks changed and assume the history or configuration still matches.
-6. If the repository changed while the browser tab was editing, do not re-import over the newer
-   branch. Keep the exported bundle, reload the newer three-file base, and manually reapply or
+6. If the repository changed while the browser copy was editing, do not re-import over the newer
+   branch. Keep the downloaded copy, open the newer three-file base separately, and manually reapply or
    compare the intended changes.
 
-The import/export fallback is deliberately not live filesystem synchronization. The exported
+Browser copies are deliberately not live filesystem synchronization. The downloaded
 archive is a recovery and transfer artifact, not a successful repository update.
 
 ## Command-line and agent edits

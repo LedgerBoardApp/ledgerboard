@@ -11,7 +11,6 @@
 
   function folderSavedCopy() {
     const folder = state.directoryFolderName || state.rootName;
-    if (state.storageMode === "imported") return `Imported into this tab, ${formatTime(new Date())}`;
     if (hasProviderStorage()) return `Saved in ${providerName()}, ${formatTime(new Date())}`;
     return folder ? `Saved in the folder ${folder}, ${formatTime(new Date())}` : `Saved in this folder, ${formatTime(new Date())}`;
   }
@@ -521,6 +520,9 @@
   let diagramTraySignature = null;
   let diagramPanelSignature = "";
   const diagramLinkQueues = new Map();
+  const projectTicketRenameWaiters = new Map();
+  let fileDropTarget = null;
+  let draggedDiagram = null;
   let diagramReturnTicket = null;
   let diagramReturnPanel = false;
   let diagramTransitionFile = null;
@@ -639,7 +641,7 @@
       "boardLinkDiagramsButton", "boardOpenProjectButton", "boardDiagramTray", "boardDiagramTrayClose", "boardDiagramTrayList", "boardDiagramTrayNew", "boardDiagramTrayHint",
       "boardAnalyticsButton", "analyticsBackButton", "projectSaveButton", "sampleStartOwnButton", "draftSaveShortcut", "openAnotherBoardButton", "projectGuideButton",
       "projectPlaceButton", "projectRenameButton", "projectPlaceDialog", "projectPlaceTitle", "projectPlaceClose", "projectPlaceNameField", "projectPlaceName",
-      "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore", "projectPlacePlaces", "projectPlaceAnother",
+      "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore", "projectPlacePlaces", "projectPlaceAnother", "projectPlaceZip", "projectPlaceInput",
       "projectFolderQuestion", "projectFolderQuestionCopy", "projectFolderStart", "projectFolderAnother",
       "projectGithub", "projectGithubForm", "projectGithubSearchField", "projectGithubSearch", "projectGithubRepositories", "projectGithubFolder", "projectGithubSave",
       "projectGithubBranchDetails", "projectGithubBranch", "projectGithubPublic", "projectGithubRights", "projectGithubProjects", "projectGithubInstall", "projectGithubAccess",
@@ -688,8 +690,7 @@
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy", "welcomeRetryButton", "welcomeLine", "welcomeDetails", "welcomeHelp",
       "welcomeConnectButton", "welcomeNewBoardButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
-      "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
-      "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
+      "importBoardFilesInput",
       "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard",
       "folderRecoveryPanel", "folderRecoveryTitle", "folderRecoveryCopy", "folderRecoveryFiles",
       "folderRecoveryChooseButton", "folderRecoveryKeepButton", "folderRecoveryGuide",
@@ -706,7 +707,7 @@
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "cardPanelMore", "cardPanelMenu", "cardPanelClose",
       "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError", "cardDescriptionError",
-      "cardDiagramContent", "cardDiagramHint", "cardDiagramLinks", "cardDiagramChoose", "cardDiagramDraw",
+      "cardDiagramContent", "cardDiagramHint", "cardDiagramLinks", "cardDiagramChoose", "cardDiagramDraw", "cardDiagramPick", "cardDiagramInput",
       "cardDiagramPicker", "cardDiagramSearch", "cardDiagramChoices", "cardDiagramCancel", "cardDiagramPicture", "cardDiagramPictureLabel",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
@@ -751,11 +752,6 @@
         openFolder: () => connectRepository({ folder: true }),
         openSavedFolder: openSavedRepository,
         openProject: openProjectDialog,
-        importFiles: (files) => {
-          if (Array.isArray(files)) importFiles(files);
-          else chooseImportFiles(elements.importBoardFilesInput);
-        },
-        importFolder: () => chooseImportFiles(elements.importBoardFolderInput),
         newDiagram: async (options) => {
           if (guardDirectoryAccess()) return null;
           if (!await settleProjectWork()) return null;
@@ -805,6 +801,7 @@
           setView("board");
           return connectRepository({ entryAction: true, folder: true });
         },
+        zip: () => chooseImportFiles(elements.importBoardFilesInput, ".zip,application/zip"),
         menu: () => openProjectDialog(),
         file: async () => {
           entryChooserPending = true;
@@ -1259,6 +1256,12 @@
       else if (state.currentView !== "home") elements.boardActionsToggle.focus();
     });
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
+    elements.projectPlaceZip.addEventListener("click", () => chooseImportFiles(elements.projectPlaceInput, ".zip,application/zip"));
+    elements.projectPlaceInput.addEventListener("change", importSelectedFiles);
+    elements.cardDiagramPick.addEventListener("click", () => {
+      if (state.editingCardId) chooseImportFiles(elements.cardDiagramInput, ".ledgerdraw,.json", state.editingCardId);
+    });
+    elements.cardDiagramInput.addEventListener("change", importSelectedFiles);
     elements.boardOpenProjectButton.addEventListener("click", openProjectDialog);
     elements.projectFolderStart.addEventListener("click", () => {
       const fromDrawing = state.currentView === "diagrams" && diagramEditor?.isOpen();
@@ -1594,29 +1597,8 @@
         closeBoardActions({ restoreFocus: !document.querySelector("dialog:modal") });
       }
     });
-    elements.importBoardFilesButton.addEventListener("click", () => chooseImportFiles(elements.importBoardFilesInput));
-    elements.importBoardFolderButton.addEventListener("click", () => chooseImportFiles(elements.importBoardFolderInput));
     elements.importBoardFilesInput.addEventListener("change", importSelectedFiles);
-    elements.importBoardFolderInput.addEventListener("change", importSelectedFiles);
-    elements.welcomeDropzone.addEventListener("click", () => chooseImportFiles(elements.importBoardFilesInput));
-    elements.welcomeDropzone.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        chooseImportFiles(elements.importBoardFilesInput);
-      }
-    });
-    elements.welcomeDropzone.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      elements.welcomeDropzone.dataset.dropActive = "true";
-    });
-    elements.welcomeDropzone.addEventListener("dragleave", () => {
-      delete elements.welcomeDropzone.dataset.dropActive;
-    });
-    elements.welcomeDropzone.addEventListener("drop", (event) => {
-      event.preventDefault();
-      delete elements.welcomeDropzone.dataset.dropActive;
-      importFiles(Array.from(event.dataTransfer?.files ?? []));
-    });
+    if (standalone) bindFileDrops();
     elements.welcomeNormalizeButton.addEventListener("click", () => vscode.postMessage({ type: "normalize" }));
     elements.repairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
     elements.welcomeRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
@@ -1990,7 +1972,7 @@
       if (hasUnsavedLocalWork() && !(state.project && state.project.persistent !== false && (!boardDirty || covered.board)
           && (!diagramEditor?.hasUnsavedWork() || covered.diagram) && !state.storageRecovery && !state.saveOutcomeUnknown)
           || !sampleActive() && (ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || state.editingColumnId
-          || (["draft", "imported"].includes(state.storageMode) && state.needsExport) || memoryDiagram(state.project))) {
+          || (state.storageMode === "draft" && state.needsExport) || memoryDiagram(state.project))) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -3203,6 +3185,7 @@
   function showFolderQuestion(message) {
     if (!elements.projectPlaceDialog.open) openProjectPlace(null, { mode: "open" });
     elements.projectPlacePlaces.hidden = true;
+    elements.projectPlaceZip.parentElement.hidden = true;
     elements.projectPlaceMore.hidden = true;
     elements.projectOpenList.hidden = true;
     elements.projectFolderQuestion.hidden = false;
@@ -3266,8 +3249,10 @@
     elements.projectPlaceNameField.hidden = mode === "open" || named;
     elements.projectPlaceName.value = projectPlaceDefaultName();
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
-      ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
-    elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
+      ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed."
+      : mode === "open" ? "Pick a ZIP copy or the files of a project. It becomes a copy in this browser." : "Download a copy";
+    elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "No account needed" : "Download a copy";
+    elements.projectPlaceZip.parentElement.hidden = mode !== "open";
     elements.projectPlaceOneDrive.querySelector("span").textContent = mode === "open"
       ? projectOpenSigned ? "Your projects are below." : "Sign in to see your projects." : "Open it on any computer you sign in to.";
     elements.projectPlaceGithub.querySelector("span").textContent = mode === "open" ? "Sign in and pick a repository." : "Beside your code, with every change in its history.";
@@ -3277,8 +3262,7 @@
       if (mode === "place" && state.project?.place === place || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
       const label = button.querySelector("small");
-      if (place === "computer" && !state.directoryCanChoose && mode === "open") label.textContent = "Works in Chrome and Edge";
-      else if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
+      if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "No account needed" : "Download a copy";
       if (place === "onedrive" && mode === "place" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
       else if (place === "onedrive") label.textContent = mode === "open" ? "Apps / LedgerBoard" : "A folder for your project";
       if (place === "github") label.textContent = state.project?.place === "github" && mode === "place" && state.project.path?.length
@@ -3288,6 +3272,7 @@
     }
     elements.projectPlaceMore.hidden = mode === "open" && !projectOpenSigned;
     elements.projectPlacePlaces.hidden = false;
+    elements.projectPlaceZip.parentElement.hidden = projectPlaceMode !== "open";
     elements.projectPlaceFolders.hidden = true;
     elements.projectFolderQuestion.hidden = true;
     elements.projectPlaceMessage.hidden = true;
@@ -3701,7 +3686,7 @@
 
   function chooseProjectComputer() {
     if (projectPlaceMode === "open") {
-      if (!state.directoryCanChoose) { projectPlaceMessage("Works in Chrome and Edge. You can open a project from OneDrive or GitHub here."); return; }
+      if (!state.directoryCanChoose) { chooseImportFiles(elements.projectPlaceInput); return; }
       elements.projectPlaceDialog.close();
       if (state.currentView === "home") setView("board");
       void connectRepository({ folder: true });
@@ -3759,6 +3744,7 @@
     elements.projectGithub.hidden = true;
     elements.projectGithubProjects.hidden = true;
     elements.projectPlacePlaces.hidden = false;
+    elements.projectPlaceZip.parentElement.hidden = projectPlaceMode !== "open";
     elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
     elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
     elements.projectOpenList.hidden = projectPlaceMode !== "open" || !projectOpenLoaded || !projectOpenSigned && !elements.projectOpenLocal.querySelector(".project-open-row");
@@ -3818,6 +3804,7 @@
     projectPlaceMessage("");
     elements.projectPlaceWait.hidden = true;
     elements.projectPlacePlaces.hidden = true;
+    elements.projectPlaceZip.parentElement.hidden = true;
     elements.projectPlaceNameField.hidden = true;
     elements.projectPlaceSummary.hidden = true;
     elements.projectOpenList.hidden = true;
@@ -4276,7 +4263,7 @@
   async function settleProjectWork({ sample = false, discardBoard = false } = {}) {
     if (!state.project) {
       if (!discardBoard && state.board && (state.dirtyBoard || state.dirtyConfig) && canAutosaveMove() && !hasProviderStorage()
-          && !["draft", "imported"].includes(state.storageMode)) {
+          && state.storageMode !== "draft") {
         if (!state.saveInFlight) persistChanges({ manual: true, quiet: true });
         if (state.saveInFlight) {
           const ready = await new Promise((resolve) => projectSaveWaiters.add(resolve));
@@ -4344,9 +4331,7 @@
     if (state.board && (hasPendingBoardChanges() || (isDraft() && draftHasContent()))) {
       elements.freshBoardCopy.textContent = isDraft()
         ? "This tab keeps one draft at a time. Starting fresh replaces the current draft. Save it to a folder or export a ZIP to keep it."
-        : state.storageMode === "imported"
-          ? "Starting fresh replaces the imported bundle in this tab. Export a ZIP to keep its changes."
-          : hasProviderStorage()
+        : hasProviderStorage()
             ? "Starting fresh replaces the connected board in this tab. Save or export any unsaved work first."
             : "Starting fresh replaces the board in this tab. Save any unsaved changes first, or discard them to continue.";
       elements.continueDraftButton.textContent = isDraft() ? "Continue my draft" : "Keep current board";
@@ -4425,8 +4410,8 @@
       }
       if (state.board) {
         elements.connectButtonLabel.textContent = standalone ? standaloneConnectLabel() : draft
-          ? state.directoryCanChoose ? "Open board folder" : "Import board files"
-          : state.storageMode === "imported" ? "Import another bundle" : elements.connectButtonLabel.textContent;
+          ? state.directoryCanChoose ? "Open board folder" : "Open a project"
+          : elements.connectButtonLabel.textContent;
         elements.reloadButton.disabled = draft;
         if (draft) elements.disconnectBoardButton.hidden = true;
       }
@@ -4702,7 +4687,7 @@
     if (boardSwitch !== switching) return;
     if (standalone && !state.directoryCanChoose) {
       finishBoardSwitch({ restore: true, switching });
-      elements.importBoardFilesInput.click();
+      chooseImportFiles(elements.importBoardFilesInput);
       return;
     }
     vscode.postMessage({ type: "selectBoard", ...(options?.entryAction ? { entryAction: true } : {}) });
@@ -4777,23 +4762,205 @@
       return;
     }
     vscode.postMessage({
-      type: state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
+      type: "disconnectBoard",
       discardRecovery: !state.storageRecovery,
     });
   }
 
   function importSelectedFiles(event) {
     const files = Array.from(event.target.files ?? []);
+    const ticket = event.target.dataset.ticket || null;
+    delete event.target.dataset.ticket;
     event.target.value = "";
-    importFiles(files);
+    if (files.length) void importFiles(files, { ticket });
   }
 
-  function chooseImportFiles(input) {
-    if (!keepUnfinishedCard()) input.click();
+  function chooseImportFiles(input, accept = ".md,.zip,.ledgerdraw,.json,text/markdown,application/zip", ticket = null) {
+    input.accept = accept;
+    if (ticket) input.dataset.ticket = ticket;
+    else delete input.dataset.ticket;
+    input.click();
   }
 
-  async function importFiles(files) {
+  function externalFiles(event) {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files") || Boolean(event.dataTransfer?.files?.length);
+  }
+
+  function eventElement(event) {
+    return event.target instanceof Element ? event.target : event.target?.parentElement;
+  }
+
+  function fileDropTicket(event) {
+    if (sampleActive()) return null;
+    const target = eventElement(event);
+    const card = target?.closest(".kanban-card-shell, .kanban-card");
+    if (card) return card.matches(".kanban-card") ? card.dataset.cardId || null : card.querySelector(".kanban-card")?.dataset.cardId || null;
+    const report = target?.closest("[data-analytics-card-id], [data-overview-card-id]");
+    if (report) return report.dataset.analyticsCardId || report.dataset.overviewCardId || null;
+    if (elements.cardDialog.open && target?.closest("#cardDialog")) return state.editingCardId || null;
+    return null;
+  }
+
+  function clearFileDrop() {
+    if (fileDropTarget) delete fileDropTarget.dataset.fileDrop;
+    fileDropTarget = null;
+    delete document.body.dataset.fileDrop;
+  }
+
+  function showFileDrop(event) {
+    const target = eventElement(event);
+    const ticket = fileDropTicket(event);
+    const node = ticket ? target?.closest(".kanban-card-shell, .kanban-card, [data-analytics-card-id], [data-overview-card-id], #cardDialog") : null;
+    if (node !== fileDropTarget) {
+      if (fileDropTarget) delete fileDropTarget.dataset.fileDrop;
+      fileDropTarget = node || null;
+      if (fileDropTarget) fileDropTarget.dataset.fileDrop = "true";
+    }
+    document.body.dataset.fileDrop = ticket ? "ticket" : "page";
+  }
+
+  async function droppedFiles(transfer) {
+    const items = Array.from(transfer?.items ?? []).filter((item) => item.kind === "file");
+    const direct = Array.from(transfer?.files ?? []);
+    if (!items.length) return direct;
+    const captured = items.map((item) => ({
+      entry: typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry()
+        : typeof item.getAsEntry === "function" ? item.getAsEntry() : null,
+      file: item.getAsFile?.(),
+    }));
+    const result = [];
+    const folders = [];
+    const files = window.LedgerBoardDiagramAssets.loadProjectFiles();
+    let count = 0;
+    async function visit(entry, prefix = "") {
+      if (++count > files.MAX_ENTRIES) throw new Error("This folder has too many files. Choose a ZIP copy or just the project files.");
+      if (entry.isDirectory) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        folders.push(path);
+        const reader = entry.createReader();
+        for (;;) {
+          const children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+          if (!children.length) break;
+          for (const child of children) await visit(child, path);
+        }
+      } else if (entry.isFile) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        if (prefix) Object.defineProperty(file, "webkitRelativePath", { value: `${prefix}/${file.name}`, configurable: true });
+        result.push(file);
+      }
+    }
+    for (const item of captured) {
+      if (item.entry?.isDirectory) await visit(item.entry);
+      else if (item.file) result.push(item.file);
+      else if (item.entry?.isFile) await visit(item.entry);
+    }
+    if (folders.length) result.folders = folders;
+    return result.length ? result : direct;
+  }
+
+  function bindFileDrops() {
+    for (const name of ["dragenter", "dragover"]) document.addEventListener(name, (event) => {
+      if (!externalFiles(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      showFileDrop(event);
+    }, { capture: true });
+    document.addEventListener("dragleave", (event) => {
+      if (!externalFiles(event) && !document.body.dataset.fileDrop) return;
+      const target = eventElement(event);
+      if (event.relatedTarget instanceof Node || target && target !== document.documentElement && event.clientX > 0
+          && event.clientX < window.innerWidth && event.clientY > 0 && event.clientY < window.innerHeight) return;
+      clearFileDrop();
+    }, { capture: true });
+    document.addEventListener("drop", (event) => {
+      if (!externalFiles(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const ticket = fileDropTicket(event);
+      clearFileDrop();
+      const transfer = event.dataTransfer;
+      void droppedFiles(transfer).then((files) => {
+        if (files.length) return importFiles(files, { ticket });
+      }).catch((error) => showToast(error.message || "The files could not be read.", "error"));
+    }, { capture: true });
+    window.addEventListener("dragend", clearFileDrop);
+    window.addEventListener("blur", clearFileDrop);
+  }
+
+  function fileImportFailure(error) {
+    if (boardSwitch) finishBoardSwitch({ restore: true });
+    const failure = { ...error, message: error.message || String(error), code: error.code, fileName: error.fileName, filesAgain: true };
+    if (failure.code === "duplicate-import-file" && !failure.fileName) {
+      failure.fileName = failure.message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0];
+    }
+    showLoadError(failure.message, false, false, failure);
+  }
+
+  function managedDiagramName(file) {
+    const source = file.source || "";
+    const name = String(file.name || "Untitled diagram").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-");
+    if (/\.(?:ledgerdraw|ledger\.json)$/i.test(name)) return name;
+    const stem = name.replace(/\.[^.]+$/, "") || "Untitled diagram";
+    return `${stem.slice(0, 100)}.${source.trimStart().startsWith("[") ? "ledgerdraw" : "ledger.json"}`;
+  }
+
+  async function importDiagrams(files, ticket) {
+    if (sampleActive()) { leaveSample({ home: true }); ticket = null; }
+    if (ticket) {
+      for (const file of files) {
+        await changeDiagramLink({ ...file, name: managedDiagramName(file), gallery: false }, ticket, true);
+      }
+      return;
+    }
+    if (files.length === 1) {
+      if (!standalone) return;
+      setView("diagrams");
+      await ensureDiagrams().editor.openExternal(files[0]);
+      return;
+    }
+    if (!state.project && !state.directoryFolderOpen && standalone) {
+      const reply = await projectRequest("projectEnsure", { kind: "diagram" });
+      if (!reply.ok) { showToast(reply.message || "A project could not be opened for these diagrams.", "error"); return; }
+    }
+    const copied = [];
+    for (const file of files) {
+      const result = await diagramLinks.request("diagramCreate", { path: managedDiagramName(file), source: file.source, unique: true, boardOnly: Boolean(state.board) });
+      if (result.ok && result.file) copied.push(result.file);
+      else showToast(result.message || `${file.name} could not be added to this project.`, "error");
+    }
+    if (!copied.length) return;
+    await diagramLinks.refresh();
+    setView("diagrams");
+    const diagrams = ensureDiagrams();
+    await diagrams.editor.openEntry(copied[0]);
+    void diagrams.gallery.directory?.refresh?.();
+    if (copied.length > 1) showToast(`${copied.length} diagrams were added to this project.`, "success");
+  }
+
+  async function importFiles(files, { ticket = null } = {}) {
+    if (!files.length) return;
+    let classified;
+    try {
+      classified = await window.LedgerBoardDiagramAssets.loadProjectFiles().classify(files);
+    } catch (error) {
+      if (["missing-bundle-file", "duplicate-import-file", "file-encoding"].includes(error.code)) {
+        fileImportFailure(error);
+      } else showToast(error.message || "The files could not be opened.", "error");
+      return;
+    }
+    if (classified.kind === "other") {
+      showToast(classified.message, "warning");
+      return;
+    }
+    if (classified.kind === "diagrams") {
+      if (classified.message) showToast(classified.message, "warning");
+      await importDiagrams(classified.files, ticket);
+      return;
+    }
     if (keepUnfinishedCard()) return;
+    if (!sampleActive() && diagramEditor?.store.getState().open && !diagramEditor.store.getState().file?.fileId
+        && diagramEditor.hasUnsavedWork() && !await diagramEditor.leaveCurrent()) return;
     const switching = beginBoardSwitch("folder");
     if (!await settleProjectWork()) {
       finishBoardSwitch({ restore: true, switching });
@@ -4801,16 +4968,15 @@
     }
     if (boardSwitch !== switching) return;
     if (hasPendingBoardChanges()
-        && !await askBoardQuestion("Import another board?", "Changes that are not saved or exported would be lost when this board is replaced.", "Import board")) {
+        && !await askBoardQuestion("Open another project?", "Changes that are not saved or exported would be lost when this board is replaced.", "Open project")) {
       finishBoardSwitch({ restore: true, switching });
       return;
     }
     if (boardSwitch !== switching) return;
-    if (files.length === 0) {
-      finishBoardSwitch({ restore: true, switching });
-      return;
-    }
-    vscode.postMessage({ type: "importBoardFiles", files });
+    if (sampleActive()) leaveSample({ home: true });
+    if (elements.projectPlaceDialog.open) elements.projectPlaceDialog.close();
+    setView("board");
+    vscode.postMessage({ type: "importBoardFiles", files: [...classified.files], folders: classified.folders, name: classified.name });
   }
 
   function hasPendingBoardChanges() {
@@ -4820,14 +4986,13 @@
       return projected.boardSource === baseline.boardSource && projected.configSource === baseline.configSource;
     })();
     return (state.dirtyBoard && !fieldOnly && !(elements.cardDialog.open && state.ticketEditDirty && canAutosaveMove() && !hasProviderStorage()
-      && !["draft", "imported"].includes(state.storageMode) && !state.mergeConflicts.length)) || state.dirtyConfig && !fieldOnly
-      || (state.storageMode === "imported" && state.needsExport)
+      && state.storageMode !== "draft" && !state.mergeConflicts.length)) || state.dirtyConfig && !fieldOnly
       || (isDraft() && state.needsExport && draftHasContent());
   }
 
   function hasProviderStorage() {
     return Boolean(state.storage?.adapterId)
-      && !["vscode-workspace", "browser-folder", "browser-import", "browser-draft", "browser-project"].includes(
+      && !["vscode-workspace", "browser-folder", "browser-draft", "browser-project"].includes(
         state.storage.adapterId,
       );
   }
@@ -4893,7 +5058,7 @@
 
   function exportBundle() {
     if (!ticketPanel.flush({ focus: true })) return;
-    if (!state.project && !["draft", "imported", "google-drive", "provider"].includes(state.storageMode)
+    if (!state.project && !["draft", "google-drive", "provider"].includes(state.storageMode)
         || (state.saveInFlight && !isDraft() && !state.project)) return;
     if (state.project && !state.board) { downloadProjectCopy(); return; }
     if (hasProviderStorage()
@@ -4924,7 +5089,7 @@
     const panelSave = elements.cardDialog.open && (cardDirty() || state.ticketEditDirty);
     if (keepUnfinishedCard({ save: panelSave })) return;
     if (panelSave && state.saveInFlight && canAutosaveMove() && !hasProviderStorage()
-        && !["draft", "imported"].includes(state.storageMode) && !state.mergeConflicts.length) {
+        && state.storageMode !== "draft" && !state.mergeConflicts.length) {
       state.reloadAfterPanelSave = true;
       return;
     }
@@ -4941,7 +5106,7 @@
     }
     const preserveProviderRecovery = hasProviderStorage() && Boolean(state.storageRecovery);
     if ((state.dirtyBoard || state.dirtyConfig) && canAutosaveMove() && !hasProviderStorage()
-        && !["draft", "imported"].includes(state.storageMode)) {
+        && state.storageMode !== "draft") {
       if (!await settleProjectWork()) return;
     }
     if ((state.dirtyBoard || state.dirtyConfig)
@@ -4967,7 +5132,7 @@
     if (differentBoard) {
       if (keepUnfinishedCard({ save: Boolean(elements.cardDialog.open && (cardDirty() || state.ticketEditDirty)) })) return;
       if (state.saveInFlight && (state.pendingBoardLoad || (elements.cardDialog.open && state.ticketEditDirty))
-          && canAutosaveMove() && !hasProviderStorage() && !["draft", "imported"].includes(state.storageMode)) {
+          && canAutosaveMove() && !hasProviderStorage() && state.storageMode !== "draft") {
         state.pendingBoardLoad = payload;
         return;
       }
@@ -5151,7 +5316,6 @@
     elements.welcomePanel.hidden = true;
     elements.welcomePanel.dataset.state = "ready";
     delete elements.welcomePanel.dataset.recovery;
-    delete elements.welcomePanel.dataset.fallback;
     orderWelcomeActions(false);
     elements.welcomeTitle.textContent = "Open a project";
     elements.welcomeCopy.replaceChildren(
@@ -5178,9 +5342,7 @@
     elements.repairButton.hidden = standalone || !requiresMigration;
     updateStorageDiagnostics();
     elements.connectButtonLabel.textContent = standalone ? standaloneConnectLabel() : storageMode === "draft"
-      ? state.directoryCanChoose ? "Open board folder" : "Import board files"
-      : storageMode === "imported"
-      ? "Import another bundle"
+      ? state.directoryCanChoose ? "Open board folder" : "Open a project"
       : hasProviderStorage()
         ? `Reconnect ${providerName()}`
         : rootName;
@@ -5198,17 +5360,13 @@
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
     elements.openSavedBoardButton.hidden = true;
     elements.exportBundleButton.hidden = ![
-      "draft", "imported", "google-drive", "provider",
+      "draft", "google-drive", "provider",
     ].includes(storageMode);
     elements.disconnectBoardButton.querySelector("span").textContent = storageMode === "draft"
       ? "Forget this folder"
-      : storageMode === "imported"
-      ? "Close imported board"
       : hasProviderStorage()
         ? `Disconnect ${providerName()}`
         : "Forget this folder";
-    elements.fallbackImportActions.hidden = true;
-    elements.welcomeDropzone.hidden = true;
     if (standalone) {
       elements.disconnectBoardButton.hidden = false;
       elements.directoryPermissionNote.textContent = state.storage?.adapterId === "google-drive-appdata"
@@ -5280,9 +5438,7 @@
       const status = state.project ? (["onedrive", "github"].includes(state.project.place) ? `This project is saved to ${state.project.place === "github" ? "GitHub" : "OneDrive"}.` : "This project is kept in this browser.")
         : storageMode === "draft"
         ? `${compatibilityMessage ? `${compatibilityMessage} ` : ""}Draft in this tab. Save to a folder or export a ZIP before reloading or closing.`
-        : `${compatibilityMessage || (storageMode === "imported"
-          ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-          : folderSavedCopy())}`;
+        : `${compatibilityMessage || folderSavedCopy()}`;
       setStatus(
         (initialLoad && !standalone ? "Board ready. " : "") + status
           + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
@@ -5640,8 +5796,6 @@
     elements.openSavedBoardButton.textContent = message.permission === "granted"
       ? "Open previous board"
       : `Open ${message.folderName || "previous board"}`;
-    elements.fallbackImportActions.hidden = message.canChoose || Boolean(state.board);
-    elements.welcomeDropzone.hidden = message.canChoose || Boolean(state.board);
     elements.connectButton.hidden = sampleActive();
     elements.disconnectBoardButton.hidden = !hasSavedBoard && !state.board;
     let copy = message.message || "";
@@ -5650,8 +5804,6 @@
         ? "is available without reselecting"
         : `is not open yet. Choose Open ${message.folderName || "previous board"} to let your browser use it again`;
       copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
-    } else if (!message.canChoose) {
-      copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";
     } else if (copy === "") {
       copy = "Choose a dedicated folder. The permission covers that folder and its subdirectories.";
     }
@@ -5687,10 +5839,8 @@
       return;
     }
     delete elements.welcomePanel.dataset.recovery;
-    elements.welcomePanel.hidden = !state.directoryOpening && !directoryNeedsPermission() && state.directoryCanChoose;
+    elements.welcomePanel.hidden = !state.directoryOpening && !directoryNeedsPermission();
     elements.welcomePanel.dataset.state = directoryNeedsPermission() ? "permission" : "ready";
-    if (state.directoryCanChoose) delete elements.welcomePanel.dataset.fallback;
-    else elements.welcomePanel.dataset.fallback = "true";
     const name = permissionProjectName();
     elements.welcomeTitle.textContent = directoryNeedsPermission() ? `Open ${name} again` : "Opening your previous project…";
     elements.welcomeCopy.textContent = directoryNeedsPermission()
@@ -5716,7 +5866,7 @@
   function showProjectRemovedEmpty() {
     elements.welcomePanel.hidden = true;
     for (const element of [elements.openSavedBoardButton, elements.welcomeOneDriveButton, elements.welcomeGitHubButton,
-      elements.connectGoogleDriveButton, elements.fallbackImportActions, elements.welcomeDropzone,
+      elements.connectGoogleDriveButton,
       elements.browserNote, elements.directoryPermissionNote, elements.welcomeAboutButton]) element.hidden = true;
   }
 
@@ -5724,7 +5874,6 @@
     if (sampleActive()) return "In-memory sample adapter";
     if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive app-data adapter";
     if (hasProviderStorage()) return "Connected provider adapter";
-    if (state.storage?.adapterId === "browser-import") return "Imported-bundle adapter";
     if (state.storage?.adapterId === "browser-draft") return "Browser-draft adapter";
     if (state.storage?.adapterId === "browser-project") return "Browser-project adapter";
     if (state.storage?.adapterId === "browser-folder") return "Browser-folder adapter";
@@ -5930,9 +6079,10 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
     state.needsExport = false;
     updateDirtyState();
-    showToast(isDraft()
-      ? "Complete draft ZIP download started. Keep it before closing this tab."
-      : "Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
+    showToast(state.project
+      ? state.project.persistent === false ? "Complete project copy downloaded. Keep it before closing this tab." : "Complete project copy downloaded."
+      : isDraft() ? "Complete draft ZIP download started. Keep it before closing this tab."
+        : "Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
   }
 
   function showFolderRecovery(message) {
@@ -5990,17 +6140,18 @@
     const { failure, message, canNormalize } = boardTroubleState;
     const permission = failure.code === "permission" || /notallowed|reauthori/i.test(message || "");
     const operational = failure.operation === "new-board";
+    const filesAgain = failure.filesAgain === true;
     elements.folderRecoveryPanel.hidden = true;
     elements.welcomeRetryButton.hidden = operational;
-    elements.welcomeRetryButton.textContent = permission ? `Open ${permissionProjectName()}` : "Try again";
+    elements.welcomeRetryButton.textContent = permission ? `Open ${permissionProjectName()}` : filesAgain ? "Choose the files again" : "Try again";
     elements.welcomeRetryButton.className = permission || !missingFolder ? "primary-button large-button" : "secondary-button large-button";
     elements.welcomeConnectButton.hidden = false;
-    elements.welcomeConnectButton.textContent = standalone ? missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
+    elements.welcomeConnectButton.textContent = standalone ? filesAgain ? "Open a project" : missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
     elements.welcomeConnectButton.className = missingFolder && !permission ? "primary-button large-button" : "secondary-button large-button";
     elements.welcomeNewBoardButton.hidden = !standalone || !operational;
     for (const element of [elements.openSavedBoardButton, elements.welcomeSampleButton,
-      elements.welcomeOneDriveButton, elements.welcomeGitHubButton, elements.connectGoogleDriveButton, elements.fallbackImportActions,
-      elements.welcomeDropzone, elements.folderPermissionGuide, elements.welcomeAboutButton, elements.browserNote, elements.directoryPermissionNote]) {
+      elements.welcomeOneDriveButton, elements.welcomeGitHubButton, elements.connectGoogleDriveButton,
+      elements.folderPermissionGuide, elements.welcomeAboutButton, elements.browserNote, elements.directoryPermissionNote]) {
       element.hidden = true;
     }
     elements.welcomeNormalizeButton.hidden = !canNormalize;
@@ -6048,6 +6199,13 @@
     const trouble = operational ? { title: "A new board could not be started", copy: message }
       : model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
         configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
+    if (failure.code === "missing-bundle-file" && message === "This ZIP copy has no BOARD.md.") {
+      trouble.title = message;
+      trouble.copy = "Choose a ZIP copy that contains the three project files. Nothing was changed.";
+    } else if (failure.code === "file-encoding") {
+      trouble.title = message;
+      trouble.copy = "Choose UTF-8 project files and try again. Nothing was changed.";
+    }
     if (failure.folderName && failure.code !== "permission") state.directoryFolderName = failure.folderName;
     if (failure.code === "permission" || failure.folderName || state.directoryFolderName) setProjectName(failure.code === "permission" ? permissionProjectName() : failure.folderName || state.directoryFolderName);
     clearAutosaveTimer();
@@ -6086,7 +6244,7 @@
     elements.welcomeLine.hidden = !trouble.line || trouble.text === null;
     elements.welcomeLine.querySelector("i").textContent = trouble.line || "";
     elements.welcomeLine.querySelector("span").textContent = trouble.text || "";
-    elements.welcomeDetails.hidden = !message || message === trouble.copy;
+    elements.welcomeDetails.hidden = !message || message === trouble.copy || message === trouble.title;
     elements.welcomeDetails.open = false;
     elements.welcomeDetails.querySelector("p").textContent = message || "";
     elements.welcomeHelp.hidden = !trouble.help;
@@ -6107,6 +6265,10 @@
   }
 
   function retryBoardOpen() {
+    if (boardTroubleState?.failure?.filesAgain) {
+      chooseImportFiles(elements.importBoardFilesInput);
+      return;
+    }
     if (boardTroubleState?.failure?.code === "missing-bundle-file" && state.directoryHasSavedBoard) {
       void openSavedRepository();
       return;
@@ -6320,6 +6482,10 @@
 
   function renameProjectTickets(renames = {}) {
     if (!state.board || !renames || !Object.keys(renames).length) return;
+    for (const [from, to] of Object.entries(renames)) {
+      const waiter = projectTicketRenameWaiters.get(from);
+      if (waiter) { waiter.id = to; projectTicketRenameWaiters.delete(from); projectTicketRenameWaiters.set(to, waiter); }
+    }
     const editing = state.editingCardId;
     const focus = state.cardFocusId;
     if (Object.hasOwn(renames, editing)) ticketPanel.rename(renames[editing]);
@@ -6329,6 +6495,20 @@
     if (Object.hasOwn(renames, state.actionMenuCardId)) state.actionMenuCardId = renames[state.actionMenuCardId];
     state.reorderedCardIds = new Set([...state.reorderedCardIds].map((id) => renames[id] || id));
     state.duplicateSources = Object.fromEntries(Object.entries(state.duplicateSources).map(([id, source]) => [renames[id] || id, renames[source] || source]));
+  }
+
+  async function storedTicket(id) {
+    if (!state.project || !state.board || !id || sampleActive()) return id;
+    const stored = (ticket) => model.findCard(model.parseBoard(state.boardSource), ticket);
+    if (stored(id)) return id;
+    const waiter = { id };
+    projectTicketRenameWaiters.set(id, waiter);
+    try {
+      if (!await settleProjectWork()) return null;
+      return stored(waiter.id) ? waiter.id : null;
+    } finally {
+      if (projectTicketRenameWaiters.get(waiter.id) === waiter) projectTicketRenameWaiters.delete(waiter.id);
+    }
   }
 
   function applyProjectBoard(bundle, { force = false, renames = {} } = {}) {
@@ -6702,7 +6882,7 @@
   function hasUnsavedBoardWork() {
     if (sampleActive()) return Boolean(realState && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight
       || realState.pendingSave || realState.storageRecovery || realState.saveOutcomeUnknown || hardMergeConflicts(realState.mergeConflicts).length
-      || (["draft", "imported"].includes(realState.storageMode) && realState.needsExport)));
+      || (realState.storageMode === "draft" && realState.needsExport)));
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
       || Boolean(state.storageRecovery) || state.saveOutcomeUnknown || hardMergeConflicts().length > 0;
   }
@@ -7690,6 +7870,7 @@
       }
     });
     button.addEventListener("dragstart", (event) => {
+      draggedDiagram = null;
       if (state.draggedCardId) finishCardDrag();
       closeCardActionMenu();
       clearDropFeedback();
@@ -8164,8 +8345,8 @@
   }
 
   function bindDropZone(cardList, column) {
-    cardList.addEventListener("dragover", (event) => {
-      if (event.dataTransfer?.types.includes("application/x-ledgerboard-diagram")) {
+    const over = (event) => {
+      if (draggedDiagram || Array.from(event.dataTransfer?.types ?? []).includes("application/x-ledgerboard-diagram")) {
         event.preventDefault();
         event.dataTransfer.dropEffect = "link";
         const card = event.target.closest?.(".kanban-card-shell, .kanban-card");
@@ -8179,7 +8360,9 @@
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
       updateDropFeedback(cardList, column, event.clientY);
-    });
+    };
+    cardList.addEventListener("dragenter", over);
+    cardList.addEventListener("dragover", over);
     cardList.addEventListener("dragleave", (event) => {
       if (!(event.relatedTarget instanceof Node) || !cardList.contains(event.relatedTarget)) {
         cardList.querySelectorAll(".is-diagram-drop-target").forEach((node) => node.classList.remove("is-diagram-drop-target"));
@@ -8189,8 +8372,9 @@
       }
     });
     cardList.addEventListener("drop", (event) => {
-      const fileId = event.dataTransfer?.getData("application/x-ledgerboard-diagram");
+      const fileId = event.dataTransfer?.getData("application/x-ledgerboard-diagram") || draggedDiagram;
       if (fileId) {
+        draggedDiagram = null;
         event.preventDefault();
         const card = event.target.closest?.(".kanban-card-shell, .kanban-card");
         const ticket = card?.querySelector(".kanban-card")?.dataset.cardId || card?.dataset.cardId;
@@ -8600,7 +8784,7 @@
 
   function changeDiagramLink(file, ticketId, linked, { undo = true } = {}) {
     if (!file || !ticketId || (!file.fileId && !file.name && !file.title)) return Promise.resolve(false);
-    const fileId = file.fileId || file.id || file.name;
+    const fileId = file.fileId || file.id || (typeof file.source === "string" ? file : file.name);
     let queue = diagramLinkQueues.get(fileId);
     if (!queue) {
       queue = { tail: Promise.resolve(), active: new Map() };
@@ -8625,6 +8809,10 @@
 
   async function performDiagramLink(file, ticketId, linked, { undo = true, copied = "" } = {}) {
     if (!file || !ticketId) return false;
+    if (linked && !sampleActive()) {
+      ticketId = await storedTicket(ticketId);
+      if (!ticketId) return false;
+    }
     const managed = diagramLinks.find(file.fileId);
     const editorState = diagramEditor?.store.getState();
     const external = !managed && (file.gallery === false || !file.path && (file.fileId || file.name));
@@ -8634,7 +8822,7 @@
         return false;
       }
       const open = editorState?.open && (editorState.file?.fileId === file.fileId || !file.fileId && editorState.file?.name === file.name);
-      const disk = open && editorState.document ? null : file.fileId ? await diagramLinks.read(file) : null;
+      const disk = open && editorState.document || typeof file.source === "string" ? null : file.fileId ? await diagramLinks.read(file) : null;
       if (!open && !disk?.ok && typeof file.source !== "string") {
         showToast(disk?.message || "The diagram could not be read. Open it again and try.", "error");
         return false;
@@ -8642,7 +8830,7 @@
       window.LedgerBoardDiagramAssets.loadModel();
       const D = window.LedgerBoardDiagram;
       const source = open ? D.writeDiagram(editorState.document) : file.source ?? disk.file.source;
-      const name = file.name || `${file.title || "Untitled diagram"}.ledgerdraw`;
+      const name = managedDiagramName(file);
       const copy = await diagramLinks.request("diagramCreate", { path: name, source, unique: true, boardOnly: true });
       if (!copy.ok || !copy.file?.fileId) {
         showToast(copy.message || "A copy could not be added to this project.", "error");
@@ -8773,6 +8961,7 @@
       elements.cardDiagramChoose.hidden = !available || picking;
       elements.cardDiagramDraw.textContent = "Draw a new one";
       elements.cardDiagramDraw.hidden = links.length > 0 || picking;
+      elements.cardDiagramPick.hidden = !standalone;
       elements.cardDiagramLinks.hidden = picking;
       elements.cardDiagramLinks.replaceChildren();
       for (const [index, file] of links.entries()) {
@@ -8846,11 +9035,15 @@
     if (diagramPickerTicket) elements.cardDiagramSearch.focus();
   }
 
-  function drawLinkedDiagram() {
-    const id = state.editingCardId;
+  async function drawLinkedDiagram() {
+    let id = state.editingCardId;
     if (!id || !ticketPanel.flush({ focus: true })) return;
     const card = model.findCard(state.board, id)?.card;
     if (!card) return;
+    if (!sampleActive()) {
+      id = await storedTicket(id);
+      if (!id) return;
+    }
     if (!sampleActive() && (!diagramLinks.available() || (!diagramLinks.folder() && !state.project && !state.directoryFolderOpen))) {
       diagramReturnTicket = id;
       diagramReturnPanel = true;
@@ -8904,10 +9097,12 @@
       button.className = "board-diagram-tray-picture";
       button.setAttribute("aria-label", `Link ${file.title}`);
       button.addEventListener("dragstart", (event) => {
+        draggedDiagram = file.fileId;
         event.dataTransfer.effectAllowed = "link";
         event.dataTransfer.setData("application/x-ledgerboard-diagram", file.fileId);
         event.dataTransfer.setData("text/plain", file.fileId);
       });
+      button.addEventListener("dragend", () => { draggedDiagram = null; });
       const choose = () => {
         const open = ticketList();
         if (!open.length) { showToast("Add a ticket before linking a diagram.", "info"); return; }
@@ -9016,7 +9211,7 @@
       return true;
     }
     if (save && state.dirtyBoard && !state.saveInFlight && canAutosaveMove() && !hasProviderStorage()
-        && !["draft", "imported"].includes(state.storageMode)) persistChanges();
+        && state.storageMode !== "draft") persistChanges();
     if (!suspendedCardDirty(state.sampleCard)) return false;
     if (state.currentView !== "board") setView("board");
     if (!elements.cardDialog.open) restoreSuspendedCard();
@@ -11585,10 +11780,10 @@
     elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === "diagrams";
     if (state.mergeConflicts.some(model.fieldQuestion)) elements.saveButton.hidden = true;
     elements.exportBundleButton.hidden = ![
-      "draft", "imported", "onedrive", "google-drive", "provider",
+      "draft", "onedrive", "google-drive", "provider",
     ].includes(state.storageMode);
     elements.exportBundleButton.disabled = ![
-      "draft", "imported", "onedrive", "google-drive", "provider",
+      "draft", "onedrive", "google-drive", "provider",
     ].includes(state.storageMode)
       || (dirty && !hasProviderStorage() && !isDraft() && !state.project)
       || (state.saveInFlight && !isDraft() && !state.project);
@@ -11604,8 +11799,6 @@
       }
       elements.connectionLabel.textContent = isDraft()
         ? state.project ? "" : "Draft in this tab"
-        : state.storageMode === "imported"
-        ? "Imported bundle in this tab"
         : hasProviderStorage()
           ? reconnect
             ? `${providerName()} reconnect required`
@@ -11718,12 +11911,12 @@
 
   function canAutosaveMove() {
     return state.autoSaveEligible
-      && ["vscode-workspace", "browser-folder", "browser-import", "browser-draft", "browser-project"].includes(state.storage?.adapterId)
+      && ["vscode-workspace", "browser-folder", "browser-draft", "browser-project"].includes(state.storage?.adapterId)
       && !state.externalReloadPending && !state.externalChange;
   }
 
   function usesSemanticMerge() {
-    return ["vscode-workspace", "browser-folder", "browser-import", "browser-draft", "browser-project"].includes(state.storage?.adapterId);
+    return ["vscode-workspace", "browser-folder", "browser-draft", "browser-project"].includes(state.storage?.adapterId);
   }
 
   function projectKeepsNewTickets() {
@@ -12065,8 +12258,6 @@
     setStatus(
       isDraft()
         ? "Changes saved in this tab. Save or export before reloading or closing to keep them."
-        : state.storageMode === "imported"
-        ? "Changes saved in this tab. Export the complete bundle to keep them."
         : hasProviderStorage()
           ? `Saved in ${providerName()}, ${formatTime(savedAt)}.`
           : standalone
@@ -12079,11 +12270,9 @@
     } else if (!state.dirtyBoard && !state.dirtyConfig) {
       updateSaveState(
         "saved",
-        ["draft", "imported"].includes(state.storageMode) ? "Saved in this tab" : "Saved",
+        state.storageMode === "draft" ? "Saved in this tab" : "Saved",
         isDraft()
           ? "Save to a folder or export a ZIP to keep it"
-          : state.storageMode === "imported"
-          ? `Export required · ${formatTime(savedAt)}`
           : folderSavedCopy(),
       );
     }
@@ -12091,8 +12280,6 @@
       showToast(
         isDraft()
           ? "Changes saved in this tab. Save to a folder or export the ZIP before closing."
-          : state.storageMode === "imported"
-          ? "Changes saved in this tab. Export the bundle before closing."
           : hasProviderStorage()
             ? `The ${providerName()} bundle was saved after review and readback.`
             : "Markdown changes saved.",
@@ -12595,7 +12782,7 @@
       if (realState?.sampleNotices?.review || realState?.pendingSave) {
         return { status: "blocked", message: "Your original board has a save awaiting review. Return to it before reloading." };
       }
-      if (realState?.board && ["draft", "imported"].includes(realState.storageMode) && realState.needsExport) {
+      if (realState?.board && realState.storageMode === "draft" && realState.needsExport) {
         return { status: "unexported", message: "Your original board exists only in this tab. Return to it to save or export before reloading." };
       }
       if (realState?.board && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight)) {
@@ -12622,15 +12809,13 @@
     }
     const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
       || Boolean(state.pendingSave);
-    if (state.board && ["draft", "imported"].includes(state.storageMode) && (changesInTab || state.needsExport)) {
+    if (state.board && state.storageMode === "draft" && (changesInTab || state.needsExport)) {
       if (state.project) return state.project.persistent === false
         ? { status: "unexported", message: "This project exists only in this tab. Choose where to save or export the complete ZIP before reloading." }
         : { status: "unsaved", message: "This board has changes that are not saved yet." };
       return {
         status: "unexported",
-        message: isDraft()
-          ? "This draft exists only in this tab. Save it to a folder or export the complete ZIP before reloading."
-          : "This imported board exists only in this tab. Export the complete bundle before reloading.",
+        message: "This draft exists only in this tab. Save it to a folder or export the complete ZIP before reloading.",
       };
     }
     if (state.board && changesInTab) {
@@ -12737,7 +12922,7 @@
     const special = status === "error" || conflict || label === "Review required" || label === "External change";
     let phrase = status === "saving" ? "Saving" : status === "saved" ? "Saved" : status === "pending" ? "Not saved yet" : status === "sample" ? "Sample, nothing is saved" : status === "error" ? "Could not save" : "Not connected";
     if (status === "saved" && isDraft() && label === "Draft in this tab") phrase = "Not saved yet";
-    else if (status === "saved" && ["draft", "imported"].includes(state.storageMode) && label !== "Draft in this tab") phrase = "Saved in this tab";
+    else if (status === "saved" && state.storageMode === "draft" && label !== "Draft in this tab") phrase = "Saved in this tab";
     if (status === "saved" && phrase === "Not saved yet") elements.saveStateIcon.textContent = "";
     if (status === "idle" && !state.board) phrase = "";
     if (conflict) phrase = mergeConflictLabel();

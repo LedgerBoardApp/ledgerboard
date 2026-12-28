@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { createRequire } from 'node:module';
 
+import { createBundle } from '../harness/bundle.mjs';
+import { openCanvas, pageOrder, waitForAdded } from './studio-canvas-fixture.mjs';
 import {
   boardAction,
   boardSource,
@@ -15,6 +18,8 @@ import {
   setHarnessTheme,
   waitForSaved,
 } from './helpers.mjs';
+
+const model = createRequire(import.meta.url)('../../../src/webview/board-model.js');
 
 test.describe.configure({ retries: 0 });
 
@@ -73,6 +78,74 @@ async function ticketEvents(page, id) {
 test.describe('board journeys across viewports and themes', () => {
   test.beforeEach(async ({ page, colorScheme }) => {
     await setHarnessTheme(page, colorScheme);
+  });
+
+  test('a ticket lands when released immediately after entering its nested contents', async ({ page }) => {
+    await openBoard(page);
+    const result = await page.evaluate(() => {
+      const source = document.querySelector('[data-card-id="AO-002"]');
+      const target = document.querySelector('[data-card-id="AO-001"] h3');
+      const transfer = new DataTransfer();
+      source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
+      const y = target.getBoundingClientRect().top + 1;
+      const enter = target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, clientY: y, dataTransfer: transfer }));
+      const drop = target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientY: y, dataTransfer: transfer }));
+      source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
+      return [enter, drop];
+    });
+    expect(result).toEqual([false, false]);
+    expect(await columnCardIds(page, 'inbox')).toEqual(['AO-002', 'AO-001']);
+  });
+
+  test('a library shape still lands when WebKit hides its drag MIME types', async ({ page }) => {
+    await openCanvas(page);
+    const before = await pageOrder(page);
+    const result = await page.evaluate(() => {
+      const item = document.querySelector('.studio-lib-item[data-ref="basic.diamond"]') || document.querySelector('.studio-lib-item[data-ref="diamond"]');
+      const host = document.getElementById('studioCanvasHost');
+      if (!item || !host) throw new Error('The library shape and canvas must be mounted.');
+      const transfer = new DataTransfer();
+      item.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      const get = transfer.getData.bind(transfer);
+      Object.defineProperty(transfer, 'types', { get: () => [] });
+      Object.defineProperty(transfer, 'getData', { value: (type) => type.startsWith('application/x-ledgerboard') ? '' : get(type) });
+      const rect = host.getBoundingClientRect();
+      const point = { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+      const enter = host.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer, ...point }));
+      const drop = host.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer, ...point }));
+      item.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
+      return [enter, drop];
+    });
+    expect(result).toEqual([false, false]);
+    const [shape] = await waitForAdded(page, before, 1);
+    expect(shape.kind).toBe('diamond');
+  });
+
+  test('the project picker and global file drop work without a folder chooser', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+    await page.goto('/?standalone');
+    await page.locator('#landingOpenMenuButton').click();
+    await expect(page.locator('#projectPlaceComputer')).toContainText('Pick a ZIP copy or the files of a project');
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#projectPlaceComputer').click();
+    const bundle = createBundle(model);
+    await (await chooser).setFiles([
+      { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
+      { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.configSource) },
+      { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.historySource) },
+    ]);
+    await expect(page.locator('.kanban-card')).toHaveCount(6);
+    await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+    await page.locator('#startHomeLink').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+    const accepted = await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['not a project'], 'notes.txt'));
+      return document.querySelector('#startHome').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    });
+    expect(accepted).toBe(false);
+    await expect(page.locator('#toastRegion')).toContainText('Drop a LedgerBoard diagram');
+    await expect(page.locator('#startHome')).toBeVisible();
   });
 
   test('loads the fixture board and applies the configured viewport and host theme', async ({ page, colorScheme }, testInfo) => {
