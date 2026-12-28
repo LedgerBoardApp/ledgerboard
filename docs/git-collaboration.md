@@ -34,7 +34,8 @@ These are the invariants of a Git-backed board repository:
 - **Append-only semantics:** `KANBAN-HISTORY.md` is append-only history. Ordinary edits and
   semantic rollbacks add events; they do not rewrite, sort, deduplicate, or delete prior rows.
 - **Stable identities:** preserve ticket, label, person, and column IDs across files and commits.
-  Never renumber or reuse any ID.
+  Never renumber an accepted ticket or reuse an ID. If two new proposals claim the same number,
+  LedgerBoard gives the local proposal the next free number and follows it in the open board.
 - **Explicit recovery:** after a conflict or incomplete write, stop, preserve a comparison, and make
   an explicit reload, reapply, replacement, or complete-bundle recovery decision.
 
@@ -158,7 +159,8 @@ three files physically, but the review decision covers all three as a coherent b
 4. If the same field changed differently, a dialog shows the ticket, field and values in both
    places. Choose **Mine** or **The other one**; for a description, **Keep both texts** keeps
    yours first. **Details** exposes the raw comparison when available, and **Download both
-   versions** retains unresolved work. Unrelated edits can still save when safely rebased.
+   versions** retains unresolved work. **Later** leaves the question open without undoing other
+   changes from outside. Unrelated edits can still save when safely rebased.
 5. Malformed bundles, broken references, and rewritten or truncated history remain unresolved.
    Concurrent proposals for the same new ticket ID stay distinct; the local proposal gets the
    next free ID. A configuration-only or board-only model change does not make
@@ -168,8 +170,10 @@ three files physically, but the review decision covers all three as a coherent b
 
 The VS Code adapter receives file-watcher notifications. LedgerBoard waits until a burst of writes
 settles and two consecutive reads agree, so a checkout or script that is still writing is never
-parsed halfway. A clean board refreshes in place. A dirty VS Code editor buffer is distinct from
-disk and is never silently overwritten; save or revert that buffer before refreshing or writing.
+parsed halfway. A clean board refreshes in place. The files on disk are the source of truth, even
+when a clean editor buffer has not caught up. Saves write the Markdown directly, so editor format-on-save
+settings cannot rewrite the board. An editor with unsaved text is never silently overwritten:
+save or revert that editor, and LedgerBoard resumes automatically with local board edits intact.
 
 ## Editing through the standalone browser
 
