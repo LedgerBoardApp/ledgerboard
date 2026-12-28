@@ -53,6 +53,8 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
     exists.add(landing ? '#landingHero' : '#marketing');
     exists.add(landing ? '#startWelcome' : '#site-title');
   }
+  const publicAssets = home && diagramEntry && aboutEntry;
+  if (publicAssets) exists.add('meta[property="og:image"]');
   const calls = [];
   const events = new Map();
   const listeners = new Map();
@@ -121,11 +123,12 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           diagramEntry: diagramEntry && (!lazyDiagram || source.includes('ledgerboardDiagramScripts')),
           aboutEntry: aboutEntry && (landing ? source.includes('landingHero') : source.includes('marketing')),
           landing: landing && source.includes('landingHero'),
+          publicAssets: publicAssets && source.includes('og:image'),
         };
       }
       if (source.includes('navigator.serviceWorker.ready')) return undefined;
       if (source.includes('caches.keys')) {
-        return { names: [`ledgerboard-app-v1-${expectedSha}`], paths: [...cachedShellPaths(url, diagramEntry, aboutEntry)].sort() };
+        return { names: [`ledgerboard-app-v1-${expectedSha}`], paths: [...cachedShellPaths(url, diagramEntry, aboutEntry, publicAssets)].sort() };
       }
       if (source.includes('ledgerboardBuildInfo')) return { documentBuild: expectedBuild, workerBuild: expectedBuild };
       assert.fail(`Unexpected page evaluation: ${source}`);
@@ -143,6 +146,11 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       count: async () => Number(exists.has(selector)),
       isVisible: async () => visible.has(selector),
       getAttribute: async (name) => {
+        if (selector === 'meta[property="og:image"]') {
+          assert.equal(name, 'content');
+          assert.ok(exists.has(selector));
+          return 'https://ledgerboard.app/social.png';
+        }
         assert.equal(selector, 'link[rel="canonical"]');
         assert.equal(name, 'href');
         return `https://ledgerboard.app/${visible.has('#landingHero') ? '' : visible.has('#marketing') ? 'about/' : 'diagram/'}`;
@@ -372,6 +380,8 @@ test('production smoke allowlists only Pages shell requests', () => {
     new URL('./sw.js', baseUrl),
     new URL('./icon-192.png', baseUrl),
     new URL('./icon-512.png', baseUrl),
+    new URL('./social.png', baseUrl),
+    new URL('./404.html', baseUrl),
   ].map((url) => ({ method: 'GET', postData: null, url: url.href }));
 
   assert.deepEqual(canonicalShellPaths(baseUrl), new Set([
@@ -381,10 +391,12 @@ test('production smoke allowlists only Pages shell requests', () => {
     '/about/index.html',
     '/diagram/',
     '/diagram/index.html',
+    '/404.html',
     '/manifest.webmanifest',
     '/sw.js',
     '/icon-192.png',
     '/icon-512.png',
+    '/social.png',
   ]));
   assert.deepEqual(validateObservedRequests(baseUrl, allowed), []);
   assert.ok(validateObservedRequests(baseUrl, [
@@ -407,10 +419,13 @@ test('production smoke caches diagram routes only when the rollback build suppli
     '/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
   ]));
   assert.deepEqual(cachedShellPaths(baseUrl, true, true), new Set([
-    '/', '/index.html', '/about/', '/about/index.html', '/diagram/', '/diagram/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+    '/index.html', '/about/index.html', '/diagram/index.html', '/404.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
   ]));
   assert.deepEqual(cachedShellPaths(baseUrl, true, false), new Set([
     '/', '/index.html', '/diagram/', '/diagram/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+  ]));
+  assert.deepEqual(cachedShellPaths(baseUrl, true, true, false), new Set([
+    '/', '/index.html', '/about/', '/about/index.html', '/diagram/', '/diagram/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
   ]));
 });
 

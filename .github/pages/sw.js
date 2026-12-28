@@ -7,12 +7,10 @@ const CACHE_NAME = 'ledgerboard-app-v1-__LEDGERBOARD_CACHE_VERSION__';
 const BUILD_INFO = Object.freeze(__LEDGERBOARD_BUILD_INFO__);
 const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_SHELL = [
-  './',
   './index.html',
-  './diagram/',
   './diagram/index.html',
-  './about/',
   './about/index.html',
+  './404.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -54,16 +52,22 @@ self.addEventListener('fetch', (event) => {
   const requestedUrl = new URL(request.url);
   requestedUrl.search = '';
   if (request.mode === 'navigate' && requestedUrl.pathname.startsWith(SCOPE_URL.pathname)) {
+    const home = new URL('./', SCOPE_URL);
     const diagram = new URL('./diagram/', SCOPE_URL);
     const about = new URL('./about/', SCOPE_URL);
-    const shell = [diagram.pathname, `${diagram.pathname}index.html`, diagram.pathname.slice(0, -1)]
-      .includes(requestedUrl.pathname) ? './diagram/index.html'
-      : [about.pathname, `${about.pathname}index.html`, about.pathname.slice(0, -1)]
-        .includes(requestedUrl.pathname) ? './about/index.html' : './index.html';
-    event.respondWith(
-      caches.match(new URL(shell, SCOPE_URL).href)
-        .then((cached) => cached || fetch(request)),
-    );
+    const draw = new URL('./draw/', SCOPE_URL);
+    const known = (entry) => [entry.pathname, `${entry.pathname}index.html`, entry.pathname.slice(0, -1)];
+    const shell = known(diagram).includes(requestedUrl.pathname) ? './diagram/index.html'
+      : known(about).includes(requestedUrl.pathname) ? './about/index.html'
+        : [home.pathname, `${home.pathname}index.html`, ...known(draw)].includes(requestedUrl.pathname) ? './index.html' : null;
+    if (shell) {
+      event.respondWith(caches.match(new URL(shell, SCOPE_URL).href).then((cached) => cached || fetch(request)));
+    } else {
+      event.respondWith(fetch(request).catch(async () => {
+        const cached = await caches.match(new URL('./404.html', SCOPE_URL).href);
+        return cached ? new globalThis.Response(cached.body, { status: 404, statusText: 'Not Found', headers: cached.headers }) : globalThis.Response.error();
+      }));
+    }
     return;
   }
 

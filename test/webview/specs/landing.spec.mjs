@@ -432,6 +432,9 @@ test('cloud diagrams, real file writers, places and templates remain useful with
   for (const [place, expected] of [['onedrive', 'OneDrive'], ['github', 'GitHub'], ['computer', 'Documents']]) {
     await page.locator(`[data-landing-place="${place}"]`).click();
     await expect(page.locator('#landingPath')).toContainText(expected);
+    if (place === 'github') {
+      await expect(page.locator('#landingPlaceNote')).toHaveText('Keep the board, diagrams and their links in a GitHub repository. Sign in when asked; the project saves in one commit after a pause.');
+    }
   }
   await expect(page.locator('#landingFolder')).toContainText('BOARD.md');
   await expect(page.locator('#landingFolder')).toContainText('KANBAN-CONFIG.md');
@@ -466,6 +469,13 @@ test('cloud diagrams, real file writers, places and templates remain useful with
   await expect(page.locator('#faq details').first()).toHaveAttribute('open', '');
   await expect(page.locator('.landing-footer')).toContainText('MIT licence');
   await expect(page.locator('.landing-footer')).toContainText('Font licences');
+  const footer = page.locator('.landing-footer');
+  await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/web-privacy.md');
+  await expect(footer.getByRole('link', { name: 'Report a problem' })).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/issues/new/choose');
+  for (const name of ['Privacy', 'Report a problem']) {
+    await expect(footer.getByRole('link', { name })).toHaveAttribute('target', '_blank');
+    await expect(footer.getByRole('link', { name })).toHaveAttribute('rel', 'noopener noreferrer');
+  }
   await page.locator('#tourBuildButton').click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await page.keyboard.press('Escape');

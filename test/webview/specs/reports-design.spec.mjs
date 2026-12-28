@@ -284,6 +284,12 @@ test('quick guide explains ticket diagrams and stays on a person’s board', asy
   await expect(guide).not.toContainText(/folder permission|assignee|status|completed/i);
   await expect(page.locator('#startGuideSampleButton')).toBeHidden();
   await expect(guide.getByRole('link', { name: 'Guides on GitHub' })).toBeVisible();
+  await expect(guide.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/web-privacy.md');
+  await expect(guide.getByRole('link', { name: 'Report a problem' })).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/issues/new/choose');
+  for (const name of ['Privacy', 'Report a problem']) {
+    await expect(guide.getByRole('link', { name })).toHaveAttribute('target', '_blank');
+    await expect(guide.getByRole('link', { name })).toHaveAttribute('rel', 'noopener noreferrer');
+  }
   await expect(guide.getByRole('button', { name: 'About' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Draw', exact: true })).toBeVisible();

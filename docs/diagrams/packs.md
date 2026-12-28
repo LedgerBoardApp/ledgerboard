@@ -37,7 +37,7 @@ The full set stays on this device (browser storage or one file per set in VS Cod
 nothing is uploaded. When a drawing
 uses an icon, LedgerBoard shares only that icon as a small pack in `diagrams/packs/`. Another
 computer can open it without the ZIP, including in a project ZIP, a folder, OneDrive or GitHub.
-**Remove icons from this device** removes only the device set and never changes a drawing. A
+**Remove** removes only the device set and never changes a drawing. A
 project's existing icon wins when a newer device set has different artwork under the same name.
 If an individual picture is too large, invalid UTF-8 or unsafe, LedgerBoard skips it and reports
 how many could not be used; the other icons are still added.
@@ -64,7 +64,7 @@ There is no registry, marketplace, remote fetch or runtime dependency.
 
 ## Future proposal: pack-supplied templates
 
-The Studio's [reference templates](README.md#new-from-template) are built in. They use original
+The Studio's [starting points](README.md#starting-points) are built in. They use original
 art by default; **Use official icons** selects device-installed cloud artwork when available and
 remembers an opt-out. A future pack-format change could let an installed pack supply reference diagrams, with
 validation and provenance alongside its shapes. This is a proposal only: the current format does

@@ -178,12 +178,14 @@ test('Pages artifact contains only the validated self-contained application', (t
   buildPagesSite({ outputDirectory });
 
   assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
+    '404.html',
     'about',
     'diagram',
     'icon-192.png',
     'icon-512.png',
     'index.html',
     'manifest.webmanifest',
+    'social.png',
     'sw.js',
   ]);
   const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
@@ -311,18 +313,17 @@ test('the service worker caches no Draw page and serves the board shell to an ol
   handlers.install({ waitUntil: (promise) => { installing = promise; } });
   await installing;
   assert.deepEqual(cached, [
-    'https://ledgerboard.app/',
     'https://ledgerboard.app/index.html',
-    'https://ledgerboard.app/diagram/',
     'https://ledgerboard.app/diagram/index.html',
-    'https://ledgerboard.app/about/',
     'https://ledgerboard.app/about/index.html',
+    'https://ledgerboard.app/404.html',
     'https://ledgerboard.app/manifest.webmanifest',
     'https://ledgerboard.app/icon-192.png',
     'https://ledgerboard.app/icon-512.png',
   ]);
 
-  for (const url of ['https://ledgerboard.app/draw', 'https://ledgerboard.app/draw/', 'https://ledgerboard.app/draw/index.html']) {
+  for (const url of ['https://ledgerboard.app/', 'https://ledgerboard.app/index.html', 'https://ledgerboard.app/?x=y',
+    'https://ledgerboard.app/draw', 'https://ledgerboard.app/draw/', 'https://ledgerboard.app/draw/index.html']) {
     let response;
     handlers.fetch({
       request: { method: 'GET', mode: 'navigate', url },
@@ -331,7 +332,7 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     assert.equal(await response, 'board shell');
   }
   assert.deepEqual([...new Set(matched)], ['https://ledgerboard.app/index.html']);
-  for (const path of ['diagram', 'diagram/', 'diagram/index.html']) {
+  for (const path of ['diagram', 'diagram/', 'diagram/index.html', 'diagram/?x=y']) {
     let response;
     handlers.fetch({
       request: { method: 'GET', mode: 'navigate', url: `https://ledgerboard.app/${path}` },
@@ -339,7 +340,7 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     });
     assert.equal(await response, 'diagram shell');
   }
-  for (const path of ['about', 'about/', 'about/index.html']) {
+  for (const path of ['about', 'about/', 'about/index.html', 'about/?x=y']) {
     let response;
     handlers.fetch({
       request: { method: 'GET', mode: 'navigate', url: `https://ledgerboard.app/${path}` },

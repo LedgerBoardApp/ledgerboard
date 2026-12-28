@@ -115,16 +115,17 @@ Release and can run only from `main`.
   canonical production site.
 
 A release deployment uploads the committed self-contained `media/index.html` plus only the
-allowlisted manifest, product icons, and service worker from `.github/pages/`, deploys through the
-`github-pages` environment, and smoke-tests the canonical origin. Repeated deployments use the
+allowlisted manifest, product icons, 404 page, shared-link picture and service worker from
+`.github/pages/`, deploys through the `github-pages` environment, and smoke-tests the canonical origin. Repeated deployments use the
 concurrency group `pages-production` so an older run cannot finish after a newer run.
 
 The artifact and deployed checks both run `check-pages-production`:
 
 - the served document and the controlling service worker both report the expected channel,
   version, revision, and release URL, and the cache is keyed by the exact revision;
-- only the shell documents (including Diagram Studio and the legacy `/about/` alias when supplied), manifest, service worker,
-  and two product icons are requested;
+- only the shell documents (including Diagram Studio and the legacy `/about/` alias when supplied),
+  manifest, service worker, two product icons and public 404 are cached; the shared-link picture
+  is served separately and is not part of the offline cache;
 - local mode makes no network request for a synthetic board, connector, or analytics payload;
 - the installed shell opens offline: the current landing page enters a draft Board and returns to
   Home; older rollback builds retain their welcome screen. Diagram Studio is checked when supplied;
@@ -188,6 +189,24 @@ gh workflow run pages.yml --ref main -f commit=<full main commit SHA>
 
 Keep `publisher: ricky-g` and `name: ledgerboard` unchanged for Marketplace releases. The
 Pages workflow uses `$GITHUB_REPOSITORY` and has no dependency on the Marketplace credential.
+
+## Refresh the public pictures
+
+With Node 22 and the repository dependencies installed, run:
+
+```shell
+node scripts/refresh-public-pictures.mjs
+```
+
+Use `--pictures` for only the README images, or `--social` for only the shared-link picture.
+The command opens the real sample in Chromium at a 2× pixel density and the light theme; it
+uses LedgerBoard's original built-in icons, never vendor artwork. It writes `images/board.png`,
+`images/diagram.png`, `images/ticket-diagram.png` and `.github/pages/social.png`.
+
+Keep the board image at `images/board.png`: the published Marketplace page already links there.
+README images must stay below 400 KB each; the shared picture is 1200 by 630 and must stay below
+300 KB. The README images are not shipped inside the VSIX; GitHub serves them from `main`.
+The shared picture is served at `https://ledgerboard.app/social.png` and is not cached offline.
 
 ## Manual preparation creates one release pull request
 

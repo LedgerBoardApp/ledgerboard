@@ -55,7 +55,7 @@ Code. **Keep both texts** puts your details first, followed by the other text. S
 appear one after another; **Use mine for all three** and **Use the others for all three**
 answer them together.
 
-Closing the dialog leaves the choice for **Later**. The bar says **Changed in both places**
+Closing the dialog leaves the choice for later. The bar says **Changed in both places**
 with a **Choose** button. Your version stays visible, including after reopening the tab.
 Unrelated edits and incoming changes continue to save; only the unanswered value waits. The
 other value stays in OneDrive or the file until you choose. If the values become identical,
@@ -116,6 +116,6 @@ code flow uses PKCE, a random state and a public client; it does not use a clien
 The authority is fixed at `https://login.microsoftonline.com`. A different authority, broad
 Graph permission, or a backend token mediator requires a separate review.
 
-- [Using an app folder in OneDrive and SharePoint](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online)
+- [Microsoft's dedicated folder guidance](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online)
 - [Microsoft identity authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
 - [MSAL Browser sign-in and token guidance](https://learn.microsoft.com/en-us/entra/msal/javascript/browser/login-user)

@@ -26,5 +26,8 @@ vsc-extension-quickstart.md
 **/*.map
 **/*.ts
 **/.vscode-test.*
+images/board.png
+images/diagram.png
+images/ticket-diagram.png
 *.vsix
 *.vsix.sha256

@@ -9,8 +9,9 @@ easy to review, diff and merge in Git.
   In VS Code that is the open board's folder, or the first workspace folder when no board is open.
   In the web app it is the folder or cloud project you choose. The Studio creates `diagrams/` the
   first time you add a diagram or folder. A project can have a board, diagrams, or both; its first
-  ticket adds the board without replacing the diagrams. Diagrams never change the board's
-  Markdown files and are not part of the board ZIP.
+  ticket adds the board without replacing the diagrams. Editing a drawing does not change the
+  board's Markdown; the ticket's optional picture preference can. A whole-project ZIP includes
+  the board and its diagrams; a standalone diagram download contains only that drawing.
 - **Folders and Home.** The folder tree in the sidebar and the Home gallery both show every diagram
   in `diagrams/` and its subfolders. Create, rename, move, duplicate and delete diagrams and folders
   from either.
@@ -26,7 +27,7 @@ easy to review, diff and merge in Git.
   installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
   missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
-  you choose an explicit cloud action: [GitHub, Google Drive or OneDrive versions](#github-google-drive-and-onedrive-versions).
+  you choose an explicit cloud action: [GitHub and OneDrive](#github-and-onedrive).
   The optional [VS Code model requests](#propose-changes-with-the-vs-code-model) can also share
   diagram content, and only after you approve the exact text.
 
@@ -72,7 +73,7 @@ Related references:
   - [Tidy with Copilot](#tidy-with-copilot)
   - [Link diagrams to tickets](#link-diagrams-to-tickets)
   - [Older `.ledger.json` diagrams](#older-ledgerjson-diagrams)
-  - [GitHub, Google Drive and OneDrive versions](#github-google-drive-and-onedrive-versions)
+  - [GitHub and OneDrive](#github-and-onedrive)
   - [Autosave and the save status](#autosave-and-the-save-status)
   - [Changes made outside the Studio](#changes-made-outside-the-studio)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -94,13 +95,15 @@ Related references:
 
 Without a diagrams folder, Home still offers **Draw your first diagram** and the same starting
 points. In the web app, **Open** offers **Open a project**, **Open a file…** and **Import
-Mermaid…**. The project dialog also offers **Choose folder…**, OneDrive and GitHub. In VS Code,
-open a workspace folder to keep diagrams. A drawing started without a folder exists only in this
-window until you download it or choose **Save a copy as…**.
+Mermaid…**. The project dialog offers **This computer**, **OneDrive** and **GitHub**. In VS Code,
+open a workspace folder to keep diagrams. A separate file stays separate until you choose a
+project or download it; a browser project is kept on this device when storage is available and
+can be found under **Continue**.
 
 The Studio fills the window under the header and has four areas:
 
-- The **top bar** holds **← Diagrams** (back to Home), or the ticket you came from, the diagram's
+- The top bar holds **Diagrams, back to all** (back to Home), or **AO-001, back to ticket** for
+  the ticket you came from, the diagram's
   name, linked tickets and their chain button, a save status when it needs attention, undo and redo,
   zoom out, fit and zoom in, **Share** and **More**. More also opens **Zoom levels**, **View options**,
   **Find…**, **Keyboard shortcuts**, **Shapes**, **Folders**, **Format**, **Outline** and **Layers**.
@@ -120,7 +123,7 @@ search without taking another row. Format covers that palette, not the selected 
 
 **Home** appears when no diagram is open; choose **Diagrams** in the top bar to close the diagram
 and return to it. Choosing the app's **Diagrams** tab while a drawing is open saves it and shows
-Home; from **Board**, it returns to the last drawing, whose back action says **All diagrams**.
+Home; from **Board**, it returns to the last drawing, whose back action says **Diagrams, back to all**.
 Home shows a picture, the name, linked tickets and a chain button for each
 diagram. The **Folders** button opens the closed-by-default folder tree. Diagrams are grouped under
 **Top level** when there are folders, or **All diagrams** without them, and one heading per folder;
@@ -148,7 +151,7 @@ a row, a card or empty space for its menu.
 | Move | Drag a picture or row onto a folder, or onto empty space in the tree for the top level, or choose **Move to**. |
 | Delete | Press <kbd>Delete</kbd> or <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> in the tree or on a Home card, or choose **Delete…** in its menu. VS Code offers **Move to trash…** instead. |
 | Find | Type in **Search diagrams** or the tree's search box. |
-| Show the open diagram in the tree | Choose **More actions** > **Show in sidebar**. |
+| Show the open diagram in the tree | Choose **More** > **Show in sidebar**. |
 
 The web app deletes permanently after you confirm; VS Code moves the item to the trash. A name can
 have up to 120 characters. It cannot contain `/ \ : * ? " < > |` or control characters, start or
@@ -164,7 +167,7 @@ not manage. Deleting a folder is refused, and nothing is removed, when the folde
 LedgerBoard does not manage, such as images or notes, or more than it can check (over 5,000 items
 or more than six levels deep). Remove those files in your file manager first.
 
-Home's **Open** menu or **More actions** > **Open a file…** opens a diagram from anywhere, and
+Home's **Open** menu or **More** > **Open a file…** opens a diagram from anywhere, and
 edits save back to that file. **Save a copy as…** writes the diagram to a new file you choose, and
 later changes save to the copy. **Close diagram** returns to Home.
 
@@ -350,7 +353,7 @@ shapes at their ends.
 ### Tidy up shapes and lines
 
 Choose **Tidy up** or **Tidy up lines** in **Format** > **Arrange**, the canvas menu, or
-**More actions**. On the canvas, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to tidy or
+**More**. On the canvas, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to tidy or
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> to clean. Each command applies immediately and is one undo
 step. The status line says how many shapes or lines changed; if nothing changes it says
 **Nothing to tidy** and adds no undo step.
@@ -373,13 +376,13 @@ current page when nothing is selected. It removes collinear bends and dead-end s
 coincident routes in stable ID order with the renderer's 12-unit lane spacing (widened for labels
 where room permits). It leaves endpoints, routing style, arrowheads, text and any authored label
 position intact. To let it choose the nearest facing side as well, turn on **Attach lines to the nearest side** in
-**Arrange**, the canvas menu or **More actions**. This checkbox is off by default; pinned ports stay
+**Arrange**, the canvas menu or **More**. This checkbox is off by default; pinned ports stay
 as authored unless it is enabled. Lines with a locked end are skipped, and hidden or locked
 lines are never edited.
 
 ### Auto layout
 
-Choose **Auto layout…** in **Format** > **Arrange**, the canvas menu, or **More actions**, or press
+Choose **Auto layout…** in **Format** > **Arrange**, the canvas menu, or **More**, or press
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> on the canvas. It lays out two or more selected shapes;
 with nothing selected it lays out the current page. Select a boundary to lay out its contents.
 Pen strokes are not laid out.
@@ -724,7 +727,7 @@ If the model is unavailable, blocked or replies invalidly, nothing changes.
 ### Link diagrams to tickets
 
 The board shows a live first-page picture for each linked ticket without opening Diagrams first.
-Choose it to open the drawing; **Back to ticket** returns to the same ticket. Done tickets show
+Choose it to open the drawing; **AO-001, back to ticket** returns to the same ticket. Done tickets show
 only a small diagram icon. In a ticket panel choose **Choose a diagram** to search and link one
 when the project already has diagrams, or **Draw a new one** to create a named drawing already
 linked to that ticket; its creation is announced without covering the shapes. **Remove the link**
@@ -745,7 +748,7 @@ the board Markdown; only the picture preference travels there.
 
 Diagrams saved by earlier releases use the version 1 `.ledger.json` format. They open read-only,
 with a banner, and are marked **Older format** on Home and in the tree. Choose **Upgrade to the new
-format** in the banner or in **More actions** to write an editable `.ledgerdraw` copy beside the
+format** in the banner or in **More** to write an editable `.ledgerdraw` copy beside the
 original and open it. The upgrade keeps everything in the drawing, and the original file is never
 changed or deleted. An older-format diagram can still be renamed, moved and deleted; a rename keeps
 its `.ledger.json` extension. When a folder holds both `name.ledgerdraw` and
@@ -778,55 +781,33 @@ waits until the diagram is saved. Closing a diagram whose changes could not be s
 discard them or keep editing.
 
 <a id="google-drive-and-onedrive-versions"></a>
+<a id="github-google-drive-and-onedrive-versions"></a>
 
-### GitHub, Google Drive and OneDrive versions
+### GitHub and OneDrive
 
-Choose **More actions** > **Version history…** to save the open diagram to Google Drive or OneDrive
-and to reopen saved versions. These are explicit actions: ordinary editing and autosave stay local,
-and nothing leaves your device until you connect and save. Only the open diagram is sent, never
-the board's Markdown files. Ticket IDs stay in the copy; ticket titles and board content never
-leave with a diagram. A saved version never
-replaces an earlier one. A version is named and typed by the format of its content: a
-`.ledgerdraw` file (`application/vnd.ledgerboard.drawing`) for a current diagram, or a
-`.ledger.json` file (`application/json`) for an older one. A version whose name does not match its
-content is refused. Opening a version verifies it and produces an unsaved local copy, never a
-remote editing target; <kbd>Save</kbd> writes to a local destination, not back to the cloud.
+In the public web app, choose **Open a project** on Home to open a whole project, or choose
+**More** > **Save to GitHub…** or **Save to OneDrive…** while a diagram is open. These actions
+ask where the whole project should live. They do not save a single drawing to a provider. The
+board, diagrams, shape packs and ticket links stay together; later edits save automatically to
+the chosen place. If GitHub sign-in is switched off or cannot be reached,
+your work stays on this device. For GitHub, choose an installed repository, branch and folder;
+public repositories warn before the first save. The board's Markdown is part of the project,
+not a separate cloud copy.
 
-**GitHub.** Choose **Open from GitHub…** on Home or **More actions → Save to GitHub…** while a
-diagram is open. Connect with your own GitHub account, install LedgerBoard Diagrams on selected
-repositories, and choose a repository, branch and folder. Existing filenames are not replaced
-without confirmation; GitHub retains the previous file in commit history. Only `.ledgerdraw` and
-`.ledger.json` files are shown; saved copies keep ticket IDs but not ticket titles or board content.
+VS Code has separate diagram copies under **More** > **Version history…** when the provider
+controls are available. They save only the open drawing and never replace an earlier copy.
+Ticket IDs stay in the copy; ticket titles and board content are not sent. A current copy is
+`.ledgerdraw` and an older one is `.ledger.json`; a mismatched name, type or content is refused.
+Opening a copy verifies it and creates an unsaved local copy, not a remote editing target.
 
-The public web app keeps **Cloud storage…** beside the board for explicit GitHub copies.
-Choose **Where it is saved** and **OneDrive** instead to save the entire project together with
-automatic synchronization.
-
-**Google Drive.** The connector is separate from the hidden board app-data connector and uses only
-the `drive.file` scope. **Review consent & connect** opens Google's native authorization and
-**Choose Drive folder…** opens its native picker. Choose an existing My Drive folder, or leave the
-selection at the My Drive root. **Open existing Drive file…** opens a user-selected `.ledger.json`
-as a verified local copy. **Create version** writes the current committed diagram to a new visible
-file; **Open as local copy** verifies the stored digest, file identity and stable revision;
-**Compare versions** shows differences only between versions of the same diagram. If a create
-cannot be verified, **Check pending version** reads the original reserved file ID without writing,
-and **Retry same version** rechecks first and resends only the captured snapshot with that same
-ID. It never falls back to another ID or overwrites anything. Disconnect clears local access and
-tries to revoke the broker grant without deleting files.
-
-**OneDrive.** The public web app uses whole-project OneDrive storage; the separate diagram
-version panel remains in VS Code. It uses the dedicated app folder by default. Enter a
-relative path such as `Projects/Design`, then choose **Use folder** to reopen it or **Create folder
-if missing** to create only missing segments. The root is the app folder when the path is empty.
-The public browser uses LedgerBoard's registration; visitors do not enter a Microsoft application
-ID. VS Code uses its Microsoft authentication provider and can use a public application ID from
-settings. **Access folders anywhere in my
-OneDrive** is a separate opt-in for delegated `Files.ReadWrite`, not `Files.ReadWrite.All`. It lets
-you choose folders in your own OneDrive; the default `Files.ReadWrite.AppFolder` remains narrower.
-**Save OneDrive version…** creates a new immutable version. **Refresh versions** lists versions and
-ordinary `.ledger.json` files in the chosen folder. If an upload acknowledgement is lost, **Check
-interrupted save** verifies the original name and digest without replaying the upload. Disconnect
-clears local access and never deletes OneDrive files.
+The OneDrive diagram controls use the dedicated folder by default. Enter a relative path such as
+`Projects/Design`, then choose **Use folder** to reopen it or **Create folder if missing** to
+create only missing segments. The root is the dedicated folder when the path is empty. VS Code
+uses its Microsoft authentication provider. **Access folders anywhere in my OneDrive** is a
+separate opt-in for `Files.ReadWrite`, not `Files.ReadWrite.All`. **Save OneDrive version…**
+creates an immutable copy; **Refresh versions** lists copies and ordinary `.ledger.json` files.
+If an upload acknowledgement is lost, **Check interrupted save** verifies the original name and
+digest without replaying it. Disconnect clears local access and never deletes provider files.
 
 See [diagram cloud storage](../diagram-cloud-storage.md) for setup, privacy and provider smoke
 checks.
@@ -849,7 +830,7 @@ at once.
 
 ## Keyboard shortcuts
 
-Choose **Keyboard shortcuts** in the top bar, or press <kbd>?</kbd> on the canvas, to see the canvas
+Choose **More** > **Keyboard shortcuts**, or press <kbd>?</kbd> on the canvas, to see the canvas
 shortcuts in the Studio. In these tables, <kbd>Ctrl</kbd> means <kbd>⌘</kbd> (Command) on macOS, and
 <kbd>Alt</kbd> is <kbd>Option</kbd>. On macOS, the shortcut sheet, menus and tooltips show the
 symbols <kbd>⌃</kbd>, <kbd>⌥</kbd>, <kbd>⇧</kbd> and <kbd>⌘</kbd>, so <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
@@ -1181,13 +1162,12 @@ The dependency-free ES modules in `src/webview/` run in Node and in browser modu
 
 ### Cloud version transports
 
-`diagram-drive-versions.mjs` holds the Google Drive create-only transport and host, and
-`diagram-onedrive-versions.js` the OneDrive session. Both are injected with their own broker or
-transport and are independent of the board connectors. A version is named and typed by the format of
-its content, and the host refuses a file whose name, type and content disagree: Drive uses
-`.ledgerdraw` with `application/vnd.ledgerboard.drawing` (version 2) or `.ledger.json` with
-`application/json` (version 1), and a OneDrive name ends with the same extension. Setup, scopes,
-brokers and provider smoke checks are in [diagram cloud storage](../diagram-cloud-storage.md).
+`diagram-drive-versions.mjs` holds a create-only transport and host for the optional connector,
+and `diagram-onedrive-versions.js` holds the OneDrive session. Both are injected with their own
+broker or transport and are independent of the board connectors. A version is named and typed by
+the format of its content; the host refuses a file whose name, type and content disagree. The
+current format is `.ledgerdraw`; older copies are `.ledger.json`. Setup, scopes, brokers and
+provider smoke checks are in [diagram cloud storage](../diagram-cloud-storage.md).
 
 ### Built-in symbol provenance
 

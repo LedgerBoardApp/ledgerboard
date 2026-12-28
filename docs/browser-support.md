@@ -25,8 +25,8 @@ values in both places and that field's original value are kept, so closing the t
 
 While the tab is visible, direct folder mode checks file metadata about once per second and again
 on focus. It rereads stable content, preserves filters, scroll and focus, and can merge disjoint
-edits from VS Code or another program working in that same folder. A conflicting field is kept
-for a nonmodal decision; raw Markdown and recovery export remain available. This is local
+edits from VS Code or another program working in that same folder. A conflicting field opens a
+dialog; raw Markdown and recovery export remain available. This is local
 filesystem detection, not an instant cross-device synchronization service.
 
 The browser controls its own picker and permission prompt. **Forget this folder** removes the
@@ -73,7 +73,8 @@ separate **Choose folder** action opens the browser picker; choose a dedicated f
 no existing board files. LedgerBoard validates the draft, checks all three names before creating
 files, writes the three canonical filenames, and verifies exact content and complete-bundle
 validity on readback before switching to direct editing. It does not overwrite an existing board
-file. Canceling the picker or denying permission leaves the draft in the tab. A partial write or
+file. Canceling the picker or denying permission keeps the draft in this browser; if storage is
+refused, it remains only in the tab. A partial write or
 readback failure reports that created files were left in place; the draft remains available for a
 different folder or ZIP export. A successful save can remember the selected directory handle. **Open a project** also accepts
 folders that contain only diagrams; the first ticket writes the three missing board files there.
@@ -112,11 +113,8 @@ behavior. Firefox and WebKit runs exercise file picking, dropping and browser co
 validation, edits, and ZIP reopening. Browser installation and operating-system integration can
 still differ by platform and are not substitutes for the documented board-folder permission rules.
 
-Public Pages saves whole projects to OneDrive and keeps GitHub's explicit board-copy actions.
-The browser uses LedgerBoard's public application ID and an exact SPA redirect URI; users sign
-in to their own account and are never asked for an application ID. The separate OneDrive diagram
-versions remain available in VS Code.
-
-The optional Google Drive board proof of concept additionally requires the reviewed token-broker
-origin and a browser popup. Public Pages removes that board module. Diagram versions use the
-separate `drive.file` broker and native Google picker; no picker script is loaded.
+Public Pages saves whole projects to OneDrive and GitHub when sign-in is available. The browser
+uses LedgerBoard's public application IDs and exact redirect addresses; users sign in to their own
+accounts and are never asked for an application ID. If GitHub sign-in is switched off or cannot
+be reached, the project remains on this device. Separate diagram copies are available in VS Code
+when their reviewed connector is configured.

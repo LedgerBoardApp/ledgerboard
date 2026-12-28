@@ -161,7 +161,8 @@ function sendPagesArtifact(res, artifacts, prefix, pathname) {
   const requested = artifacts.has(relative) ? relative : pathname.endsWith('/') ? `${relative}index.html` : relative;
   const content = artifacts.get(requested);
   if (!content) {
-    send(res, 404, 'text/plain; charset=utf-8', 'Not found');
+    const errorPage = artifacts.get('404.html');
+    send(res, 404, errorPage ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8', errorPage ?? 'Not found');
     return;
   }
   const contentTypes = new Map([
@@ -170,6 +171,7 @@ function sendPagesArtifact(res, artifacts, prefix, pathname) {
     ['sw.js', 'text/javascript; charset=utf-8'],
     ['icon-192.png', 'image/png'],
     ['icon-512.png', 'image/png'],
+    ['social.png', 'image/png'],
   ]);
   const html = requested.endsWith('/') || requested.endsWith('.html');
   send(res, 200, contentTypes.get(requested) ?? (html ? 'text/html; charset=utf-8' : 'application/octet-stream'), content);

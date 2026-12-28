@@ -481,10 +481,10 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /Storage adapters/);
   assert.match(privacy, /Microsoft identity\/Graph\s+origins/);
   assert.match(privacy, /OneDrive storage/);
-  assert.match(privacy, /Google Drive storage/);
+  assert.match(privacy, /\[cloud connector setup\]\(google-drive-storage\.md\)/);
   assert.match(privacy, /working copy in this browser's IndexedDB/);
   assert.match(privacy, /tokens stay in the current tab's memory, never in the working copy/);
-  assert.match(privacy, /Google Drive is not\s+offered on public Pages/);
+  assert.match(privacy, /cloud\s+connector is not offered on public Pages/);
   assert.match(privacy, /official Azure, AWS and Google Cloud icon sets.*IndexedDB on this device only/is);
   assert.match(privacy, /Remove a set under \*\*Shapes and icons\*\* without changing\s+drawings/);
   assert.match(privacy, /\*\*Use official icons\*\* choice.*local storage/);
