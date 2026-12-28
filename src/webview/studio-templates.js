@@ -68,11 +68,32 @@
     const option = el("label", { class: "studio-start-official" }, input, "Use official icons");
     let official = offer && officialPreference();
     let available = new Set();
-    let resolved = false;
-    let signature = "";
-    const useOfficial = (id) => official && Boolean(model().cloudTemplateProvider?.(id))
-      && (!resolved || available.has(model().cloudTemplateProvider(id)));
-    const refreshPreviews = (next = theme(store), force = false) => grid.__refresh(next, force);
+    let resolved = !offer;
+    let providerTurn = 0;
+    const painted = new WeakMap();
+    const provider = (id) => model().cloudTemplateProvider?.(id);
+    const useOfficial = (id) => official && Boolean(provider(id)) && (!resolved || available.has(provider(id)));
+    const artwork = (id) => {
+      const cloud = provider(id);
+      return cloud ? model().listDeviceIconPacks?.().find(pack => pack.iconSet?.provider === cloud) : null;
+    };
+    const paint = (card, next) => {
+      const id = card.dataset.start;
+      const cloud = provider(id);
+      const art = artwork(id);
+      const current = card.querySelector(".studio-start-preview");
+      const previous = painted.get(card);
+      if (current?.classList.contains("studio-start-wait") && cloud && offer && !resolved && !art) return;
+      const use = Boolean(official && art);
+      if (previous && previous.dark === next && previous.art === art && previous.official === use) return;
+      current?.replaceWith(startingPreview(id, next, use));
+      painted.set(card, { dark: next, art, official: use });
+    };
+    const refreshPreviews = (next = theme(store), cloudOnly = false) => {
+      for (const card of grid.querySelectorAll(".studio-start-card")) {
+        if (!cloudOnly || provider(card.dataset.start)) paint(card, next);
+      }
+    };
     const loadPreviews = async (explicit = false) => {
       if (!available.size || !official || !previews && !explicit) return;
       const device = deviceStore();
@@ -83,17 +104,16 @@
     };
     const updateProviders = async () => {
       if (!offer) return;
-      available = await availableProviders();
-      if (!wrapper.isConnected) return;
+      const turn = ++providerTurn;
+      const next = await availableProviders();
+      if (turn !== providerTurn || !wrapper.isConnected) return;
+      available = next;
       resolved = true;
-      const next = [...available].sort().join(',');
-      if (next === signature) { refreshPreviews(theme(store), true); return; }
-      signature = next;
       if (available.size) {
         if (!option.parentElement) grid.insertBefore(option, grid.querySelector('[data-start="hosting-on-azure"]') ?? null);
       } else option.remove();
-      refreshPreviews(theme(store), true);
-      await loadPreviews();
+      if (previews && official && available.size) await loadPreviews();
+      if (turn === providerTurn && wrapper.isConnected) refreshPreviews(theme(store), true);
     };
     input.addEventListener("change", () => {
       official = input.checked;
@@ -105,12 +125,14 @@
       const card = el("button", {
         type: "button", class: "studio-start-card", "data-start": choice.id, "aria-label": choice.name, title: choice.name,
         tabindex: choice.id === "blank" ? "0" : "-1",
-      }, startingPreview(choice.id, dark, official), el("span", { class: "studio-start-name", text: choice.name }));
+      }, el("span", { class: "studio-start-preview studio-start-wait", "aria-hidden": "true" }),
+      el("span", { class: "studio-start-name", text: choice.name }));
       card.addEventListener("click", () => {
         if (onSelect) onSelect(choice.id, useOfficial(choice.id));
         else void createStarting(choice.id, { store, newDiagram, folder, ticket, announce, official: useOfficial(choice.id) });
       });
       grid.append(card);
+      paint(card, dark);
     }
     grid.addEventListener("focusin", (event) => {
       const card = event.target.closest?.(".studio-start-card");
@@ -128,21 +150,17 @@
       event.preventDefault();
       cards[Math.max(0, Math.min(cards.length - 1, index + movement[event.key]))]?.focus();
     });
-    grid.__dark = dark;
-    grid.__official = official;
-    grid.__refresh = (next, force = false) => {
-      if (grid.__dark === next && grid.__official === official && !force) return;
-      grid.__dark = next;
-      grid.__official = official;
-      for (const card of grid.querySelectorAll(".studio-start-card")) card.querySelector(".studio-start-preview")?.replaceWith(startingPreview(card.dataset.start, next, official));
-    };
-    const update = () => grid.__refresh(theme(store));
+    const update = () => refreshPreviews(theme(store));
     const off = store?.subscribe?.(() => {
-      if (!grid.isConnected) off?.();
-      else { update(); void updateProviders(); }
-    }, ["settings", "packs"]);
+      if (!grid.isConnected) { off?.(); return; }
+      update();
+    }, ["settings"]);
+    const packs = store?.on?.("packs", () => {
+      if (!grid.isConnected) packs?.();
+      else void updateProviders();
+    });
     const observer = root.MutationObserver && root.document?.body ? new root.MutationObserver(() => {
-      if (!grid.isConnected) observer.disconnect();
+      if (!grid.isConnected) { off?.(); packs?.(); observer.disconnect(); }
       else update();
     }) : null;
     observer?.observe(root.document.body, { attributes: true, attributeFilter: ["class"] });

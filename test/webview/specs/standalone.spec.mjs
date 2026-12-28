@@ -1099,6 +1099,39 @@ test('does not report its own browser-folder save as an external change', async 
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Saved from this tab');
 });
 
+test('does not report its own verified partial browser-folder save as an external change', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneFolder(page, bundle, 'partial-watch', ['KANBAN-HISTORY.md']);
+  await page.addInitScript(() => {
+    window.__externalChangeMessages = [];
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'externalChange') window.__externalChangeMessages.push(event.data);
+    });
+  });
+  await page.goto('/?standalone=1#board');
+  await chooseBoardFolder(page);
+  await expect(page.locator('#appShell')).toHaveAttribute('data-board-loaded', 'true');
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Own partial write');
+  await page.locator('#cardPanelClose').click();
+  await page.locator('#saveButton').click();
+  await confirmReviewed(page);
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await page.locator('#keepLocalButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  await page.evaluate(() => {
+    window.__watchReadStart = window.__standaloneFileReads.length;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(() => page.evaluate(() => window.__standaloneFileReads.slice(window.__watchReadStart)
+    .filter((name) => name === 'KANBAN-HISTORY.md').length)).toBeGreaterThan(0);
+  await writeStandaloneFile(page, 'KANBAN-CONFIG.md', 'Northstar launch', 'Northstar programme');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => page.evaluate(() => window.__externalChangeMessages.flatMap((message) => message.fileNames))).toContain('KANBAN-CONFIG.md');
+  expect(await page.evaluate(() => window.__externalChangeMessages.map((message) => message.fileNames))).toEqual([['KANBAN-CONFIG.md']]);
+});
+
 test('autosaves a browser-folder ticket move without reviewing or reporting it as external', async ({ page }) => {
   await openStandaloneFolder(page);
   await dragCardTo(page, 'AO-001', 'doing');
@@ -1639,8 +1672,8 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#appConfirmDialog')).toBeVisible();
   await page.locator('#appConfirmDialog').getByRole('button', { name: 'Close board' }).click();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Not connected', { timeout: 15000 });
   await expect(page.locator('[data-card-id="AO-001"]')).toBeHidden();
-  await expect(page.locator('#saveStateLabel')).toHaveText('Not connected');
   await chooseBoardFolder(page);
 
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Visible after reconnect');

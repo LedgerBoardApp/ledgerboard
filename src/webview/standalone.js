@@ -635,7 +635,7 @@
       type: "externalChange",
       status: "invalid",
       fileName,
-      fileNames: fileNames.length > 0 ? fileNames : [fileName].filter(Boolean),
+      fileNames: fileNames.length ? fileNames : [fileName].filter(Boolean),
       message: errorMessage(error),
       line: errorLine(error),
       canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
@@ -661,7 +661,7 @@
       else {
         watch.sampleRelease?.();
         watch.sampleRelease = null;
-        if (watch.signatures.size === 0) watch.monitor.notify(FILES.board);
+        if (!watch.signatures.size) watch.monitor.notify(FILES.board);
         if (watch.polling) watch.resumePending = true;
         else void pollFolder(watch);
       }
@@ -694,10 +694,10 @@
       for (const fileName of Object.values(FILES)) {
         if (samplePaused || folderWatch !== watch) break;
         const signature = await fileSignature(watch.directory, fileName);
-        if (samplePaused || folderWatch !== watch || signature === null) continue;
+        if (samplePaused || folderWatch !== watch || !signature) continue;
         const previous = watch.signatures.get(fileName);
         watch.signatures.set(fileName, signature);
-        if (previous !== undefined && previous !== signature) watch.monitor.notify(fileName);
+        if (previous && previous !== signature) watch.monitor.notify(fileName);
       }
     } finally {
       watch.polling = false;
@@ -3051,7 +3051,9 @@
     if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
     let lastHandles = null;
     const projectWrites = new Map();
-    const release = folderWatch?.monitor.hold();
+    const watch = folderWatch?.monitor;
+    const release = watch?.hold();
+    let written;
     try {
       await storage.commitReviewedBundle({
         adapterId: stage.adapterId,
@@ -3109,14 +3111,16 @@
         }
       }
       if (projectRecord) await getProjectStore().pending(projectRecord.id, null, undefined, pendingOwner);
-      folderWatch?.monitor.acknowledge(stage.next);
+      written = stage.next;
     } catch (error) {
       if (error instanceof storage.BundleStorageError && error.recovery) {
         stagedRecovery = error.recovery;
-        pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
+        pendingSaveRecovery = { directory: directoryHandle, recovery: stagedRecovery };
+        if (error.canRetry) written = stagedRecovery.observed;
       }
       throw error;
     } finally {
+      if (written) watch?.acknowledge(written);
       release?.();
     }
     throwIfSaveAborted(options.signal);
