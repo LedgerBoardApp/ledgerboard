@@ -35,7 +35,7 @@ Draw flowcharts, system maps and wireframes with shapes, connected lines, text a
 the official Azure, AWS and Google Cloud icons from the vendors' own downloads; they are used
 exactly as drawn, and everything works without them.
 
-![Diagram Studio showing Hosting on Azure with the Email sender service selected and the Azure shapes tab open](images/diagram.png)
+![Diagram Studio showing Hosting on Azure with the Secrets service selected and the Azure shapes tab open](images/diagram.png)
 
 ### Put a diagram on a ticket
 

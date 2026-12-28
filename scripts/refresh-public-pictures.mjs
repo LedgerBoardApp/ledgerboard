@@ -129,7 +129,7 @@ async function main() {
       const studio = await sample(browser, preview.url, { width: 1100, height: 740 });
       try {
         await studio.page.goto(`${preview.url}#sample/diagram/hosting-on-azure`);
-        const selected = studio.page.locator('#studioScene [data-object-id="mailer"]');
+        const selected = studio.page.locator('#studioScene [data-object-id="secrets"]');
         await selected.waitFor({ state: 'visible' });
         const azure = studio.page.locator('#studioLibraryPanel [data-provider="azure"]');
         await azure.click();
@@ -138,12 +138,12 @@ async function main() {
         });
         const icon = await studio.page.evaluate(() => {
           const store = globalThis.window.LedgerBoardStudio.store;
-          const box = store.getState().page.objects.mailer.box;
+          const box = store.getState().page.objects.secrets.box;
           const size = Math.min(box[2], box[3] * 64 / 104);
           return store.canvas.worldToClient(box[0] + box[2] / 2, box[1] + size / 2);
         });
         await studio.page.mouse.click(...icon);
-        await studio.page.waitForFunction(() => globalThis.window.LedgerBoardStudio.store.getState().selection.includes('mailer'));
+        await studio.page.waitForFunction(() => globalThis.window.LedgerBoardStudio.store.getState().selection.includes('secrets'));
         await studio.page.locator('#studioSelectionToolbar').waitFor({ state: 'visible' });
         await studio.page.evaluate(() => globalThis.document.fonts.ready);
         await writeFile(targets.diagram, await picture(studio.page, 'diagram.png'));

@@ -74,12 +74,19 @@ test('the short README uses sharp, light-theme product pictures that stay out of
     assert.ok(image.readUInt32BE(16) >= 1000, `${name} must be sharp on a high-density screen`);
     assert.ok(image.length < 400 * 1024, `${name} is too large`);
   }
-  assert.match(readme, /Email sender service selected and the Azure shapes tab open/);
+  assert.match(readme, /Secrets service selected and the Azure shapes tab open/);
   const refresh = read('scripts/refresh-public-pictures.mjs');
-  assert.match(refresh, /data-object-id="mailer"/);
-  assert.match(refresh, /selection\.includes\('mailer'\)/);
+  assert.match(refresh, /data-object-id="secrets"/);
+  assert.match(refresh, /selection\.includes\('secrets'\)/);
   assert.match(readme, /https:\/\/github\.com\/LedgerBoardApp\/ledgerboard\/issues\/new\/choose/);
   assert.doesNotMatch(readme, /canonical application URL|product-origin runbook/);
+});
+
+test('cloud guides distinguish web projects from VS Code diagram copies and describe local fallback', () => {
+  const cloud = read('docs/diagram-cloud-storage.md');
+  assert.match(cloud, /In the web app, whole projects can live in OneDrive or GitHub\./);
+  assert.match(cloud, /In VS Code, separate copies of a\s+drawing can live in OneDrive;\s+a cloned repository is just files\./);
+  assert.match(read('docs/diagrams/README.md'), /If GitHub sign-in is switched off or cannot be reached,\s+your work stays on this device\./);
 });
 
 test('README guides and the starting-points link resolve to committed documentation', () => {

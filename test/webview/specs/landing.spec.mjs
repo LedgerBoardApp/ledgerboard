@@ -432,6 +432,9 @@ test('cloud diagrams, real file writers, places and templates remain useful with
   for (const [place, expected] of [['onedrive', 'OneDrive'], ['github', 'GitHub'], ['computer', 'Documents']]) {
     await page.locator(`[data-landing-place="${place}"]`).click();
     await expect(page.locator('#landingPath')).toContainText(expected);
+    if (place === 'github') {
+      await expect(page.locator('#landingPlaceNote')).toHaveText('Keep the board, diagrams and their links in a GitHub repository. Sign in when asked; the project saves in one commit after a pause.');
+    }
   }
   await expect(page.locator('#landingFolder')).toContainText('BOARD.md');
   await expect(page.locator('#landingFolder')).toContainText('KANBAN-CONFIG.md');

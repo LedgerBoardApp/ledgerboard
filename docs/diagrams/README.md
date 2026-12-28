@@ -789,7 +789,7 @@ In the public web app, choose **Open a project** on Home to open a whole project
 **More** > **Save to GitHub…** or **Save to OneDrive…** while a diagram is open. These actions
 ask where the whole project should live. They do not save a single drawing to a provider. The
 board, diagrams, shape packs and ticket links stay together; later edits save automatically to
-the chosen place. GitHub needs its sign-in server: if it is switched off or cannot be reached,
+the chosen place. If GitHub sign-in is switched off or cannot be reached,
 your work stays on this device. For GitHub, choose an installed repository, branch and folder;
 public repositories warn before the first save. The board's Markdown is part of the project,
 not a separate cloud copy.

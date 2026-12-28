@@ -1,9 +1,10 @@
 # Diagram cloud storage
 
-The web app and VS Code can save and reopen diagrams in OneDrive and GitHub. In the web app, a
-OneDrive or GitHub project keeps the board, diagrams, packs and links together; every change
-saves there after you choose it. Default diagram editing and autosave stay local; connecting,
-choosing a folder, saving and reopening are explicit actions.
+In the web app, whole projects can live in OneDrive or GitHub. In VS Code, separate copies of a
+drawing can live in OneDrive; a cloned repository is just files. A web project keeps the board,
+diagrams, packs and links together; every change saves there after you choose it. Default diagram
+editing and autosave stay local; connecting, choosing a folder, saving and reopening are explicit
+actions.
 
 ## Whole projects in the public web app
 
@@ -21,7 +22,7 @@ The default branch is used; **Branch** offers another branch when needed. Public
 show a warning before the first save. If a repository is missing, **Give LedgerBoard access to
 another repository** opens the GitHub App installation; the list refreshes when you return.
 Read-only access and protected branches explain why saving is blocked and offer another place
-or branch. In VS Code, a project in a cloned repository is just files; it has no GitHub buttons.
+or branch. VS Code has no GitHub buttons.
 If GitHub sign-in is switched off or cannot be reached, the project remains on this device;
 you can keep working locally and choose another place if needed.
 
