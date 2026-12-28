@@ -177,6 +177,8 @@ function storedSvgDimensions(source) {
 }
 
 const svgHidden = new Set(['defs', 'symbol', 'clippath', 'mask', 'pattern', 'marker', 'lineargradient', 'radialgradient', 'filter']);
+const svgFilters = new Set(['fecolormatrix', 'feflood', 'feblend', 'feoffset', 'femerge', 'femergenode', 'fecomposite',
+  'fecomponenttransfer', 'fefuncr', 'fefuncg', 'fefuncb', 'fefunca', 'fegaussianblur']);
 
 function svgUseCost(root, ids) {
   const memo = new Map();
@@ -265,9 +267,19 @@ export function inspectIconSvg(source) {
       const name = match[1];
       const tag = name.slice(name.lastIndexOf(':') + 1).toLowerCase();
       if (['script', 'foreignobject', 'iframe', 'object', 'embed'].includes(tag)) throw new Error(`SVG cannot contain ${tag}`);
+      if (tag.startsWith('fe') && !svgFilters.has(tag)) throw new Error(`SVG cannot contain filter ${tag}`);
       if (++count > packLimits.svgNodes || stack.length >= packLimits.svgDepth) throw new Error('SVG has too many or too deeply nested elements');
       const self = /\/\s*$/.test(match[2]);
       const attrs = svgAttributes(self ? match[2].replace(/\/\s*$/, '') : match[2]);
+      if (tag === 'fegaussianblur') {
+        const deviation = Object.entries(attrs).find(([key]) => key.toLowerCase() === 'stddeviation')?.[1];
+        if (deviation !== undefined) {
+          const values = svgText(deviation).trim().split(/[\s,]+/);
+          if (values.length > 2 || values.some(value => !svgNumber.test(value) || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 50)) {
+            throw new Error('SVG Gaussian blur must not exceed 50');
+          }
+        }
+      }
       const node = { tag, children: [], href: undefined };
       for (const [key, value] of Object.entries(attrs)) {
         const local = key.slice(key.lastIndexOf(':') + 1).toLowerCase();
@@ -437,7 +449,7 @@ function cloneData(value) {
     return { error: 'pack: must be JSON-serialisable data' };
   }
   if (typeof text !== 'string') return { error: 'pack: must be an object' };
-  if (packByteLength(text) > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
+  if (!(value?.iconSet?.provider && value.iconSet.fragment !== true) && packByteLength(text) > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
   return { data: JSON.parse(text) };
 }
 

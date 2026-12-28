@@ -125,7 +125,7 @@
     const model = assets.loadIconSets();
     let inputs;
     if (!standalone && manager?.pickIcons) {
-      const reply = await manager.pickIcons(provider);
+      const reply = await manager.pickIcons(provider, folder);
       if (reply?.cancelled) return;
       if (reply?.ok) inputs = reply.inputs;
       else if (reply?.code !== "unsupported") throw new Error(reply?.message || "The icons could not be opened.");
@@ -223,7 +223,7 @@
     const cloudAdd = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--primary" }, "Add icons");
     const cloudFolder = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--ghost", "aria-label": "Choose folder" }, "or a folder");
     const cloudProgress = el("p", { class: "studio-lib-cloud-progress", role: "status", "aria-live": "polite" });
-    cloudActions.append(cloudHeading, el("p", {}, "1. ", cloudLink), el("p", {}, "2. Add the ZIP"),
+    cloudActions.append(cloudHeading, el("p", {}, "1. ", cloudLink), el("p", { class: "studio-lib-cloud-step" }, "2. Add the ZIP"),
       el("div", { class: "studio-lib-cloud-buttons" }, cloudAdd, cloudFolder), cloudTerms);
     const searchField = el("div", { class: "studio-lib-search-field" },
       icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
@@ -262,8 +262,8 @@
       if (entry) {
         const service = entry.ref?.startsWith("services.");
         const official = /^(?:azure|aws|google)-icons\./.test(entry.ref);
-        holder.append(preview(entry.ref, packVersion(entry), official ? 72 : service ? 64 : CELL, {
-          ...(service || official ? { padding: 1 } : {}),
+        holder.append(preview(entry.ref, packVersion(entry), official || service ? 64 : CELL, {
+          ...(official ? { padding: 0.5 } : service ? { padding: 1 } : {}),
           ...(entry.fill ? { fill: entry.fill } : {}),
         }));
       }
@@ -333,7 +333,9 @@
     function syncPhoneLayout() {
       const parent = phone ? searchRow : footer;
       if (packsButton.parentElement !== parent) parent.append(packsButton);
-      footer.hidden = phone && provider === "shapes";
+      const actionsParent = phone ? footer : body;
+      if (cloudActions.parentElement !== actionsParent) actionsParent.prepend(cloudActions);
+      footer.hidden = phone && (provider === "shapes" || Boolean(query) && !installed());
       cloudNote.hidden = provider === "shapes" || !installed();
       cloudActions.hidden = provider === "shapes" || Boolean(query) || installed();
       recentSection.hidden = phone || Boolean(query) || !recentSection.querySelector("[data-nav='item']");

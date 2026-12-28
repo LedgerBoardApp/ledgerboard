@@ -178,6 +178,9 @@ It offers **Empty page**, **Flowchart**, **Swimlanes**, **Decision tree**, **Seq
 in the current folder. It is titled after the starting point; if that name is taken, the usual
 `2`, `3` suffix rules apply. The new drawing has its own ID and is independent of the reference.
 The grid is local and does not fetch templates.
+When a cloud icon set is on this device, **Use official icons** is checked by default for the
+cloud starting points. The choice is remembered; clear it to use the original built-in artwork.
+Only the icons used in a new drawing are shared with its project.
 
 The starting points are editable. The cloud drawings have right-angled lines with rounded
 corners that stay tidy as you move the services. Sequence, Swimlanes and Screen sketch keep their
@@ -256,8 +259,8 @@ empty or holding only pack files; an existing root `packs/` containing ordinary 
 still works. Nested folders such as `Team/packs/` are always ordinary diagram folders. See
 [Installing a pack](packs.md#installing-a-pack) for limits, collisions and provenance.
 
-On the **Azure**, **AWS** and **Google Cloud** tabs, **Add icons** accepts the vendor ZIP or an
-unpacked folder. The set stays on this device; a drawing shares only the icons it uses in
+On the **Azure**, **AWS** and **Google Cloud** tabs, **Add icons** opens the vendor ZIP picker;
+**or a folder** opens a separate picker for an unpacked folder. The set stays on this device; a drawing shares only the icons it uses in
 `diagrams/packs/`. The [Azure](packs/azure.md), [AWS](packs/aws.md) and
 [Google Cloud](packs/google.md) guides link to the official downloads and terms.
 

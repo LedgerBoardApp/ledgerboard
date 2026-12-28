@@ -140,6 +140,7 @@
             api.unregisterDeviceIconPack(pack.id);
             api.markIconDeviceLoaded(pack.iconSet.provider, false);
             manager.signal();
+            root.LedgerBoardDiagramLinksInvalidate?.();
             say(`${name} removed from this device. Drawings are unchanged.`);
           } catch (error) { showError(error.message ?? String(error)); }
         });

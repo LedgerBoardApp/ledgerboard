@@ -403,6 +403,9 @@
     if (!landing) root.LedgerBoardDiagramLinksRequest = request;
 
     function clearIcons() { root.LedgerBoardDiagram?.invalidateProjectIconFragments?.(); }
+    function signalIcons() {
+      if (!landing && root.document?.dispatchEvent && root.Event) root.document.dispatchEvent(new root.Event("ledgerboard-diagram-icons-changed"));
+    }
 
     function handle(message) {
       if (message?.type === "diagramResult" && pending.has(message.requestId)) {
@@ -421,6 +424,7 @@
       }
       if (message?.type === "diagramTreeChanged" && !sampleMode) {
         clearIcons();
+        signalIcons();
         if (initialized) void refresh();
         return false;
       }
@@ -754,6 +758,7 @@
       thumbnails.clear();
       observed = new WeakMap();
       root.LedgerBoardDiagram?.repaintIconPictures?.(files, paint);
+      signalIcons();
     }
     if (!landing) root.LedgerBoardDiagramLinksInvalidate = invalidatePictures;
 

@@ -39,6 +39,8 @@ const awsCategories = {
   'blockchain': 'Blockchain', 'customer-enablement': 'Support', 'management-tools': 'Management',
 };
 
+const prepared = new Map();
+
 function googleGroup(stem) {
   const text = nameId(stem);
   if (/security|identity|iam|secret|key-management|kms|access|certificate|risk|compliance|armor|firewall/.test(text)) return 'Security';
@@ -113,7 +115,7 @@ function keywords(...values) {
   return [...new Set(values.flat().filter(Boolean).map(value => String(value).trim().slice(0, 40)).filter(Boolean))].slice(0, 24);
 }
 
-function glob(pattern, path) {
+function glob(pattern) {
   let expression = '';
   for (let index = 0; index < pattern.length; index++) {
     if (pattern.slice(index, index + 3) === '**/') { expression += '(?:.*/)?'; index += 2; }
@@ -121,31 +123,46 @@ function glob(pattern, path) {
     else if (pattern[index] === '*') expression += '[^/]*';
     else expression += pattern[index].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${expression}$`, 'i').test(path);
+  return new RegExp(`^${expression}$`, 'i');
+}
+
+function mappingRules(provider) {
+  if (prepared.has(provider)) return prepared.get(provider);
+  const specificity = pattern => (pattern.split('/').filter(part => part && !part.includes('*')).length * 10)
+    + (pattern.split('/').at(-1).includes('*') ? 0 : 100) + pattern.replace(/[*?/]/g, '').length;
+  const entries = Object.entries(iconProviders[provider].map.mapping).sort(([left], [right]) => specificity(left) - specificity(right))
+    .map(([pattern, value]) => [pattern, value, glob(pattern)]);
+  const names = new Map();
+  const stems = new Map();
+  if (provider === 'azure') {
+    for (const [pattern, value] of entries) {
+      const basename = pattern.split('/').at(-1).toLowerCase();
+      if (!names.has(basename)) names.set(basename, value);
+      const stem = basename.replace(/^\d+\s*-?icon-service-/i, '').replace(/\.svg$/i, '');
+      if (!stems.has(stem)) stems.set(stem, value);
+    }
+  }
+  const rules = { entries, names, stems };
+  prepared.set(provider, rules);
+  return rules;
 }
 
 function mapping(provider, path) {
   const name = path.split('/').at(-1);
-  const entries = Object.entries(iconProviders[provider].map.mapping);
+  const { entries, names, stems } = mappingRules(provider);
   const candidates = [path, provider === 'aws' ? path.replace(/_(?:16|32|48|64)(?=\.svg$)/i, '_48') : path];
   if (provider === 'aws') {
     candidates.push(...candidates.slice().map(candidate => candidate.replace(/_(?:dark|light)(?=_(?:16|32|48|64)\.svg$|\.svg$)/i, '')
       .replace(/_(?:16|32|48|64)_(?:dark|light)(?=\.svg$)/i, '_48')));
   }
   const found = {};
-  const specificity = pattern => (pattern.split('/').filter(part => part && !part.includes('*')).length * 10)
-    + (pattern.split('/').at(-1).includes('*') ? 0 : 100) + pattern.replace(/[*?/]/g, '').length;
-  for (const [pattern, value] of entries.sort(([left], [right]) => specificity(left) - specificity(right))) {
-    if (candidates.some(candidate => glob(pattern, candidate))) Object.assign(found, value);
+  for (const [, value, expression] of entries) {
+    if (candidates.some(candidate => expression.test(candidate))) Object.assign(found, value);
   }
   if (provider === 'azure') {
     const stem = name.replace(/^\d+\s*-?icon-service-/i, '').replace(/\.svg$/i, '');
-    const full = entries.find(([pattern]) => pattern.split('/').at(-1).toLowerCase() === name.toLowerCase());
-    const exact = full ?? entries.find(([pattern]) => {
-      const basename = pattern.split('/').at(-1);
-      return basename.replace(/^\d+\s*-?icon-service-/i, '').replace(/\.svg$/i, '').toLowerCase() === stem.toLowerCase();
-    });
-    if (exact) Object.assign(found, exact[1]);
+    const exact = names.get(name.toLowerCase()) ?? stems.get(stem.toLowerCase());
+    if (exact) Object.assign(found, exact);
   }
   return found;
 }
@@ -261,7 +278,7 @@ function iconOf(provider, path, svg, { priority = 0 } = {}) {
     geometry: [{ svg, tile: provider !== 'aws' && darkArtwork(svg), frame: { x: 0, y: 0, width: 'w', height: 'min(w,h*64/104)' } }],
     textBox: { x: 2, y: 'min(w,h*64/104)+2', width: 'w-4', height: 'h-min(w,h*64/104)-2' },
     ports: [{ id: 'north', x: 'w/2', y: 0, dir: 'north' }, { id: 'east', x: 'min(w,(w+min(w,h*64/104))/2)', y: 'min(w,h*64/104)/2', dir: 'east' },
-      { id: 'south', x: 'w/2', y: 'min(w,h*64/104)', dir: 'south' }, { id: 'west', x: 'max(0,(w-min(w,h*64/104))/2)', y: 'min(w,h*64/104)/2', dir: 'west' }],
+      { id: 'south', x: 'w/2', y: 'h', dir: 'south' }, { id: 'west', x: 'max(0,(w-min(w,h*64/104))/2)', y: 'min(w,h*64/104)/2', dir: 'west' }],
     _path: path, _key: fileKey(path), _priority: priority, _kind: info.kind, _source: svg, _variant: variant, _folder: info.folder,
     _rank: mapped.id ? 2 : info.kind === 'service' ? 1 : 0,
   };
@@ -354,13 +371,15 @@ export async function readIconSet(provider, inputs, { files = globalThis.LedgerB
   if (!files?.iconArchive) throw new Error('The icon ZIP reader could not be loaded.');
   const pictures = [];
   const list = Array.isArray(inputs) ? inputs : [inputs];
+  let skipped = 0;
   for (const item of list) {
     if (item?.files) {
+      skipped += Number.isSafeInteger(item.skipped) && item.skipped > 0 ? item.skipped : 0;
       for (const entry of item.files) {
         if (files.iconPath?.(entry.path)) {
           pictures.push({ path: entry.path, read: async () => {
             if (typeof entry.source === 'string') return entry.source;
-            if (entry.file.size > packLimits.svg) throw new Error('An icon in this folder is too large.');
+            if (entry.file.size > packLimits.svg) throw Object.assign(new Error('An icon in this folder is too large.'), { code: 'icon-too-large' });
             const bytes = await entry.file.arrayBuffer();
             try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
             catch (error) {
@@ -373,16 +392,16 @@ export async function readIconSet(provider, inputs, { files = globalThis.LedgerB
       continue;
     }
     const archive = await files.iconArchive(item.file ?? item);
+    skipped += archive.skipped ?? 0;
     pictures.push(...archive.entries.map(entry => ({ path: entry.path, read: () => archive.read(entry) })));
   }
   const selected = pictures.filter(picture => provider !== 'aws' || selectAws(picture.path))
     .sort((left, right) => fileKey(left.path).localeCompare(fileKey(right.path), 'en'));
-  if (!selected.length) throw new Error(`No ${iconProviders[provider].name} SVG icons were found.`);
+  if (!selected.length) throw new Error(skipped ? `No ${iconProviders[provider].name} SVG icons could be used.` : `No ${iconProviders[provider].name} SVG icons were found.`);
   if (selected.length > packLimits.shapes) throw new Error(`This icon set has too many pictures (maximum ${packLimits.shapes}).`);
   const found = [];
   const art = new Map();
   let total = 0;
-  let skipped = 0;
   let last = globalThis.performance?.now() ?? 0;
   for (const [index, picture] of selected.entries()) {
     if (index % 16 === 0) progress({ current: index, total: selected.length });
@@ -394,7 +413,7 @@ export async function readIconSet(provider, inputs, { files = globalThis.LedgerB
     }
     let svg;
     try { svg = await picture.read(); }
-    catch (error) { if (error.code === 'file-encoding') { skipped++; continue; } throw error; }
+    catch (error) { if (['file-encoding', 'icon-too-large'].includes(error.code)) { skipped++; continue; } throw error; }
     try { inspectIconSvg(svg); } catch { skipped++; continue; }
     total += packByteLength(svg);
     if (total > packLimits.svgTotal) throw new Error(`This icon set is too large (maximum ${packLimits.svgTotal} bytes).`);
@@ -425,7 +444,6 @@ export async function readIconSet(provider, inputs, { files = globalThis.LedgerB
     version: '1.0.0', license: 'Vendor terms', origin: iconProviders[provider].url,
     description: iconProviders[provider].terms, iconSet: { provider }, categories: [...categories.values()],
     shapes: shapes.map(removeInternals) };
-  if (packByteLength(JSON.stringify(data)) > packLimits.bytes) throw new Error('This icon set exceeds the 4 MiB pack limit.');
   progress({ current: selected.length, total: selected.length, added: data.shapes.length, skipped });
   return data;
 }

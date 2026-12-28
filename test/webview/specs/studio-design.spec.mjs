@@ -70,10 +70,11 @@ test('cloud tabs show boundaries before named services and global search finds p
   await openStudio(page, { doc: emptyDiagram() });
   const palette = page.locator('#studioLibraryPanel');
   for (const [provider, boundary, firstService] of [
-    ['Azure', 'Resource group', 'Front Door'], ['AWS', 'AWS Cloud', 'CloudFront'], ['Google', 'Project', 'Cloud Run'],
+    ['Azure', 'Resource group', 'Front Door'], ['AWS', 'AWS Cloud', 'CloudFront'], ['Google Cloud', 'Project', 'Cloud Run'],
   ]) {
     await palette.getByRole('tab', { name: provider, exact: true }).click();
-    await expect(palette.locator('.studio-lib-cloud-note')).toContainText('built-in service icons');
+    await expect(palette.getByRole('button', { name: 'Add icons', exact: true })).toBeVisible();
+    await expect(palette.locator('.studio-lib-cloud-note')).toBeHidden();
     await expect(palette.locator('.studio-lib-item').first()).toHaveAttribute('aria-label', boundary);
     await expect(palette.getByRole('button', { name: firstService, exact: true })).toBeVisible();
   }
@@ -96,7 +97,7 @@ test('cloud tabs end with a More boundaries group and keep their heading levels 
   const extra = {
     Azure: ['Subscription', 'Region', 'Availability zone'],
     AWS: ['Region', 'Availability Zone', 'Security group', 'Auto Scaling group'],
-    Google: ['VPC network'],
+    'Google Cloud': ['VPC network'],
   };
   for (const [provider, names] of Object.entries(extra)) {
     await palette.getByRole('tab', { name: provider, exact: true }).click();

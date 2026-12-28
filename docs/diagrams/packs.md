@@ -32,12 +32,15 @@ an explicitly chosen local file outside `diagrams/`; pack management never follo
 outside the diagrams folder.
 
 For [Azure](packs/azure.md), [AWS](packs/aws.md) and [Google Cloud](packs/google.md), choose
-**Add icons** on the cloud tab and select the vendor ZIP or an unpacked folder. The full set stays
-on this device (browser storage or VS Code global storage); nothing is uploaded. When a drawing
+**Add icons** on the cloud tab to select the vendor ZIP, or **or a folder** for an unpacked folder.
+The full set stays on this device (browser storage or one file per set in VS Code global storage);
+nothing is uploaded. When a drawing
 uses an icon, LedgerBoard shares only that icon as a small pack in `diagrams/packs/`. Another
 computer can open it without the ZIP, including in a project ZIP, a folder, OneDrive or GitHub.
 **Remove icons from this device** removes only the device set and never changes a drawing. A
 project's existing icon wins when a newer device set has different artwork under the same name.
+If an individual picture is too large, invalid UTF-8 or unsafe, LedgerBoard skips it and reports
+how many could not be used; the other icons are still added.
 
 The root `diagrams/packs/` is reserved for pack files. It is hidden from the diagram tree when it
 is empty or holds only `*.ledgerpack.json` entries. An existing folder named `packs` (in any letter
@@ -46,7 +49,8 @@ diagrams and folders remain usable, and pack files are hidden from the tree. Nes
 `Team/packs/` are always ordinary diagram folders. Remove managed pack files in **Shapes and icons** before
 renaming, moving or deleting a root `packs/` that contains them.
 
-Files are strict UTF-8 without a byte-order mark. A pack is at most 4 MiB; the folder holds at most
+Files are strict UTF-8 without a byte-order mark. A project pack file is at most 4 MiB; device
+icon sets may exceed that and are limited to 8 MiB of SVG artwork. The folder holds at most
 2,048 pack files and 64 MiB in total. The ID must not collide with a built-in or another valid
 installed pack. Built-ins always win; if external files have the same ID, the file that already
 owns it keeps it, otherwise the first filename in natural order wins and the others show a conflict.
@@ -60,8 +64,9 @@ There is no registry, marketplace, remote fetch or runtime dependency.
 
 ## Future proposal: pack-supplied templates
 
-The Studio's [reference templates](README.md#new-from-template) are built in and use only built-in
-packs. A future pack-format change could let an installed pack supply reference diagrams, with
+The Studio's [reference templates](README.md#new-from-template) are built in. They use original
+art by default; **Use official icons** selects device-installed cloud artwork when available and
+remembers an opt-out. A future pack-format change could let an installed pack supply reference diagrams, with
 validation and provenance alongside its shapes. This is a proposal only: the current format does
 not accept templates, and installing a pack does not add gallery entries or fetch anything.
 
@@ -170,8 +175,12 @@ The source is preserved as supplied, including gradients, clipping, masks, `use`
 always rendered as an isolated SVG image, never inline; scripts cannot run and external resources
 cannot load. Scripts, event handlers, `foreignObject`, external references, executable styles and
 custom entities are refused. Standard XML entities, repeated IDs and a style element are accepted.
+The allowed filters are `feColorMatrix`, `feFlood`, `feBlend`, `feOffset`, `feMerge`,
+`feMergeNode`, `feComposite`, `feComponentTransfer` with its functions, and `feGaussianBlur` with
+standard deviation at most 50; expensive filters such as `feTurbulence` are refused.
 An optional `tile: true` places a light tile behind dark artwork on a dark canvas. SVG source is at
-most 256 KiB per image and 8 MiB in total per pack; the 4 MiB file cap still applies.
+most 256 KiB per image and 8 MiB in total per pack; the 4 MiB cap applies to project pack files,
+not to device icon sets.
 Official imports choose a tile for dark-only Azure and Google artwork; paired AWS artwork uses its
 vendor-supplied dark companion without a tile.
 Local `use` references may draw at most 20,000 expanded elements; cycles and larger expansions are refused.
@@ -416,7 +425,7 @@ Users and teams should install local packs instead; do not bundle a team-specifi
 
 | Limit | Value |
 | --- | --- |
-| Pack size as JSON | 4 MiB (4,194,304 bytes of serialised UTF-8) |
+| Pack file size as JSON | 4 MiB (4,194,304 bytes of serialised UTF-8); device icon sets use the artwork limit instead |
 | Shapes per pack, categories per pack | 2,048, 32 |
 | Paths per shape, commands per path | 16, 160 |
 | Ports, parameters | 32, 8 |

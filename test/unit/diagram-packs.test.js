@@ -128,6 +128,16 @@ test('SVG images refuse active and external content without refusing entities, m
   assert.doesNotThrow(() => api.inspectIconSvg('<svg viewBox="0 0 8 8"><defs><mask id="same"/><mask id="same"/></defs><title>A &amp; B</title><path mask="url(#same)"/></svg>'));
 });
 
+test('SVG filters allow cheap primitives and bound Gaussian blur without letting expensive filters freeze a picture', async () => {
+  const api = await load();
+  const filter = body => `<svg viewBox="0 0 8 8"><defs><filter id="f">${body}</filter></defs><path filter="url(#f)" d="M0 0h8v8H0z"/></svg>`;
+  assert.doesNotThrow(() => api.inspectIconSvg(filter('<feColorMatrix type="saturate" values="0"/><feFlood flood-color="#fff"/><feBlend in="SourceGraphic" mode="normal"/><feOffset dx="1"/><feMerge><feMergeNode in="SourceGraphic"/></feMerge><feComposite in2="SourceGraphic" operator="over"/><feComponentTransfer><feFuncR type="identity"/><feFuncG type="linear" slope="1"/><feFuncB type="gamma" amplitude="1"/><feFuncA type="table" tableValues="0 1"/></feComponentTransfer><feGaussianBlur stdDeviation="50 49"/>')));
+  assert.throws(() => api.inspectIconSvg(filter('<feTurbulence numOctaves="999999"/>')), /filter/i);
+  assert.throws(() => api.inspectIconSvg(filter('<feConvolveMatrix order="99"/>')), /filter/i);
+  assert.throws(() => api.inspectIconSvg(filter('<feGaussianBlur stdDeviation="51"/>')), /blur/i);
+  assert.throws(() => api.inspectIconSvg(filter('<feGaussianBlur stdDeviation="1 -2"/>')), /blur/i);
+});
+
 test('local use expansion is bounded and cycles cannot freeze a drawing', async () => {
   const api = await load();
   const levels = (depth, width) => `<svg viewBox="0 0 8 8"><defs>${Array.from({ length: depth }, (_, index) =>

@@ -64,6 +64,35 @@ test('cloud starting points keep built-in art unless official icons are explicit
   assert.equal(D.cloudTemplateProvider('launch-flow'), null);
 });
 
+test('every cloud template maps its official counterparts and leaves only unavailable artwork built in', async () => {
+  const D = await modules;
+  const mappings = {
+    'hosting-on-azure': ['azure', { visitors: 'users', edge: 'front-door', site: 'static-web-apps', signin: 'external-identities', gateway: 'api-management', pages: 'container-apps', api: 'container-apps', replica: 'postgresql', accounts: 'postgresql', events: 'service-bus', mailer: 'function-app', secrets: 'key-vault', monitor: 'application-insights', emails: 'storage-account' }],
+    'company-network': ['azure', { onprem: 'expressroute-circuits', vpn: 'virtual-network-gateways', fw: 'firewall', bastion: 'bastions', dns: 'dns-private-resolver', agw: 'application-gateway', aks: 'aks', vm: 'virtual-machine', sql: 'sql-managed-instance' }],
+    'aks-baseline': ['azure', { user: 'users', agw: 'application-gateway', aks: 'aks', fw: 'firewall', acr: 'container-registry', kv: 'key-vault', sql: 'sql-database', mon: 'monitor' }],
+    'chat-with-data': ['azure', { user: 'users', app: 'app-service', agent: 'foundry-agent-service', model: 'foundry', search: 'ai-search', cosmos: 'cosmos-db', blob: 'storage-account', kv: 'key-vault' }],
+    'hosting-on-aws': ['aws', { visitors: 'users', edge: 'cloudfront', site: 's3', signin: 'cognito', gateway: 'api-gateway', pages: 'fargate', api: 'fargate', replica: 'aurora', accounts: 'aurora', events: 'sqs', mailer: 'lambda', secrets: 'secrets-manager', monitor: 'cloudwatch', emails: 's3' }],
+    'three-tier': ['aws', { user: 'users', dns: 'route-53', elb: 'application-load-balancer', a1: 'fargate', a2: 'fargate', d1: 'aurora', d2: 'aurora' }],
+    'newsletter-on-aws': ['aws', { site: 'users', api: 'api-gateway', fn: 'lambda', bus: 'eventbridge', q: 'sqs', sfn: 'step-functions', sns: 'sns', ddb: 'dynamodb' }],
+    'hosting-on-gcp': ['google', { edge: 'cloud-cdn', site: 'cloud-storage', signin: 'identity-platform', gateway: 'apigee', pages: 'gke', api: 'gke', replica: 'alloydb', accounts: 'alloydb', events: 'pub-sub', mailer: 'run-functions', secrets: 'secret-manager', monitor: 'monitoring', emails: 'cloud-storage' }],
+    'signup-reporting': ['google', { ps: 'pub-sub', df: 'dataflow', bq: 'bigquery', lk: 'looker', vx: 'vertex-ai', gcs: 'cloud-storage', obs: 'monitoring' }],
+  };
+  for (const [id, [provider, expected]] of Object.entries(mappings)) {
+    const document = D.exampleDiagram(id);
+    const shapes = [...new Set(Object.values(expected))].map(id => ({ id, name: id }));
+    const changed = D.officialExampleIcons(document, id, [{ id: `${provider}-icons`, shapes }]);
+    for (const [key, object] of Object.entries(changed.pages.p1.objects)) {
+      if (object.kind !== 'shape' || !object.shape.startsWith('services.')) {
+        if (expected[key]) assert.equal(object.shape, `${provider}-icons.${expected[key]}`, `${id}: ${key}`);
+        continue;
+      }
+      assert.equal(expected[key], undefined, `${id}: ${key} has an official counterpart`);
+    }
+    if (id === 'aks-baseline') assert.equal(changed.pages.p1.objects.mi.shape, 'services.shield');
+    if (provider === 'google') assert.equal(changed.pages.p1.objects[id === 'hosting-on-gcp' ? 'visitors' : 'site'].shape, 'services.people');
+  }
+});
+
 test('moving an aligned cloud or flow shape keeps its line orthogonal without changing existing drawings', async () => {
   const D = await modules;
   for (const [id, edge, shape] of [['hosting-on-azure', 'visitors-edge', 'edge'], ['launch-flow', 'start-ready', 'ready'],

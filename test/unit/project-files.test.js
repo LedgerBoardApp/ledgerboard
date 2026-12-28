@@ -186,3 +186,35 @@ test('vendor and project ZIPs read once into memory rather than slicing each pic
   assert.equal(copy.calls.filter(([start, end]) => start === 0 && end === copy.input.size).length, 1);
   assert.ok(copy.calls.length <= 4, `The project ZIP made ${copy.calls.length} reads`);
 });
+
+test('a repository ZIP larger than 64 MiB reads only its directory and managed files', async () => {
+  const entries = Object.entries(board()).map(([name, source]) => ({ name: `repo/${name}`, source }));
+  entries.push({ name: 'repo/films/large.bin', source: '', size: 90 * 1024 * 1024, method: 99, flags: 1 });
+  const actual = makeZip(entries);
+  const central = actual.readUInt32LE(actual.length - 6);
+  const size = 90 * 1024 * 1024;
+  const logicalCentral = size - (actual.length - central);
+  actual.writeUInt32LE(logicalCentral, actual.length - 6);
+  const calls = [];
+  const input = { name: 'github-with-films.zip', size, slice(start, end) {
+    calls.push([start, end]);
+    return { async arrayBuffer() {
+      if (end - start > 1024 * 1024) throw new Error('The repository ZIP must not be read in full');
+      const result = new Uint8Array(end - start);
+      const copy = (from, to, offset) => {
+        const left = Math.max(start, from);
+        const right = Math.min(end, to);
+        if (right > left) result.set(actual.subarray(left - offset, right - offset), left - start);
+      };
+      copy(0, central, 0);
+      copy(logicalCentral, size, logicalCentral - central);
+      return result.buffer;
+    } };
+  } };
+  const result = await project.classify([input]);
+  assert.equal(result.kind, 'project');
+  assert.deepEqual([...result.files.keys()], project.BOARD);
+  assert.ok(calls.every(([start, end]) => end - start <= 1024 * 1024));
+  assert.ok(calls.reduce((total, [start, end]) => total + end - start, 0) < 1024 * 1024);
+  assert.ok(!calls.some(([start, end]) => start === 0 && end === size));
+});

@@ -56,7 +56,7 @@ test('the whole site prevents file navigation and shows a frame while a file is 
   await page.evaluate(() => document.documentElement.dispatchEvent(new DragEvent('dragleave', { bubbles: true, clientX: -1 })));
   await expect(page.locator('body')).not.toHaveAttribute('data-file-drop');
   expect(await drop(page, '#startHome', [unknown])).toEqual({ enter: false, over: false, frame: 'page', drop: false });
-  await expect(page.locator('#toastRegion')).toContainText('Drop a LedgerBoard diagram, a ZIP copy, or the files of a project.');
+  await expect(page.locator('#toastRegion')).toContainText('Drop a LedgerBoard diagram, a ZIP copy, the files of a project, or an Azure, AWS or Google Cloud icon set.');
   await expect(page.locator('#startHome')).toBeVisible();
   await expect(page.locator('body')).not.toHaveAttribute('data-file-drop');
 

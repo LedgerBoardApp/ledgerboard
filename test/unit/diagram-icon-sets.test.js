@@ -39,11 +39,12 @@ test('Azure imports exact artwork, deduplicates copies and keeps all folder sear
   t.after(() => api.unregisterDeviceIconPack(pack.id));
   const normal = api.shapeGeometry('azure-icons.key-vault', 112, 104);
   assert.deepEqual(normal.paths[0].image, { x: 24, y: 0, width: 64, height: 64 });
-  assert.deepEqual(normal.ports.map(({ x, y }) => [x, y]), [[56, 0], [88, 32], [56, 64], [24, 32]]);
+  assert.deepEqual(normal.ports.map(({ x, y }) => [x, y]), [[56, 0], [88, 32], [56, 104], [24, 32]]);
   const large = api.shapeGeometry('azure-icons.key-vault', 224, 208);
   assert.deepEqual(large.paths[0].image, { x: 48, y: 0, width: 128, height: 128 });
-  assert.deepEqual(large.ports.map(({ x, y }) => [x, y]), [[112, 0], [176, 64], [112, 128], [48, 64]]);
+  assert.deepEqual(large.ports.map(({ x, y }) => [x, y]), [[112, 0], [176, 64], [112, 208], [48, 64]]);
   assert.deepEqual(large.textBox, { x: 2, y: 130, width: 220, height: 78 });
+  assert.equal(key.ports.find(port => port.id === 'south').y, 'h');
 });
 
 test('dark Azure and Google artwork gets a light tile without changing bright artwork or AWS dark partners', async () => {
@@ -393,16 +394,17 @@ test('AWS pairs a base and dark icon in either order and disambiguates names acr
   assert.equal(pack.shapes.find(shape => shape.name === 'Check').geometry[0].darkSvg, undefined);
 });
 
-test('folder imports read bytes, skip invalid UTF-8 and refuse bad inputs with one clear error', async () => {
+test('folder imports read bytes, skip invalid or oversized pictures and refuse bad inputs with one clear error', async () => {
   const { readIconSet } = await sets;
   const api = await packs;
   const good = { path: 'Icons/security/key.svg', file: { size: 100, arrayBuffer: async () => new TextEncoder().encode(svg()) } };
   const bad = { path: 'Icons/security/bad.svg', file: { size: 1, arrayBuffer: async () => new Uint8Array([0xff]) } };
+  const large = { path: 'Icons/security/large.svg', file: { size: api.packLimits.svg + 1 } };
   const progress = [];
-  const pack = await readIconSet('azure', { files: [good, bad] }, { files: projectFiles, progress: value => progress.push(value) });
+  const pack = await readIconSet('azure', { files: [good, bad, large] }, { files: projectFiles, progress: value => progress.push(value) });
   assert.equal(pack.shapes.length, 1);
-  assert.equal(progress.at(-1).skipped, 1);
-  await assert.rejects(readIconSet('azure', [{ files: [{ path: 'Icons/security/large.svg', file: { size: api.packLimits.svg + 1 } }] }], { files: projectFiles }), /too large/);
+  assert.equal(progress.at(-1).skipped, 2);
+  await assert.rejects(readIconSet('azure', [{ files: [large] }], { files: projectFiles }), /No Azure SVG icons could be used/);
   await assert.rejects(readIconSet('missing', [], { files: projectFiles }), /Choose Azure/);
   await assert.rejects(readIconSet('azure', [], { files: {} }), /reader could not be loaded/);
   await assert.rejects(readIconSet('azure', [{ files: [{ path: 'README.txt', source: 'text' }] }], { files: projectFiles }), /No Azure SVG/);
@@ -416,16 +418,35 @@ test('folder imports read bytes, skip invalid UTF-8 and refuse bad inputs with o
   assert.equal(fallback.shapes[0].id, 'icon');
 });
 
-test('icon set SVG and pack byte caps reject large real-shaped batches before registration', async () => {
+test('device icon sets use the artwork cap while project pack files keep their 4 MiB limit', async () => {
   const { readIconSet } = await sets;
   const api = await packs;
   const art = `<svg><!--${'x'.repeat(255 * 1024)}--></svg>`;
   const batch = count => [{ files: Array.from({ length: count }, (_, index) => ({
     path: `Architecture-Service-Icons/Arch_Compute/64/Arch_Test-${index}_64.svg`, source: art,
   })) }];
-  await assert.rejects(readIconSet('aws', batch(17), { files: projectFiles }), /4 MiB pack limit/);
+  const data = await readIconSet('aws', batch(17), { files: projectFiles });
+  assert.equal(data.shapes.length, 17);
+  assert.ok(JSON.stringify(data).length > api.packLimits.bytes);
+  assert.equal(api.registerDeviceIconPack(data).shapes.length, 17);
+  assert.match(api.parsePackSource(JSON.stringify(data)).errors[0], /4 MiB/);
+  api.unregisterDeviceIconPack(data.id);
   await assert.rejects(readIconSet('aws', batch(33), { files: projectFiles }), /too large.*bytes/);
   assert.equal(api.packLimits.svgTotal, 8 * 1024 * 1024);
+});
+
+test('ZIP imports skip oversized and invalid UTF-8 pictures without dropping usable artwork', async () => {
+  const { readIconSet } = await sets;
+  const api = await packs;
+  const entries = [
+    { name: 'Icons/security/good.svg', source: svg() },
+    { name: 'Icons/security/large.svg', source: '', size: api.packLimits.svg + 1 },
+    { name: 'Icons/security/bad.svg', source: Buffer.from([0xff]) },
+  ];
+  const progress = [];
+  const data = await readIconSet('azure', [{ file: file('azure.zip', entries) }], { files: projectFiles, progress: value => progress.push(value) });
+  assert.equal(data.shapes.length, 1);
+  assert.equal(progress.at(-1).skipped, 2);
 });
 
 test('adding sets groups providers, merges stored artwork and exposes device loading', async t => {

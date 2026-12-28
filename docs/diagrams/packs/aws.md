@@ -16,14 +16,15 @@ AWS and service names identify Amazon Web Services offerings, not affiliation or
    is `07312026`. AWS publishes at the end of January, April and July; there is no Q4 release.
    Keep the ZIP as downloaded.
 3. In **Diagrams**, open **Shapes** > **AWS** > **Add icons**. Select the ZIP, or choose
-   **Choose folder** for an unpacked folder. A ZIP dropped anywhere on the web page also works,
-   including when no diagram is open. VS Code opens its native picker.
+   **or a folder** for an unpacked folder. A ZIP dropped anywhere on the web page also works,
+   including when no diagram is open. VS Code opens separate native ZIP and folder pickers.
 4. Search for **Amazon EC2**, **Amazon S3** or **Amazon DynamoDB table**. The icon is placed above
    its name. Only the icons used in drawings are shared in `diagrams/packs/`; the complete set
    stays on this device. Other people can open the drawing without the ZIP.
 
 LedgerBoard selects 64px service and category artwork, resource icons (including light and dark
-variants), and group icons; it ignores PNG copies and macOS metadata. The [mapping](aws.map.json)
+variants), and group icons; it ignores PNG copies and macOS metadata. The July 2026 release
+provides 809 choices after light and dark pairs are combined. The [mapping](aws.map.json)
 gives common names stable IDs and search terms. Newer packages may change filenames; unmapped icons
 remain available under their filename-derived name and group. The original SVG is preserved,
 including local references and styles. Nothing is uploaded.

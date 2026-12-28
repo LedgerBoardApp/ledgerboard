@@ -24,7 +24,7 @@ const archive = () => makeZip([
 ]);
 const iconPack = () => shapePackFixture('azure-icons', { name: 'Azure icons', iconSet: { provider: 'azure' },
   categories: [{ id: 'security', name: 'Security' }], shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'security',
-    keywords: ['key', 'vault'], size: [64, 88], geometry: [{ svg: art }] }] });
+    keywords: ['key', 'vault'], size: [112, 104], geometry: [{ svg: art, frame: { x: 0, y: 0, width: 'w', height: 'min(w,h*64/104)' } }] }] });
 
 async function shapes(page) {
   if (await palette(page).isVisible()) return;
@@ -71,6 +71,11 @@ test.describe('Studio shape pack manager', () => {
     await search(page).fill('Key Vault');
     const item = palette(page).locator('[data-section="results"] [data-ref="azure-icons.key-vault"]');
     await expect(item).toBeVisible();
+    const holder = await item.locator('.studio-lib-preview').boundingBox();
+    const picture = await item.locator('image').boundingBox();
+    expect(picture.height).toBeCloseTo(36, 0);
+    expect(picture.y).toBeGreaterThanOrEqual(holder.y);
+    expect(picture.y + picture.height).toBeLessThanOrEqual(holder.y + holder.height + 1);
     await item.click();
     await expect(page.locator('#studioScene image')).toHaveCount(1);
     await expect(page.locator('#studioScene image')).toHaveAttribute('href', `data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`);
@@ -125,6 +130,60 @@ test.describe('Studio shape pack manager', () => {
     await expect(banner).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
       .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    expect(errors).toEqual([]);
+  });
+
+  test('the gallery loads project icons in drawings without tickets', async ({ page }) => {
+    const document = emptyDiagram();
+    document.id = 'gallery-icons';
+    document.title = 'Gallery icons';
+    document.tickets = [];
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const fragment = iconPack();
+    fragment.iconSet.fragment = true;
+    const errors = await openDiagrams(page, { seed: [{ path: 'Gallery icons.ledgerdraw', source: writeDiagram(document) }],
+      prepare: async () => page.evaluate((pack) => {
+        window.ledgerboardHarness.seedDiagramPacks([{ name: 'azure-icons-key-vault.ledgerpack.json', source: JSON.stringify(pack) }]);
+        window.ledgerboardHarness.setDiagramPackListOnlyBoard(true);
+      }, fragment) });
+    const card = page.locator('.studio-home__card').filter({ hasText: 'Gallery icons' });
+    await expect(card.locator('image')).toHaveCount(1);
+    await expect(card.locator('[data-unknown-shape]')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the gallery repaints a named placeholder when an icon set is added', async ({ page }) => {
+    const document = emptyDiagram();
+    document.id = 'gallery-missing';
+    document.title = 'Gallery missing';
+    document.tickets = [];
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const errors = await openDiagrams(page, { seed: [{ path: 'Gallery missing.ledgerdraw', source: writeDiagram(document) }] });
+    const card = page.locator('.studio-home__card').filter({ hasText: 'Gallery missing' });
+    await expect(card.locator('[data-unknown-shape]')).toHaveCount(1);
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    const chooser = page.waitForEvent('filechooser');
+    await palette(page).getByRole('button', { name: 'Add icons', exact: true }).click();
+    await (await chooser).setFiles({ name: 'azure.zip', mimeType: 'application/zip', buffer: archive() });
+    await expect(page.locator('#toastRegion')).toContainText('Added 1 Azure icon');
+    await expect(card.locator('image')).toHaveCount(1);
+    await expect(card.locator('[data-unknown-shape]')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the cloud panel requests separate native ZIP and folder pickers', async ({ page }) => {
+    const errors = await openDiagrams(page);
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await page.evaluate(() => { window.ledgerboardHarness.queueDiagramIconOpen([]); window.ledgerboardHarness.queueDiagramIconOpen([]); });
+    await palette(page).getByRole('button', { name: 'Add icons', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('diagramIconOpen')?.provider)).toBe('azure');
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('diagramIconOpen')?.folder)).toBeUndefined();
+    await palette(page).getByRole('button', { name: 'Choose folder', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('diagramIconOpen')?.folder)).toBe(true);
     expect(errors).toEqual([]);
   });
 
@@ -186,10 +245,9 @@ test.describe('Studio shape pack manager', () => {
     const errors = await openDiagrams(page, { prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
     await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
-    const option = dialog.getByRole('checkbox', { name: 'Use official Azure icons' });
+    const option = dialog.getByRole('checkbox', { name: 'Use official icons', exact: true });
     await expect(option).toBeVisible();
-    await expect(option).not.toBeChecked();
-    await option.check();
+    await expect(option).toBeChecked();
     await dialog.getByRole('button', { name: 'Web app on Azure', exact: true }).click();
     await expect(page.locator('#studioScene image')).toHaveCount(1);
     await expect(page.locator('#studioScene [data-object-id="secrets"] image')).toHaveCount(1);
@@ -211,13 +269,29 @@ test.describe('Studio shape pack manager', () => {
     expect(await page.evaluate(() => window.LedgerBoardDiagram.listDeviceIconPacks().some(pack => pack.id === 'aws-icons'))).toBe(false);
     await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
-    const option = dialog.getByRole('checkbox', { name: 'Use official AWS icons' });
+    const option = dialog.getByRole('checkbox', { name: 'Use official icons', exact: true });
     await expect(option).toBeVisible();
-    await expect(dialog.getByRole('checkbox', { name: 'Use official Azure icons' })).toBeVisible();
-    await option.check();
+    await expect(option).toBeChecked();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(1);
     await dialog.getByRole('button', { name: 'Web app on AWS', exact: true }).click();
     await expect(page.locator('#studioScene [data-object-id="secrets"] image')).toHaveCount(1);
     expect(await page.evaluate(() => window.LedgerBoardDiagram.listDeviceIconPacks().some(pack => pack.id === 'aws-icons'))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('the official template choice remembers an opt-out across dialogs', async ({ page }) => {
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
+    const trigger = page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true });
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    const option = dialog.getByRole('checkbox', { name: 'Use official icons', exact: true });
+    await expect(option).toBeChecked();
+    await option.uncheck();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await trigger.click();
+    await expect(option).not.toBeChecked();
+    await dialog.getByRole('button', { name: 'Web app on Azure', exact: true }).click();
+    await expect(page.locator('#studioScene [data-object-id="secrets"] image')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -250,7 +324,9 @@ test.describe('Studio shape pack manager', () => {
     await page.locator('#landingOpenApp').click();
     await page.locator('#startDiagramsLink').click();
     await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
-    await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    await expect(dialog.getByRole('checkbox', { name: 'Use official icons', exact: true })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Empty page', exact: true }).click();
     await expect(palette(page)).toBeVisible();
     await shapes(page);
     await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();

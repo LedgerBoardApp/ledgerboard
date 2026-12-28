@@ -89,6 +89,7 @@
     const cleanups = [];
     const thumbs = new Map();
     const loading = new Map();
+    let iconGeneration = 0;
     // Hosts do not always report a new modified time after an autosave, so each save bumps a revision.
     const revisions = new Map();
     let lastSave = null;
@@ -268,7 +269,7 @@
 
     // ---- Thumbnails ----
     function thumbKey(file) {
-      return `${file.fileId}:${file.modified ?? ""}:${revisions.get(file.fileId) ?? 0}:${dark ? "dark" : "light"}`;
+      return `${file.fileId}:${file.modified ?? ""}:${revisions.get(file.fileId) ?? 0}:${dark ? "dark" : "light"}:${iconGeneration}`;
     }
 
     function remember(key, description) {
@@ -298,7 +299,17 @@
           let description;
           try {
             const source = ctx.sample?.active() ? ctx.sample.source?.(file.fileId) : directory?.readSource ? await directory.readSource(file) : null;
-            description = source === null ? { kind: "unreadable" } : describeThumbnail(source, darkNow);
+            if (source === null) description = { kind: "unreadable" };
+            else {
+              const assets = root.LedgerBoardDiagramAssets;
+              const read = assets.loadModel().readDiagram(source);
+              if (read.kind !== "editable") description = { kind: "unsupported" };
+              else {
+                await assets.loadThumbnailsAsync();
+                await assets.registerThumbnailPacks(read.document);
+                description = describeThumbnail(source, darkNow);
+              }
+            }
           } catch {
             description = { kind: "unreadable" };
           }
@@ -960,6 +971,14 @@
     const onDrag = (event) => { dragged = event.detail?.path ? { path: event.detail.path, type: event.detail.type || "file" } : null; };
     root.document?.addEventListener("studio-diagram-drag", onDrag);
     cleanups.push(() => root.document?.removeEventListener("studio-diagram-drag", onDrag));
+    const onIcons = () => {
+      iconGeneration++;
+      thumbs.clear();
+      loading.clear();
+      render({ force: true });
+    };
+    root.document?.addEventListener("ledgerboard-diagram-icons-changed", onIcons);
+    cleanups.push(() => root.document?.removeEventListener("ledgerboard-diagram-icons-changed", onIcons));
 
     render({ force: true });
 

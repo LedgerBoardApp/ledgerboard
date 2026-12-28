@@ -208,7 +208,7 @@
   }
 
   async function memory(file) {
-    if (file.data instanceof Uint8Array) return file;
+    if (file.data instanceof Uint8Array || file.size > MAX_TOTAL) return file;
     return { name: file.name, size: file.size, data: await bytes(file), ...(typeof file.slice === 'function' ? { slice: file.slice.bind(file) } : {}) };
   }
 
@@ -331,31 +331,33 @@
     const { entries, offset } = await directory(input, true);
     const pictures = entries.filter(entry => iconPath(entry.path));
     const seen = new Set();
+    const usable = [];
     let total = 0;
+    let skipped = 0;
     for (const entry of pictures) {
       const key = entry.path.normalize("NFC").toLowerCase();
       if (seen.has(key)) throw invalid("This icon ZIP has duplicate filenames.", "duplicate-icon");
       seen.add(key);
       flag(entry.flags);
-      if (entry.size > ICON_FILE) throw invalid("An icon in this ZIP is too large.", "icon-too-large");
+      if (entry.size > ICON_FILE) { skipped++; continue; }
       total += entry.size;
       if (total > ICON_TOTAL) throw invalid("This icon ZIP is too large.", "icon-too-large");
+      usable.push(entry);
     }
     if (pictures.length > ICON_FILES) throw invalid("This icon ZIP has too many pictures.", "icon-too-large");
     return {
-      entries: pictures, provider: iconProvider(file.name) || pictures.map(entry => iconProvider(entry.path)).find(Boolean) || null,
+      entries: usable, skipped, provider: iconProvider(file.name) || pictures.map(entry => iconProvider(entry.path)).find(Boolean) || null,
       read: async entry => {
-        if (!pictures.includes(entry)) throw invalid();
+        if (!usable.includes(entry)) throw invalid();
         try { return text(await readEntry(input, entry, offset, true), true); }
         catch (error) { if (error instanceof TypeError) throw invalid(`${entry.path} is not UTF-8 text.`, "file-encoding"); throw error; }
       },
     };
   }
 
-  async function zip(file) {
-    if (file.size > MAX_TOTAL) throw invalid("This ZIP copy is too large.");
+  async function zip(file, parsed) {
     const input = await memory(file);
-    const { entries, folderPaths, offset } = await directory(input);
+    const { entries, folderPaths, offset } = parsed ?? await directory(input);
     const root = rootOf(entries.map((entry) => entry.path));
     if (root === null) throw invalid("This ZIP copy has no BOARD.md.", "missing-bundle-file");
     const selected = new Map();
@@ -397,14 +399,14 @@
     const archives = [];
     for (const file of input) {
       if (await magic(file)) {
-        if (file.size > MAX_TOTAL) throw invalid("This ZIP copy is too large.");
         const memoryFile = await memory(file);
         const raw = await directory(memoryFile);
         const pictures = raw.entries.filter(entry => iconPath(entry.path));
-        if (raw.entries.some(entry => boardName(entry.path) === BOARD[0]) && input.length === 1) return zip(memoryFile);
+        if (raw.entries.some(entry => boardName(entry.path) === BOARD[0]) && input.length === 1) return zip(memoryFile, raw);
         if (pictures.length || iconProvider(file.name)) {
+          if (file.size > ICON_ARCHIVE) throw invalid("This icon ZIP is too large.", "icon-too-large");
           archives.push({ file: memoryFile, provider: iconProvider(file.name) || pictures.map(entry => iconProvider(entry.path)).find(Boolean) || null });
-        } else if (input.length === 1) return zip(memoryFile);
+        } else if (input.length === 1) return zip(memoryFile, raw);
         else return { kind: "other", message: "Drop one ZIP copy at a time." };
       }
     }

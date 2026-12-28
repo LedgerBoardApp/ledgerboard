@@ -18,9 +18,16 @@ import {
 
 const projectFiles = require('../src/webview/project-files.js') as {
   ICON_ENTRIES: number; ICON_FILE: number; ICON_TOTAL: number; iconArchive(file: { name: string; size: number; slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> } }): Promise<{
-    entries: { path: string }[]; provider: string | null; read(entry: { path: string }): Promise<string>;
+    entries: { path: string }[]; provider: string | null; skipped?: number; read(entry: { path: string }): Promise<string>;
   }>; iconPath(path: string): boolean; iconProvider(path: string): string | null;
 };
+
+const iconProviders = ['azure', 'aws', 'google'];
+const iconStateKey = (provider: string) => `ledgerboard.diagramIcons.${provider}`;
+
+function missingIconFile(error: unknown): boolean {
+  return error instanceof vscode.FileSystemError && error.code === 'FileNotFound';
+}
 
 export class BoardPanel implements vscode.Disposable {
   private static current: BoardPanel | undefined;
@@ -387,6 +394,73 @@ export class BoardPanel implements vscode.Disposable {
     }
   }
 
+  private iconProvider(value: string | undefined): string {
+    if (!value || !iconProviders.includes(value)) { throw new Error('Choose Azure, AWS or Google Cloud icons.'); }
+    return value;
+  }
+
+  private iconStorageRoot(): vscode.Uri {
+    if (!this.context.globalStorageUri) { throw new Error('VS Code icon storage is unavailable.'); }
+    return this.context.globalStorageUri;
+  }
+
+  private async listIconSets(): Promise<string[]> {
+    const found = new Set(iconProviders.filter(provider => this.context.globalState.get(iconStateKey(provider)) !== undefined));
+    try {
+      for (const [name, type] of await vscode.workspace.fs.readDirectory(this.iconStorageRoot())) {
+        if (type === vscode.FileType.File && name.endsWith('.json')) {
+          const provider = name.slice(0, -5);
+          if (iconProviders.includes(provider)) { found.add(provider); }
+        }
+      }
+    } catch (error) { if (!missingIconFile(error)) { throw error; } }
+    return iconProviders.filter(provider => found.has(provider));
+  }
+
+  private async readIconSet(provider: string): Promise<unknown> {
+    const target = vscode.Uri.joinPath(this.iconStorageRoot(), `${provider}.json`);
+    let bytes: Uint8Array;
+    try { bytes = await vscode.workspace.fs.readFile(target); }
+    catch (error) {
+      if (!missingIconFile(error)) { throw error; }
+      const legacy = this.context.globalState.get(iconStateKey(provider));
+      if (legacy === undefined) { return null; }
+      await this.writeIconSet(provider, legacy);
+      return legacy;
+    }
+    try {
+      const pack = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+      if (pack?.format !== 1 || pack.id !== `${provider}-icons` || pack.iconSet?.provider !== provider || !Array.isArray(pack.shapes)) { throw new Error('Invalid icon set'); }
+      return pack;
+    } catch {
+      throw new Error(`The ${provider === 'google' ? 'Google Cloud' : provider === 'azure' ? 'Azure' : 'AWS'} icons stored on this device are unreadable. Remove them and add the ZIP again.`);
+    }
+  }
+
+  private async writeIconSet(provider: string, pack: unknown): Promise<void> {
+    const root = this.iconStorageRoot();
+    await vscode.workspace.fs.createDirectory(root);
+    const target = vscode.Uri.joinPath(root, `${provider}.json`);
+    const temporary = vscode.Uri.joinPath(root, `.${provider}-${randomBytes(8).toString('hex')}.tmp`);
+    try {
+      const source = JSON.stringify(pack);
+      if (typeof source !== 'string') { throw new Error('The icon set could not be stored.'); }
+      await vscode.workspace.fs.writeFile(temporary, Buffer.from(source));
+      await vscode.workspace.fs.rename(temporary, target, { overwrite: true });
+    } catch (error) {
+      try { await vscode.workspace.fs.delete(temporary, { recursive: false, useTrash: false }); }
+      catch (cleanup) { if (!missingIconFile(cleanup)) { console.warn('Could not remove temporary icon data.', cleanup); } }
+      throw error;
+    }
+    if (this.context.globalState.get(iconStateKey(provider)) !== undefined) { await this.context.globalState.update(iconStateKey(provider), undefined); }
+  }
+
+  private async deleteIconSet(provider: string): Promise<void> {
+    try { await vscode.workspace.fs.delete(vscode.Uri.joinPath(this.iconStorageRoot(), `${provider}.json`), { recursive: false, useTrash: false }); }
+    catch (error) { if (!missingIconFile(error)) { throw error; } }
+    if (this.context.globalState.get(iconStateKey(provider)) !== undefined) { await this.context.globalState.update(iconStateKey(provider), undefined); }
+  }
+
   /**
    * Diagram files never touch the board bundle. Each request is answered once
    * with `diagramResult`, carrying the same request ID.
@@ -402,7 +476,7 @@ export class BoardPanel implements vscode.Disposable {
     payload?: unknown;
     path?: string;
     name?: string;
-    folder?: string;
+    folder?: string | boolean;
     unique?: boolean;
     provider?: string;
     pack?: unknown;
@@ -414,38 +488,41 @@ export class BoardPanel implements vscode.Disposable {
     try {
       switch (message.type) {
         case 'diagramIconList':
-          await reply({ ok: true, providers: ['azure', 'aws', 'google'].filter(provider => this.context.globalState.get(`ledgerboard.diagramIcons.${provider}`) !== undefined) });
+          await reply({ ok: true, providers: await this.listIconSets() });
           break;
         case 'diagramIconRead': {
-          if (!['azure', 'aws', 'google'].includes(message.provider ?? '')) { throw new Error('Choose Azure, AWS or Google Cloud icons.'); }
-          await reply({ ok: true, pack: this.context.globalState.get(`ledgerboard.diagramIcons.${message.provider}`) ?? null });
+          await reply({ ok: true, pack: await this.readIconSet(this.iconProvider(message.provider)) });
           break;
         }
         case 'diagramIconWrite': {
+          const provider = this.iconProvider(message.provider);
           const pack = message.pack as { id?: string; iconSet?: { provider?: string } } | undefined;
-          if (!['azure', 'aws', 'google'].includes(message.provider ?? '') || pack?.iconSet?.provider !== message.provider
-            || pack?.id !== `${message.provider}-icons`) { throw new Error('Choose a valid Azure, AWS or Google Cloud icon set.'); }
-          await this.context.globalState.update(`ledgerboard.diagramIcons.${message.provider}`, pack);
+          if (pack?.iconSet?.provider !== provider || pack?.id !== `${provider}-icons`) { throw new Error('Choose a valid Azure, AWS or Google Cloud icon set.'); }
+          await this.writeIconSet(provider, pack);
           await reply({ ok: true });
           break;
         }
         case 'diagramIconDelete': {
-          if (!['azure', 'aws', 'google'].includes(message.provider ?? '')) { throw new Error('Choose Azure, AWS or Google Cloud icons.'); }
-          await this.context.globalState.update(`ledgerboard.diagramIcons.${message.provider}`, undefined);
+          await this.deleteIconSet(this.iconProvider(message.provider));
           await reply({ ok: true });
           break;
         }
         case 'diagramIconOpen': {
-          const uris = await this.pickDiagramIcons({ canSelectFiles: true, canSelectFolders: true, canSelectMany: true,
-            title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } }) ?? [];
+          const folderPicker = message.folder === true;
+          const uris = await this.pickDiagramIcons({ canSelectFiles: !folderPicker, canSelectFolders: folderPicker, canSelectMany: true,
+            title: 'Add cloud icons', openLabel: 'Add icons', ...(folderPicker ? {} : { filters: { 'Icon ZIP': ['zip'] } }) }) ?? [];
           if (!uris.length) { await reply({ ok: false, cancelled: true }); break; }
           const inputs = [];
           for (const uri of uris) {
             const stat = await vscode.workspace.fs.stat(uri);
+            if (folderPicker && stat.type !== vscode.FileType.Directory || !folderPicker && stat.type !== vscode.FileType.File) {
+              throw new Error(folderPicker ? 'Choose an unpacked icon folder.' : 'Choose an icon ZIP.');
+            }
             if (stat.type === vscode.FileType.Directory) {
               const pictures: { path: string; source: string }[] = [];
               let total = 0;
               let count = 0;
+              let skipped = 0;
               const visit = async (folder: vscode.Uri, prefix: string, depth: number) => {
                 if (depth > 16) { throw new Error('This icon folder is too deeply nested.'); }
                 for (const [name, type] of await vscode.workspace.fs.readDirectory(folder)) {
@@ -455,15 +532,16 @@ export class BoardPanel implements vscode.Disposable {
                   if (type === vscode.FileType.Directory) { await visit(vscode.Uri.joinPath(folder, name), path, depth + 1); }
                   else if (type === vscode.FileType.File && projectFiles.iconPath(path)) {
                     const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, name));
-                    if (bytes.length > projectFiles.ICON_FILE) { throw new Error(`${path} is too large.`); }
+                    if (bytes.length > projectFiles.ICON_FILE) { skipped++; continue; }
                     total += bytes.length;
                     if (total > projectFiles.ICON_TOTAL) { throw new Error('This icon folder is too large.'); }
-                    pictures.push({ path, source: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) });
+                    try { pictures.push({ path, source: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }); }
+                    catch (error) { if (error instanceof TypeError) { skipped++; continue; } throw error; }
                   }
                 }
               };
               await visit(uri, uri.path.split('/').at(-1) ?? '', 0);
-              inputs.push({ provider: message.provider ?? projectFiles.iconProvider(uri.path), files: pictures });
+              inputs.push({ provider: message.provider ?? projectFiles.iconProvider(uri.path), files: pictures, ...(skipped ? { skipped } : {}) });
             } else if (stat.type === vscode.FileType.File && uri.path.toLowerCase().endsWith('.zip')) {
               const bytes = await vscode.workspace.fs.readFile(uri);
               const data = Buffer.from(bytes);
@@ -472,8 +550,15 @@ export class BoardPanel implements vscode.Disposable {
               } };
               const archive = await projectFiles.iconArchive(file);
               const pictures = [];
-              for (const entry of archive.entries) { pictures.push({ path: entry.path, source: await archive.read(entry) }); }
-              inputs.push({ provider: message.provider ?? archive.provider, files: pictures });
+              let skipped = archive.skipped ?? 0;
+              for (const entry of archive.entries) {
+                try { pictures.push({ path: entry.path, source: await archive.read(entry) }); }
+                catch (error) {
+                  if (error instanceof Error && 'code' in error && error.code === 'file-encoding') { skipped++; continue; }
+                  throw error;
+                }
+              }
+              inputs.push({ provider: message.provider ?? archive.provider, files: pictures, ...(skipped ? { skipped } : {}) });
             } else { throw new Error('Choose an icon ZIP or an unpacked folder.'); }
           }
           await reply({ ok: true, inputs });
@@ -549,7 +634,7 @@ export class BoardPanel implements vscode.Disposable {
           await reply({ ok: true, ...(await this.diagrams.rename(this.requireDiagramRoot(), message.path, message.name)) });
           break;
         case 'diagramMove':
-          await reply({ ok: true, ...(await this.diagrams.move(this.requireDiagramRoot(), message.path, message.folder)) });
+          await reply({ ok: true, ...(await this.diagrams.move(this.requireDiagramRoot(), message.path, typeof message.folder === 'string' ? message.folder : undefined)) });
           break;
         case 'diagramDelete':
           await reply({ ok: true, ...(await this.diagrams.delete(this.requireDiagramRoot(), message.path)) });

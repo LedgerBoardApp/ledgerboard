@@ -7,10 +7,23 @@
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
   const { el, icon } = studio.dom ?? {};
   let openGallery = null;
+  let officialChoice;
+  const OFFICIAL_KEY = "ledgerboard.studio.official-icons";
 
   const model = () => root.LedgerBoardDiagram ?? {};
   const theme = (store) => studio.home?.prefersDark?.(store?.getState?.().settings) ?? false;
-  const providers = { azure: 'Azure', aws: 'AWS', google: 'Google Cloud' };
+  function officialPreference() {
+    if (officialChoice !== undefined) return officialChoice;
+    try { officialChoice = root.localStorage?.getItem(OFFICIAL_KEY) !== "false"; }
+    catch { officialChoice = true; }
+    return officialChoice;
+  }
+
+  function rememberOfficial(value) {
+    officialChoice = value;
+    try { root.localStorage?.setItem(OFFICIAL_KEY, String(value)); }
+    catch (error) { root.console?.warn?.("The official icon choice could not be saved on this device.", error); }
+  }
 
   function deviceStore() {
     const assets = root.LedgerBoardDiagramAssets;
@@ -30,7 +43,7 @@
     return available;
   }
 
-  function startingPreview(id, dark) {
+  function startingPreview(id, dark, official) {
     const host = el("span", { class: "studio-start-preview", "aria-hidden": "true" });
     if (id === "blank") {
       host.append(icon("plus", { size: 28 }));
@@ -38,43 +51,61 @@
     }
     const D = model();
     const links = root.LedgerBoardDiagramLinks;
-    const document = D.exampleDiagram?.(id);
+    let document = D.exampleDiagram?.(id);
     if (!document || !links?.describeThumbnail) return host;
+    if (official && D.cloudTemplateProvider?.(id)) document = D.officialExampleIcons?.(document, id, D.listDeviceIconPacks?.() ?? []) ?? document;
     const description = links.describeThumbnail(D.writeDiagram(document), dark);
     if (description.kind === "drawing") host.append(links.svg(description, "", { className: "studio-start-thumb", hidden: true }));
     return host;
   }
 
-  function startingGrid({ store, newDiagram, folder = "", ticket, announce, onSelect, offer = true } = {}) {
+  function startingGrid({ store, newDiagram, folder = "", ticket, announce, onSelect, offer = true, previews = false } = {}) {
     const dark = theme(store);
     const choices = [{ id: "blank", name: "Empty page" }, ...(model().diagramStartingPoints ?? [])];
     const grid = el("div", { class: "studio-start-grid", "aria-label": "Starting points" });
-    const options = el("div", { class: "studio-start-options" });
-    const wrapper = el("div", { class: "studio-start-wrapper" }, grid, options);
-    const selected = new Set();
+    const wrapper = el("div", { class: "studio-start-wrapper" }, grid);
+    const input = el("input", { type: "checkbox", checked: officialPreference() });
+    const option = el("label", { class: "studio-start-official" }, input, "Use official icons");
+    let official = offer && officialPreference();
+    let available = new Set();
+    let resolved = false;
     let signature = "";
-    const useOfficial = (id) => selected.has(model().cloudTemplateProvider?.(id));
+    const useOfficial = (id) => official && Boolean(model().cloudTemplateProvider?.(id))
+      && (!resolved || available.has(model().cloudTemplateProvider(id)));
+    const refreshPreviews = (next = theme(store), force = false) => grid.__refresh(next, force);
+    const loadPreviews = async (explicit = false) => {
+      if (!available.size || !official || !previews && !explicit) return;
+      const device = deviceStore();
+      if (!device) return;
+      try { await model().loadDeviceIconPacks?.(device, [...available]); }
+      catch (error) { root.console?.warn?.("The official icons could not be loaded.", error); announce?.(error.message ?? "The official icons could not be loaded."); }
+      if (wrapper.isConnected) refreshPreviews(theme(store), true);
+    };
     const updateProviders = async () => {
       if (!offer) return;
-      const available = await availableProviders();
+      available = await availableProviders();
       if (!wrapper.isConnected) return;
-      const next = Object.keys(providers).filter(id => available.has(id)).join(',');
-      if (next === signature) return;
+      resolved = true;
+      const next = [...available].sort().join(',');
+      if (next === signature) { refreshPreviews(theme(store), true); return; }
       signature = next;
-      options.replaceChildren(...Object.entries(providers).filter(([id]) => available.has(id)).map(([id, name]) => {
-        const input = el("input", { type: "checkbox", checked: selected.has(id) });
-        input.addEventListener("change", () => {
-          if (input.checked) selected.add(id);
-          else selected.delete(id);
-        });
-        return el("label", { class: "studio-start-official" }, input, `Use official ${name} icons`);
-      }));
+      if (available.size) {
+        if (!option.parentElement) grid.insertBefore(option, grid.querySelector('[data-start="hosting-on-azure"]') ?? null);
+      } else option.remove();
+      refreshPreviews(theme(store), true);
+      await loadPreviews();
     };
+    input.addEventListener("change", () => {
+      official = input.checked;
+      rememberOfficial(official);
+      refreshPreviews(theme(store), true);
+      void loadPreviews(true);
+    });
     for (const choice of choices) {
       const card = el("button", {
         type: "button", class: "studio-start-card", "data-start": choice.id, "aria-label": choice.name, title: choice.name,
         tabindex: choice.id === "blank" ? "0" : "-1",
-      }, startingPreview(choice.id, dark), el("span", { class: "studio-start-name", text: choice.name }));
+      }, startingPreview(choice.id, dark, official), el("span", { class: "studio-start-name", text: choice.name }));
       card.addEventListener("click", () => {
         if (onSelect) onSelect(choice.id, useOfficial(choice.id));
         else void createStarting(choice.id, { store, newDiagram, folder, ticket, announce, official: useOfficial(choice.id) });
@@ -84,12 +115,12 @@
     grid.addEventListener("focusin", (event) => {
       const card = event.target.closest?.(".studio-start-card");
       if (!card) return;
-      for (const item of grid.children) item.tabIndex = item === card ? 0 : -1;
+      for (const item of grid.querySelectorAll(".studio-start-card")) item.tabIndex = item === card ? 0 : -1;
     });
     grid.addEventListener("keydown", (event) => {
       const card = event.target.closest?.(".studio-start-card");
       if (!card) return;
-      const cards = [...grid.children];
+      const cards = [...grid.querySelectorAll(".studio-start-card")];
       const index = cards.indexOf(card);
       const columns = root.getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
       const movement = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns, Home: -index, End: cards.length - index - 1 };
@@ -98,10 +129,12 @@
       cards[Math.max(0, Math.min(cards.length - 1, index + movement[event.key]))]?.focus();
     });
     grid.__dark = dark;
-    grid.__refresh = (next) => {
-      if (grid.__dark === next) return;
+    grid.__official = official;
+    grid.__refresh = (next, force = false) => {
+      if (grid.__dark === next && grid.__official === official && !force) return;
       grid.__dark = next;
-      for (const card of grid.children) card.querySelector(".studio-start-preview")?.replaceWith(startingPreview(card.dataset.start, next));
+      grid.__official = official;
+      for (const card of grid.querySelectorAll(".studio-start-card")) card.querySelector(".studio-start-preview")?.replaceWith(startingPreview(card.dataset.start, next, official));
     };
     const update = () => grid.__refresh(theme(store));
     const off = store?.subscribe?.(() => {
@@ -175,7 +208,7 @@
     if (!studio.ui?.dialog?.modal) return Promise.resolve(null);
     let selected = null;
     let official = false;
-    const grid = startingGrid({ store, offer: mode !== "page", onSelect: (id, value) => {
+    const grid = startingGrid({ store, offer: mode !== "page", previews: mode !== "page", onSelect: (id, value) => {
       selected = id;
       official = value;
       body.closest("dialog")?.close();

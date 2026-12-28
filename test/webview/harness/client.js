@@ -203,6 +203,7 @@
   const diagramIconSets = new Map();
   const diagramIconOpenQueue = [];
   const diagramPackOpenQueue = [];
+  let diagramPackListOnlyBoard = false;
   const diagramExports = [];
   let diagramFileNumber = 0;
   let holdDiagramSaves = false;
@@ -519,6 +520,7 @@
     }
     const folder = {};
     if (message.type === "diagramPackList") {
+      if (diagramPackListOnlyBoard && !message.boardOnly) return { ok: true, entries: [], count: 0, total: 0, truncated: false, rootAvailable: false };
       return { ok: true, ...publicPackListing(await rules.listPackFiles(folder, packAdapter())), rootAvailable: true };
     }
     if (message.type === "diagramPackRead") return { ok: true, file: await rules.readPackFile(folder, message.name, packAdapter()) };
@@ -881,6 +883,7 @@
     queueDiagramIconOpen: (inputs) => { diagramIconOpenQueue.push(inputs); },
     diagramIcons: () => [...diagramIconSets.entries()],
     seedDiagramPacks,
+    setDiagramPackListOnlyBoard: (value) => { diagramPackListOnlyBoard = value; },
     diagramPacks: () => [...diagramPacks].map(([name, entry]) => ({ name, source: entry.source, linked: entry.linked })),
     writeDiagramPackExternally: (name, source) => {
       diagramPacks.set(name, { source });

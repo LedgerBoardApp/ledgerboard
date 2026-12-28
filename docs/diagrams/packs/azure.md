@@ -15,17 +15,18 @@ any project. The names identify Microsoft services; they do not imply affiliatio
    [Azure_Public_Service_Icons_V25.zip](https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V25.zip).
    Keep the ZIP as downloaded; you do not need to extract it.
 3. In **Diagrams**, open **Shapes** > **Azure** and choose **Add icons**. Select the ZIP, or
-   choose **Choose folder** to select the unpacked folder. You can also drop the ZIP anywhere on
-   the web page, even when no diagram is open. In VS Code, **Add icons** opens the native picker.
+   choose **or a folder** to select the unpacked folder. You can also drop the ZIP anywhere on
+   the web page, even when no diagram is open. VS Code opens separate native ZIP and folder pickers.
 4. Search for a service such as **Key Vault**, **Azure AI Search** or **Blob Storage**. The icon
    is placed above its name. The set stays on this device; only icons placed in a drawing are
    shared in that project's `diagrams/packs/`. Other people do not need the ZIP to open the drawing.
 
 The V25 set contains 721 SVGs, including 87 exact duplicates in other folders. LedgerBoard shows
-each distinct icon once and keeps the other folder names searchable. Newer sets may use different
-filenames: the [mapping](azure.map.json) gives common services stable names and search terms; unknown
-icons use their filename and an official folder. The original SVG, including gradients, clipping,
-masks and local references, is preserved and rendered as an isolated image. Nothing is uploaded.
+each distinct icon once (634 choices in this release) and keeps the other folder names searchable.
+Newer sets may use different filenames: the [mapping](azure.map.json) gives common services stable
+names and search terms; unknown icons use their filename and an official folder. The original SVG,
+including gradients, clipping, masks and local references, is preserved and rendered as an isolated
+image. Nothing is uploaded.
 
 To remove a set from this device, open **Shapes and icons** and choose **Remove** on its row.
 Drawings and their shared project icons are unchanged. The [sample drawing](azure-sample.ledgerdraw)

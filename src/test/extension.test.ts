@@ -26,8 +26,9 @@ const { shapePackFixture } = require('../../test/fixtures/diagram-fixtures.js') 
 	shapePackFixture(id?: string, overrides?: Record<string, unknown>): Record<string, unknown>;
 };
 const { makeZip } = require('../../test/fixtures/project-files.js') as {
-	makeZip(entries: Array<{ name: string; source: string }>): Buffer;
+	makeZip(entries: Array<{ name: string; source: string | Buffer; size?: number }>): Buffer;
 };
+const { ICON_FILE } = require('../../src/webview/project-files.js') as { ICON_FILE: number };
 
 async function removeFixture(uri: vscode.Uri): Promise<void> {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -1032,10 +1033,11 @@ suite('Extension Test Suite', function () {
 		assert.deepEqual(await requests.propose('diagram-1', payload), { ok: true, source: '{"ops":[]}' });
 	});
 
-	test('cloud icon sets stay in VS Code global storage and the native picker reads ZIPs and folders', async () => {
+	test('cloud icon sets stay in VS Code global storage and separate native pickers skip bad pictures', async () => {
 		await withWorkspace('diagram-icons-host', async (root) => {
 			const stored = new Map<string, unknown>();
-			const context = { globalState: {
+			const globalStorageUri = vscode.Uri.joinPath(root, 'global');
+			const context = { globalStorageUri, globalState: {
 				get: (key: string) => stored.get(key),
 				update: async (key: string, value: unknown) => {
 					if (value === undefined) { stored.delete(key); } else { stored.set(key, value); }
@@ -1056,6 +1058,9 @@ suite('Extension Test Suite', function () {
 			const pack = shapePackFixture('azure-icons', { iconSet: { provider: 'azure' } });
 			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '1' }), { type: 'diagramResult', requestId: '1', ok: true, providers: [] });
 			assert.deepEqual(await send(first, { type: 'diagramIconWrite', requestId: '2', provider: 'azure', pack }), { type: 'diagramResult', requestId: '2', ok: true });
+			assert.equal(stored.size, 0);
+			assert.deepEqual(await vscode.workspace.fs.readDirectory(globalStorageUri), [['azure.json', vscode.FileType.File]]);
+			assert.deepEqual(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(globalStorageUri, 'azure.json')))), pack);
 			const second = panel();
 			assert.deepEqual(await send(second, { type: 'diagramIconList', requestId: '3' }), { type: 'diagramResult', requestId: '3', ok: true, providers: ['azure'] });
 			assert.deepEqual(await send(second, { type: 'diagramIconRead', requestId: '4', provider: 'azure' }), { type: 'diagramResult', requestId: '4', ok: true, pack });
@@ -1064,20 +1069,42 @@ suite('Extension Test Suite', function () {
 			const zip = vscode.Uri.joinPath(root, 'azure.zip');
 			await vscode.workspace.fs.createDirectory(folder);
 			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'Key-Vault.svg'), Buffer.from(svg));
-			await vscode.workspace.fs.writeFile(zip, makeZip([{ name: 'Icons/security/Key-Vault.svg', source: svg }]));
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'bad.svg'), Buffer.from([0xff]));
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, 'large.svg'), Buffer.alloc(ICON_FILE + 1));
+			await vscode.workspace.fs.writeFile(zip, makeZip([{ name: 'Icons/security/Key-Vault.svg', source: svg },
+				{ name: 'Icons/security/bad.svg', source: Buffer.from([0xff]) }, { name: 'Icons/security/large.svg', source: '', size: ICON_FILE + 1 }]));
+			const optionsSeen: vscode.OpenDialogOptions[] = [];
 			Reflect.set(second, 'pickDiagramIcons', async (options: vscode.OpenDialogOptions) => {
-				assert.deepEqual(options, { canSelectFiles: true, canSelectFolders: true, canSelectMany: true,
-					title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } });
-				return [folder, zip];
+				optionsSeen.push(options);
+				return options.canSelectFolders ? [folder] : [zip];
 			});
 			const picked = await send(second, { type: 'diagramIconOpen', requestId: '5', provider: 'azure' });
 			assert.equal(picked?.ok, true);
 			assert.deepEqual(picked?.inputs, [
-				{ provider: 'azure', files: [{ path: 'Azure/Key-Vault.svg', source: svg }] },
-				{ provider: 'azure', files: [{ path: 'Icons/security/Key-Vault.svg', source: svg }] },
+				{ provider: 'azure', files: [{ path: 'Icons/security/Key-Vault.svg', source: svg }], skipped: 2 },
 			]);
+			const pickedFolder = await send(second, { type: 'diagramIconOpen', requestId: '5f', provider: 'azure', folder: true });
+			assert.equal(pickedFolder?.ok, true);
+			assert.deepEqual(pickedFolder?.inputs, [
+				{ provider: 'azure', files: [{ path: 'Azure/Key-Vault.svg', source: svg }], skipped: 2 },
+			]);
+			assert.deepEqual(optionsSeen, [
+				{ canSelectFiles: true, canSelectFolders: false, canSelectMany: true, title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } },
+				{ canSelectFiles: false, canSelectFolders: true, canSelectMany: true, title: 'Add cloud icons', openLabel: 'Add icons' },
+			]);
+			const legacy = shapePackFixture('aws-icons', { iconSet: { provider: 'aws' } });
+			stored.set('ledgerboard.diagramIcons.aws', legacy);
+			assert.deepEqual(await send(second, { type: 'diagramIconList', requestId: 'legacy-list' }), { type: 'diagramResult', requestId: 'legacy-list', ok: true, providers: ['azure', 'aws'] });
+			assert.deepEqual(await send(second, { type: 'diagramIconRead', requestId: 'legacy-read', provider: 'aws' }), { type: 'diagramResult', requestId: 'legacy-read', ok: true, pack: legacy });
+			assert.equal(stored.has('ledgerboard.diagramIcons.aws'), false);
+			assert.deepEqual(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(globalStorageUri, 'aws.json')))), legacy);
+			assert.deepEqual(await send(second, { type: 'diagramIconDelete', requestId: 'legacy-delete', provider: 'aws' }), { type: 'diagramResult', requestId: 'legacy-delete', ok: true });
 			assert.deepEqual(await send(second, { type: 'diagramIconDelete', requestId: '6', provider: 'azure' }), { type: 'diagramResult', requestId: '6', ok: true });
 			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '7' }), { type: 'diagramResult', requestId: '7', ok: true, providers: [] });
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(globalStorageUri, 'azure.json'), Buffer.from('{'));
+			const corrupt = await send(first, { type: 'diagramIconRead', requestId: 'corrupt', provider: 'azure' });
+			assert.equal(corrupt?.ok, false);
+			assert.match(String(corrupt?.message), /Azure icons stored on this device are unreadable/);
 		});
 	});
 

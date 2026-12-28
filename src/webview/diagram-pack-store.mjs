@@ -349,7 +349,7 @@ export function createDiagramPackManager({
 
   return Object.freeze({
     refresh, preview, add, remove, hide, signal, request: requestPack,
-    pickIcons: provider => request('diagramIconOpen', { provider }),
+    pickIcons: (provider, folder = false) => request('diagramIconOpen', { provider, ...(folder ? { folder: true } : {}) }),
     pick: () => request('diagramPackOpen', {}),
     chooseFolder: async () => {
       const reply = await request('diagramChooseFolder', {});
