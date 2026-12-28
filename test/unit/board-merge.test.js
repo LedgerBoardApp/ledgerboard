@@ -50,6 +50,38 @@ function editBundle(source, edit) {
   return { ...source, boardSource, configSource };
 }
 
+test('file reconciliation advances the raw base and keeps only the local field in an outside bundle', () => {
+  const base = bundle();
+  const local = editBundle(base, (doc) => { model.findCard(doc, 'AO-001').card.title = 'Mine'; });
+  const external = editBundle(base, (doc, config) => {
+    model.findCard(doc, 'AO-001').card.title = 'Their first';
+    model.findCard(doc, 'AO-002').card.title = 'Their second';
+    doc.columns[0].cards.reverse();
+    const added = model.createCard(doc, { title: 'Their new ticket', area: 'internal', columnId: 'inbox' });
+    doc.columns[0].cards = doc.columns[0].cards.filter((card) => card.id !== 'AO-004');
+    doc.columns[0].cards.push(added);
+    config.entities[0].name = 'Outside label';
+  });
+  external.historySource = model.appendHistory(external.historySource, [{ at, card: 'AO-004', event: 'deleted', title: 'Outside deletion' }]);
+  const conflicts = model.mergeBoardBundles({ base, local, external }).conflicts;
+  const first = model.reconcileFileBundle({ base, local, external, conflicts });
+  assert.deepEqual(first.base, external);
+  assert.deepEqual(first.conflicts.map((item) => item.id), ['ticket:AO-001:title']);
+  assert.equal(model.findCard(model.parseBoard(first.bundle.boardSource), 'AO-001').card.title, 'Mine');
+  assert.equal(model.findCard(model.parseBoard(first.bundle.boardSource), 'AO-002').card.title, 'Their second');
+  assert.equal(model.findCard(model.parseBoard(first.bundle.boardSource), 'AO-004'), null);
+  assert.equal(model.findCard(model.parseBoard(first.bundle.boardSource), 'AO-005').card.title, 'Their new ticket');
+  assert.deepEqual(ids(first.bundle.boardSource), ['AO-003', 'AO-002', 'AO-001', 'AO-005']);
+  assert.equal(model.parseConfig(first.bundle.configSource).entities[0].name, 'Outside label');
+  assert.ok(first.bundle.historySource.includes('Outside deletion'));
+  const edited = editBundle(first.bundle, (doc) => { model.findCard(doc, 'AO-003').card.title = 'My unrelated edit'; });
+  const second = model.reconcileFileBundle({ base: first.base, local: edited, external: first.base, pending: first.questions });
+  assert.deepEqual(second.base, external);
+  assert.equal(model.findCard(model.parseBoard(second.bundle.boardSource), 'AO-002').card.title, 'Their second');
+  assert.equal(model.findCard(model.parseBoard(second.bundle.boardSource), 'AO-003').card.title, 'My unrelated edit');
+  assert.deepEqual(second.conflicts.map((item) => item.id), ['ticket:AO-001:title']);
+});
+
 test('deleted configuration stays when the other side uses or changes it, without asking', () => {
   const base = bundle();
   const setup = configChange(base.configSource, (config) => {

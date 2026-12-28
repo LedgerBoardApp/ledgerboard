@@ -1076,6 +1076,28 @@
     return { bundle: projected, questions };
   }
 
+  function reconcileFileBundle({ base, local, external, pending = {}, conflicts = [], resolutions = {}, renames = {}, when = {} }) {
+    const numbers = Object.fromEntries(Object.entries(renames).filter(([id, next]) =>
+      id !== next && !findCard(parseBoard(local.boardSource), next)));
+    if (Object.keys(numbers).length) {
+      local = { ...local, boardSource: renumberTickets(local.boardSource, numbers),
+        historySource: renumberHistory(local.historySource, numbers, base.historySource) };
+      pending = renumberBoardQuestions(pending, numbers);
+    }
+    const known = Object.fromEntries([...Object.values(boardQuestions(pending)), ...conflicts.filter(fieldQuestion)]
+      .filter((question) => !Object.hasOwn(resolutions, question.id))
+      .map((question) => [question.id, question]));
+    const merged = mergeBoardBundles({ base, local, external, resolutions, keepNewTickets: true, project: true, pending: known });
+    if (merged.conflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
+      return { base, bundle: local, questions: known, conflicts: merged.conflicts, changes: [] };
+    }
+    const open = reconcileBoardQuestions({ bundle: merged.bundle, external, conflicts: merged.conflicts, pending: known,
+      incoming: true, when });
+    return { base: external, bundle: open.bundle, questions: open.questions,
+      conflicts: [...Object.values(open.questions), ...merged.conflicts.filter((conflict) => !fieldQuestion(conflict))],
+      changes: merged.changes, ...(merged.renames ? { renames: merged.renames } : {}) };
+  }
+
   function chooseBoardQuestions(bundle, values, choices, received = bundle) {
     const questions = boardQuestions(values);
     const selected = {};
@@ -4186,6 +4208,7 @@
     questionValue,
     applyBoardQuestions,
     reconcileBoardQuestions,
+    reconcileFileBundle,
     chooseBoardQuestions,
     renumberBoardQuestions,
     sameMergeValue,

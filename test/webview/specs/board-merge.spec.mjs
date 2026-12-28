@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, closeSettings, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, openSettings, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
+import { boardSource, closeSettings, columnCardIds, finishDrag, historySource, holdOrdinaryAutosave, openBoard, openCardDialog, openSettings, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
 
 function external(page, edits) {
   return page.evaluate((edits) => {
@@ -253,6 +253,47 @@ test.describe('semantic board changes', () => {
     expect(source).toContain('Local title');
     expect(source).toContain('External beta');
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  });
+
+  test('a VS Code field-only review takes over outside tickets and settings without losing mine', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => { window.__ordinaryTimeout = window.setTimeout; });
+    await holdOrdinaryAutosave(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('My title');
+    await page.locator('#cardPanelClose').click();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      model.findCard(board, 'AO-001').card.title = 'Their first title';
+      model.findCard(board, 'AO-002').card.title = 'Their second title';
+      board.columns[0].cards.reverse();
+      const blocked = board.columns.find((column) => column.id === 'blocked');
+      blocked.cards = blocked.cards.filter((card) => card.id !== 'AO-005');
+      board.columns[0].cards.push(model.createCard(board, { title: 'Their new ticket', area: 'northstar', columnId: 'inbox' }));
+      const config = model.parseConfig(harness.configSource());
+      config.entities.find((entry) => entry.id === 'northstar').name = 'Outside label';
+      harness.replaceSources({ boardSource: model.serializeBoard(board),
+        configSource: model.serializeConfig(harness.configSource(), config) });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+    });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Their second title');
+    await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Their new ticket');
+    await expect(page.locator('[data-card-id="AO-005"]')).toHaveCount(0);
+    await expect(page.locator('[data-card-id="AO-003"]')).toContainText('Outside label');
+    await page.evaluate(() => { window.setTimeout = window.__ordinaryTimeout; });
+    await quickAdd(page, 'My unrelated edit');
+    await expect.poll(() => boardSource(page)).toContain('My unrelated edit');
+    const saved = await boardSource(page);
+    expect(saved).toContain('Their first title');
+    expect(saved).toContain('Their second title');
+    expect(saved).toContain('Their new ticket');
+    expect(saved).not.toContain('AO-005');
   });
 
   test('retains a competing move as a field decision', async ({ page }) => {
