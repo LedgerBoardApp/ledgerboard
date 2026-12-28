@@ -44,10 +44,13 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   const google = html.match(/<template id="ledgerboardGoogleDriveScript">([\s\S]*?)<\/template>/)?.[1];
   assert.ok(google, 'The optional Google Drive connector must stay inert for a cold board.');
   assert.ok(scripts(google).some(({ name }) => name === 'google-drive-storage'));
-  const critical = scripts(html.replace(template, '').replace(landing, '').replace(google, ''));
+  const files = html.match(/<template id="ledgerboardProjectFilesScript">([\s\S]*?)<\/template>/)?.[1];
+  assert.ok(files, 'The project file reader must stay inert until a file is picked or dropped.');
+  assert.ok(scripts(files).some(({ name }) => name === 'project-files'));
+  const critical = scripts(html.replace(template, '').replace(landing, '').replace(google, '').replace(files, ''));
   const bytes = critical.reduce((total, { source }) => total + Buffer.byteLength(source), 0);
   assert.ok(bytes < 750_000, `Cold board scripts are ${bytes} bytes; budget is 750000 bytes.`);
-  assert.ok(!critical.some(({ name }) => ['landing', 'google-drive-storage', 'diagram-tree-rules', 'diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel'].includes(name)));
+  assert.ok(!critical.some(({ name }) => ['landing', 'google-drive-storage', 'project-files', 'diagram-tree-rules', 'diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel'].includes(name)));
   assert.ok(critical.some(({ source }) => source.includes('function startKanbanApp')));
   assert.ok(critical.some(({ source }) => source.includes('function initBoardModel')));
   assert.ok(critical.some(({ name }) => name === 'sample'), 'The board preview must not need optional Studio assets.');

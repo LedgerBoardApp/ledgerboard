@@ -107,6 +107,7 @@
     let announceTimer = 0;
     let destroyed = false;
     let renderPending = null;
+    let dragged = null;
 
     function treeFor(entries, fallback = { children: [] }) {
       const tree = D.buildDiagramTree?.(entries) ?? fallback;
@@ -182,8 +183,9 @@
       "data-testid": "home-search",
     });
     const searchBox = el("label", { class: "studio-home__search" }, icon("search", { size: 15 }), searchInput);
+    const searchActions = el("div", { class: "studio-home__search-actions" }, searchBox, newButton);
     const filters = el("div", { class: "studio-home__filters", role: "group", "aria-label": "Diagram kinds" });
-    const toolbar = el("div", { class: "studio-home__toolbar" }, filters, quietActions, searchBox, newButton);
+    const toolbar = el("div", { class: "studio-home__toolbar" }, filters, quietActions, searchActions);
     const ticketStrip = el("div", { class: "studio-home__ticket", "data-testid": "home-ticket", hidden: true });
     const content = el("div", { class: "studio-home__content", id: "studioHomeContent", "aria-live": "off" });
     const press = root.LedgerBoardPress.guard(content, () => {
@@ -527,12 +529,13 @@
       });
       article.addEventListener("dragstart", (event) => {
         if (ctx.sample?.active() || event.target.closest?.('[data-testid="home-card-more"], [data-testid="home-card-link"]')) { event.preventDefault(); return; }
+        dragged = { path: node.path, type: "file" };
         event.dataTransfer?.setData("application/x-ledgerboard-diagram-path", node.path);
         event.dataTransfer?.setData("text/plain", stem);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
         root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag", { detail: { path: node.path, type: "file" } }));
       });
-      article.addEventListener("dragend", () => root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag")));
+      article.addEventListener("dragend", () => { dragged = null; root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag")); });
       link.addEventListener("click", () => ctx.ticketLinksButton?.(link, file));
       open.addEventListener("click", () => openNode(node, open.querySelector(".studio-home__thumb")));
       open.addEventListener("keydown", (event) => {
@@ -574,19 +577,23 @@
           action ?? null),
         grid);
       if (path) {
-        group.addEventListener("dragover", (event) => {
-          if (!event.dataTransfer?.types.includes("application/x-ledgerboard-diagram-path")) return;
+        const over = (event) => {
+          if (!dragged?.path && !Array.from(event.dataTransfer?.types ?? []).includes("application/x-ledgerboard-diagram-path")) return;
           event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
           group.classList.add("is-drop-target");
-        });
+        };
+        group.addEventListener("dragenter", over);
+        group.addEventListener("dragover", over);
         group.addEventListener("dragleave", (event) => { if (!group.contains(event.relatedTarget)) group.classList.remove("is-drop-target"); });
         group.addEventListener("drop", (event) => {
-          const source = event.dataTransfer?.getData("application/x-ledgerboard-diagram-path");
+          const source = event.dataTransfer?.getData("application/x-ledgerboard-diagram-path") || dragged?.path;
           if (!source) return;
           event.preventDefault();
           group.classList.remove("is-drop-target");
-          const problem = D.studioTreeMoveProblem?.(source, "file", path);
+          const problem = D.studioTreeMoveProblem?.(source, dragged?.type || "file", path);
           if (!problem) void directory?.move?.(source, path);
+          root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag"));
         });
       }
       return group;
@@ -750,6 +757,7 @@
       const ticketId = current.filter?.ticketId ?? "";
       toolbar.hidden = false;
       searchBox.hidden = !rooted || !total;
+      searchActions.hidden = searchBox.hidden && newButton.hidden;
       const available = new Set((current.entries ?? []).flatMap(file => metadata.get(file.fileId)?.kinds ?? []));
       filters.hidden = !rooted || !total || available.size < 2;
       const choices = FILTERS.filter(([id]) => id === "all" || available.has(id));
@@ -949,6 +957,9 @@
       themeObserver.observe(root.document.body, { attributes: true, attributeFilter: ["class"] });
       cleanups.push(() => themeObserver.disconnect());
     }
+    const onDrag = (event) => { dragged = event.detail?.path ? { path: event.detail.path, type: event.detail.type || "file" } : null; };
+    root.document?.addEventListener("studio-diagram-drag", onDrag);
+    cleanups.push(() => root.document?.removeEventListener("studio-diagram-drag", onDrag));
 
     render({ force: true });
 

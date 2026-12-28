@@ -3,11 +3,11 @@
 LedgerBoard detects browser capabilities and secure context support. It does not select a
 workflow by user-agent or operating-system name.
 
-| Browser family | Direct folder read/write | Import/edit/export fallback | Install/offline shell |
+| Browser family | Direct folder read/write | Files and browser copies | Install/offline shell |
 | --- | --- | --- | --- |
-| Current desktop Chrome and Edge with File System Access API | Supported | Also available when the capability is unavailable | Supported where the browser exposes PWA installation |
-| Firefox | Not available today | Supported in the complete three-file workflow | Installation behavior follows the browser/platform; offline shell support is not a promise of live folder access |
-| Safari and other WebKit browsers | Not available today | Supported in the complete three-file workflow | Installation/offline behavior varies by OS and browser policy |
+| Current desktop Chrome and Edge with File System Access API | Supported | Pick a folder or open a ZIP copy | Supported where the browser exposes PWA installation |
+| Firefox | Not available today | Pick a ZIP copy or project files; drop a folder, ZIP or diagrams anywhere | Installation behavior follows the browser/platform; offline shell support is not a promise of live folder access |
+| Safari and other WebKit browsers | Not available today | Pick a ZIP copy or project files; drop a folder, ZIP or diagrams anywhere | Installation/offline behavior varies by OS and browser policy |
 
 ## Direct folder mode
 
@@ -35,9 +35,9 @@ saved reference, not local files.
 The workspace header switches between **Home**, **Board**, and **Diagrams** without reloading.
 The landing page offers **New board** and **New diagram**; **Open a project** opens a project
 dialog, and **Open a file** remains separate. The standalone file uses `#board` and `#diagrams` (`#diagram` is also
-accepted); the hosted application also opens Diagram Studio directly at `/diagram/`. A draft or
-imported file remains in the current tab until it is saved or exported, even when Home or the
-other workspace is visible.
+accepted); the hosted application also opens Diagram Studio directly at `/diagram/`. An opened
+project is kept in this browser. A single external diagram opens as a file; it stays separate
+until it is saved to a project or downloaded.
 
 ## New board and explicit folder save
 
@@ -45,8 +45,8 @@ other workspace is visible.
 name; if a board is already open, it starts a fresh project instead. The first ticket on an
 empty Board tab starts a project too. It uses the default Inbox, Next, Doing, Review / Blocked,
 and Done columns, has no people or tickets, and is a valid bundle of the same three Markdown
-files. The toolbar reports **Draft in this tab** or **Saved in this tab**; refreshing or closing
-the tab discards an unexported draft. Each tab remembers its own project; a new tab starts with
+files. A browser project reports **Only in this browser**; if browser storage is refused, it
+reports **Gone when this tab closes**. Each tab remembers its own project; a new tab starts with
 the project used last. While a board opens, repeated actions share it and the first ticket keeps
 its chosen column and any text already typed. Once Enter submits a ticket, Escape only closes the
 field; the ticket still saves when the board opens. A new board shows its empty preview immediately;
@@ -79,33 +79,37 @@ different folder or ZIP export. A successful save can remember the selected dire
 folders that contain only diagrams; the first ticket writes the three missing board files there.
 Empty folders offer a choice before anything is written.
 
-Browsers without direct folder support still offer **New board** and **Export ZIP**. That ZIP
-contains the same three canonical files and does not claim to write to a folder.
+Browsers without direct folder support still offer **New board** and **Download a copy**. The ZIP
+contains the three canonical files and the project's diagrams; it does not claim to write to a folder.
 
-## Fallback import mode
+## Files and browser copies
 
-Without direct folder support, LedgerBoard accepts:
+Every page accepts file drops: Home, Board, the sample, Diagrams, the drawing studio and Reports.
+An external diagram opens as **Open a file** does. Drop it on a ticket to add a copy to the
+project and link it to that ticket. Several diagrams go into the project together. On a ticket,
+**Pick a file** is below **Draw a new one** when there are no project diagrams, or the last entry
+in **Choose a diagram** and **Add another** when there are diagrams.
 
-- multiple `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md` files;
-- a directory selection when the browser supports `webkitdirectory`; or
-- the three files dropped onto the import target.
+In **Open a project**, **This computer** picks a folder in Chrome and Edge. In Firefox and
+Safari it opens the file picker for a ZIP copy or for `BOARD.md`, `KANBAN-CONFIG.md` and
+`KANBAN-HISTORY.md`. The diagrams folder is optional. The same files can be dropped, and a
+dropped folder includes its contents. Chrome and Edge also offer **Open a ZIP copy** below the
+place cards; in Firefox and Safari, **This computer** does both. LedgerBoard can open its own
+downloads and ZIPs made by Windows, macOS or GitHub.
 
-The imported bundle exists only in tab memory. It is validated before load, malformed or duplicate
-bundles fail without partial state, and every change keeps the existing validation and stale-base
-rules inside that memory bundle. Ordinary edits autosave in that tab and show **Saved in this tab**
-with an export reminder. Reloading or closing the tab discards unexported in-memory edits.
-
-Export creates a deterministic ZIP containing the three canonical filenames. The user downloads
-and deliberately replaces the original files; LedgerBoard does not claim that export writes to,
-watches, or synchronizes the source folder.
-This fallback is not live filesystem synchronization.
+The files are validated before opening. A copy is kept in this browser, appears in **Continue**
+and among the projects, and can move to OneDrive or GitHub. Opening the same copy again makes
+another project with a distinct name; work already open is untouched. Malformed or duplicate
+files fail without a partial project. Choose the files again if the browser cannot reread them.
+This is not live filesystem synchronization: LedgerBoard does not change or watch the original
+files. **Download a copy** makes a ZIP that can be opened again in any supported browser.
 
 ## Test matrix
 
-The standalone Playwright suite repeats the direct-folder, fallback, permission, PWA, and offline
+The standalone Playwright suite repeats the direct-folder, file import, permission, PWA, and offline
 flows. Its Chromium project exercises File System Access API mocks/OPFS and real service-worker
-behavior. Firefox and WebKit runs exercise the capability-free fallback using the same import,
-validation, edit, and ZIP export path. Browser installation and operating-system integration can
+behavior. Firefox and WebKit runs exercise file picking, dropping and browser copies, including
+validation, edits, and ZIP reopening. Browser installation and operating-system integration can
 still differ by platform and are not substitutes for the documented board-folder permission rules.
 
 Public Pages saves whole projects to OneDrive and keeps GitHub's explicit board-copy actions.

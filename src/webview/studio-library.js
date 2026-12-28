@@ -136,6 +136,7 @@
     let drawerTimer = 0;
     let drawerClosedForDrag = false;
     let paletteOpen = false;
+    let draggedShape = null;
 
     const listen = (target, type, handler, options) => {
       target?.addEventListener(type, handler, options);
@@ -632,6 +633,7 @@
       const node = event.target.closest?.(".studio-lib-item");
       const entry = node && entries.get(node.dataset.key ?? node.dataset.ref);
       if (!entry || !event.dataTransfer) return;
+      draggedShape = { ref: entry.ref, text: entry.text, remember: entry.remember ?? entry.key };
       event.dataTransfer.setData(MIME, entry.ref);
       if (entry.text) event.dataTransfer.setData(MIME_NAME, entry.text);
       if (entry.remember ?? entry.key) event.dataTransfer.setData(MIME_KEY, entry.remember ?? entry.key);
@@ -643,7 +645,7 @@
       }
       node.classList.add("is-dragging");
       try {
-        store?.canvas?.setDragGhost?.(entry.ref);
+        store?.canvas?.setDragGhost?.(entry.ref, draggedShape);
       } catch (error) {
         root.console?.error(error);
       }
@@ -660,6 +662,7 @@
     }
 
     function onDragEnd(event) {
+      draggedShape = null;
       root.clearTimeout(drawerTimer);
       drawerTimer = 0;
       if (drawerClosedForDrag) {
@@ -680,7 +683,7 @@
 
     // Without a canvas (it has not mounted, or failed to), drops still insert at the pointer.
     function hasShape(event) {
-      return [...(event.dataTransfer?.types ?? [])].includes(MIME);
+      return Boolean(draggedShape) || [...(event.dataTransfer?.types ?? [])].includes(MIME);
     }
 
     function onHostDragOver(event) {
@@ -692,11 +695,11 @@
     function onHostDrop(event) {
       if (store?.canvas || !hasShape(event)) return;
       event.preventDefault();
-      const ref = event.dataTransfer.getData(MIME);
+      const ref = event.dataTransfer.getData(MIME) || draggedShape?.ref;
       const state = store?.getState?.();
       if (!ref || !state?.document) return;
-      const text = event.dataTransfer.getData(MIME_NAME);
-      const remember = event.dataTransfer.getData(MIME_KEY);
+      const text = event.dataTransfer.getData(MIME_NAME) || draggedShape?.text;
+      const remember = event.dataTransfer.getData(MIME_KEY) || draggedShape?.remember;
       const rect = event.currentTarget.getBoundingClientRect();
       const view = state.view ?? { x: 0, y: 0, zoom: 1 };
       const zoom = view.zoom || 1;
@@ -823,6 +826,7 @@
       buildPacks();
     });
     const host = document.getElementById("studioCanvasHost");
+    listen(host, "dragenter", onHostDragOver);
     listen(host, "dragover", onHostDragOver);
     listen(host, "drop", onHostDrop);
 
@@ -856,6 +860,7 @@
       setProvider,
       destroy() {
         for (const cleanup of cleanups.splice(0)) cleanup();
+        draggedShape = null;
         observer?.disconnect();
         visibility?.disconnect();
         root.clearTimeout(announceTimer);

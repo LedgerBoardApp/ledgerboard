@@ -1,7 +1,7 @@
 # LedgerBoard web privacy and trust boundary
 
 The host-neutral storage boundary and credential ownership for VS Code, browser folders, browser
-imports, and future providers are documented in [Storage adapters](storage-adapters.md).
+projects, and future providers are documented in [Storage adapters](storage-adapters.md).
 
 ## Local mode
 
@@ -111,11 +111,12 @@ GitHub App is limited to selected repositories and their contents.
 Removing a project from this device does not delete its OneDrive or GitHub copy. Safari may remove
 browser-only projects if you do not return for a week; an installed app does not show that warning.
 
-The fallback import workflow stores a validated bundle only in JavaScript memory for the current
-tab. It does not put Markdown, people, analytics, or archive bytes into IndexedDB, localStorage,
-sessionStorage, a service-worker cache, or a network request. Export produces a local download;
-the browser does not update or watch the original folder, and the user must replace files
-deliberately.
+Opening a ZIP copy or selected project files creates a separate working copy in this browser.
+Validation happens before it is stored. The copy includes only the board files and managed
+diagram files; unrelated archive contents are not read or stored. The original files are not
+changed or watched, and no upload is made. Downloading a ZIP copy is a local download. If the
+browser refuses IndexedDB, the copy stays in memory and the app says it will be gone when the
+tab closes. Archive bytes and project contents never enter the application-shell cache.
 
 The Pages service worker uses a cache name tied to the deployed commit and caches only the landing
 page, the Studio shell, and the legacy `/about/` alias (including their index aliases), the web manifest, and the two
@@ -127,8 +128,8 @@ opens the board application shell instead. When a replacement shell is ready, ea
 non-blocking **Update available** notice naming the incoming build when its worker reports one, with **Later** and an
 explicit reload action; **About LedgerBoard** keeps the deferred update available. The worker
 activates only after the user opts in from a tab with no pending work: **Save and reload** waits
-for a confirmed save, including edits made while it runs, and an imported bundle must be exported
-first because **Saved in this tab** is not a disk save. A failed or declined save, an open edit, or a save that needs
+for a confirmed save, including edits made while it runs. A browser project that could not be
+persisted must be downloaded before reload. A failed or declined save, an open edit, or a save that needs
 review keeps the current board open and the update waiting. Activation in one tab never reloads
 another tab; other tabs are told to reload when their own work is safe. Activation removes only
 older LedgerBoard application-shell caches and never replaces or deletes board files. To confirm

@@ -35,7 +35,6 @@
   let directoryHandle = null;
   let normalizationDirectory = null;
   let lastBoardDirectory = null;
-  let importedBundle = null;
   let draftBundle = null;
   let providerAdapter = null;
   let providerConnected = false;
@@ -189,11 +188,11 @@
   holdPendingOwner();
 
   function memoryBundle() {
-    return projectRecord ? null : draftBundle || importedBundle;
+    return projectRecord ? null : draftBundle;
   }
 
   function currentStorageMode() {
-    return projectRecord ? projectRecord.place ? "project" : "draft" : providerAdapter ? providerStorageMode() : draftBundle ? "draft" : importedBundle ? "imported" : "direct";
+    return projectRecord ? projectRecord.place ? "project" : "draft" : providerAdapter ? providerStorageMode() : draftBundle ? "draft" : "direct";
   }
 
   function storageDescriptor(mode = currentStorageMode()) {
@@ -203,9 +202,9 @@
       externalChangeDetection: true, revisions: false, offlineQueueing: Boolean(projectRecord.place),
       deletion: true, multiFileTransactions: true, conditionalWrite: false,
     });
-    const inMemory = mode === "draft" || mode === "imported";
+    const inMemory = mode === "draft";
     return storage.createDescriptor(
-      mode === "draft" ? "browser-draft" : inMemory ? "browser-import" : "browser-folder",
+      mode === "draft" ? "browser-draft" : "browser-folder",
       {
         directoryPersistence: !inMemory && directoryPersistenceAvailable,
         externalChangeDetection: !inMemory,
@@ -581,7 +580,7 @@
           boardSource: bundle.boardSource,
           configSource: bundle.configSource,
           historySource: bundle.historySource,
-          storageMode: draftBundle ? "draft" : "imported",
+          storageMode: "draft",
           needsExport: bundle.needsExport,
         },
       };
@@ -631,7 +630,7 @@
   }
 
   function dispatchExternalFailure(error, fileNames, bundle) {
-    const fileName = fileNames[0] ?? error?.fileName;
+    const fileName = fileNames[0] ?? window.LedgerBoardModel.bundleFile(error?.fileName);
     dispatch({
       type: "externalChange",
       status: "invalid",
@@ -915,7 +914,6 @@
         if (!await load(selected, attempt, true)) return;
         diagramDirectory = null;
         computerFolderKind = "board";
-        importedBundle = null;
         draftBundle = null;
         await getProjectStore()?.activate(null);
         await rememberLoadedDirectory();
@@ -951,7 +949,6 @@
     if (changed && !resume) {
       await clearActiveProject({ keepRecent: true, clear: true, notify: false });
       stopFolderWatch();
-      importedBundle = null;
       draftBundle = null;
       if (providerAdapter) await disconnectProviderAdapter();
       directoryHandle = null;
@@ -1027,7 +1024,6 @@
     directoryHandle = directory;
     computerFolderKind = "board";
     if (!await load(directory, connectionAttempt, true)) throw new Error("The board could not be opened after it was created.");
-    importedBundle = null;
     draftBundle = null;
     await rememberLoadedDirectory();
   }
@@ -1084,7 +1080,6 @@
     if (projectRecord) await clearActiveProject({ keepRecent: true, clear: true, notify: false });
     computerFolderKind = "board";
     diagramDirectory = null;
-    importedBundle = null;
     draftBundle = null;
     await getProjectStore()?.activate(null);
     await reportDirectoryState();
@@ -1232,8 +1227,9 @@
       : value.kind === "board-invalid" ? "board-invalid" : window.LedgerBoardModel.fieldQuestion(value) ? "field-conflict" : "file-conflict";
   }
 
-  function projectBoardName(source, current = "") {
+  function projectBoardName(source, current = "", original = "") {
     const title = window.LedgerBoardModel.parseConfig(source).workspace?.boardTitle || "";
+    if (original && title === original && current.startsWith(`${original} (`) && /^\(\d+\)$/.test(current.slice(original.length + 1))) return current;
     return title === "Untitled board" ? current : title;
   }
 
@@ -1294,7 +1290,7 @@
           if (value.kind === "board") {
             void (value.bundle ? Promise.resolve({ bundle: value.bundle }) : readBundle()).then(async (loaded) => {
               if (!loaded || projectRecord?.id !== value.id) return;
-              const name = projectBoardName(loaded.bundle.configSource, projectRecord.name);
+              const name = projectBoardName(loaded.bundle.configSource, projectRecord.name, projectRecord.importedTitle);
               if (name && name !== projectRecord.name) {
                 projectRecord = await getProjectStore().update(projectRecord.id, { name });
                 window.LedgerBoardEntry?.project(name, projectRecord.kind);
@@ -1563,7 +1559,7 @@
     if (record.kind === "board") {
       const source = await store.read(record.id, FILES.config);
       if (source !== null) {
-        const name = projectBoardName(source, record.name);
+        const name = projectBoardName(source, record.name, record.importedTitle);
         if (name !== record.name) record.name = (await store.update(record.id, { name })).name;
       }
     }
@@ -1646,7 +1642,7 @@
         const bundle = await readBundle(directoryHandle);
         if (!bundle) throw new Error("This folder has no board or diagrams.");
         for (const name of Object.values(FILES)) entries.push([name, storage.bundleSource(bundle.bundle, name)]);
-        const name = projectBoardName(bundle.bundle.configSource, record.name);
+        const name = projectBoardName(bundle.bundle.configSource, record.name, record.importedTitle);
         if (name) await getProjectStore().update(record.id, { name });
       }
       const diagrams = await projectComputerDiagrams(directory);
@@ -2158,7 +2154,7 @@
       projectOpenAborted(context.signal);
       const same = projectRecord?.id === record.id;
       const previous = projectRecord;
-      const previousFolder = { directoryHandle, diagramDirectory, computerFolderKind, draftBundle, importedBundle };
+      const previousFolder = { directoryHandle, diagramDirectory, computerFolderKind, draftBundle };
       if (!same) {
         await store.activate(record.id);
         await clearActiveProject({ keepRecent: true, clear: true, notify: false });
@@ -2166,7 +2162,6 @@
         diagramDirectory = null;
         computerFolderKind = "";
         draftBundle = null;
-        importedBundle = null;
       }
       try {
         if (same) await store.activate(record.id);
@@ -2186,7 +2181,6 @@
             diagramDirectory = previousFolder.diagramDirectory;
             computerFolderKind = previousFolder.computerFolderKind;
             draftBundle = previousFolder.draftBundle;
-            importedBundle = previousFolder.importedBundle;
           } catch (restore) {
             throw new Error(`${errorMessage(error)} The previous project could not be restored: ${errorMessage(restore)}`);
           }
@@ -2455,7 +2449,7 @@
     }
     const join = projectRecord?.kind === "diagram";
     const fresh = Boolean(projectRecord || directoryHandle);
-    const previous = { directoryHandle, diagramDirectory, computerFolderKind, importedBundle, draftBundle, normalizationDirectory,
+    const previous = { directoryHandle, diagramDirectory, computerFolderKind, draftBundle, normalizationDirectory,
       pendingSaveRecovery, stagedSave, stagedRecovery, providerAdapter, providerConnected };
     activeSaveOperation?.controller.abort();
     activeSaveOperation = null;
@@ -2468,7 +2462,6 @@
     directoryHandle = null;
     diagramDirectory = null;
     computerFolderKind = "";
-    importedBundle = null;
     normalizationDirectory = null;
     pendingSaveRecovery = null;
     stagedSave = null;
@@ -2486,7 +2479,6 @@
       directoryHandle = previous.directoryHandle;
       diagramDirectory = previous.diagramDirectory;
       computerFolderKind = previous.computerFolderKind;
-      importedBundle = previous.importedBundle;
       draftBundle = previous.draftBundle;
       normalizationDirectory = previous.normalizationDirectory;
       pendingSaveRecovery = previous.pendingSaveRecovery;
@@ -2666,7 +2658,6 @@
     }
     if (attempt !== connectionAttempt || !draftBundle) return;
     draftBundle = null;
-    importedBundle = null;
     normalizationDirectory = null;
     stagedSave = null;
     stagedRecovery = null;
@@ -2675,63 +2666,94 @@
     await rememberLoadedDirectory();
   }
 
-  async function importBoardFiles(files) {
-    const attempt = connectionAttempt;
-    const candidates = Array.from(files || []);
-    if (candidates.length === 0) {
-      throw Object.assign(new Error("No Markdown files were selected for import."), { code: "empty-import" });
-    }
-    const canonicalNames = new Set(Object.values(FILES));
-    const selectedFiles = new Map();
-    for (const file of candidates) {
-      const fileName = file?.name?.split(/[\\/]/).at(-1);
-      if (!canonicalNames.has(fileName)) continue;
-      if (selectedFiles.has(fileName)) {
-        throw Object.assign(new Error(`${fileName} appears more than once in the selected import.`), { code: "duplicate-import-file", fileName });
-      }
-      selectedFiles.set(fileName, file);
-    }
-    const missing = [...canonicalNames].filter((fileName) => !selectedFiles.has(fileName));
-    if (missing.length > 0) {
-      throw new Error(`The imported bundle is missing ${missing.join(", ")}.`);
-    }
-    const [boardSource, configSource, historySource] = await Promise.all([
-      selectedFiles.get(FILES.board).text(),
-      selectedFiles.get(FILES.config).text(),
-      selectedFiles.get(FILES.history).text(),
-    ]);
-    if (attempt !== connectionAttempt) return;
-    if (providerAdapter) {
-      await disconnectProviderAdapter();
-      pendingSaveRecovery = null;
-    }
-    if (attempt !== connectionAttempt) return;
-    window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
-    const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
-    directoryHandle = null;
-    draftBundle = null;
-    await clearActiveProject();
-    importedBundle = {
-      rootName: folderName || "Imported board bundle",
-      boardSource,
-      configSource,
-      historySource,
-      needsExport: false,
-    };
-    await load();
-    await reportDirectoryState({
-      message: "Bundle loaded in this tab. Changes are not saved to the original folder until exported.",
-    });
+  function importedProjectName(value) {
+    const name = String(value || "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "").trim();
+    const safe = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ? `${name} project` : name;
+    return safe.slice(0, 100).trim() || "Untitled project";
   }
 
-  async function closeImportedBoard() {
-    stopFolderWatch();
-    importedBundle = null;
-    directoryHandle = null;
-    dispatch({ type: "disconnected" });
-    await reportDirectoryState({
-      message: "The imported bundle was closed without changing the original files.",
-    });
+  async function importBoardFiles(message) {
+    const attempt = connectionAttempt;
+    const selected = new Map(Array.isArray(message?.files) ? message.files : []);
+    const missing = Object.values(FILES).find((name) => !selected.has(name));
+    if (missing) throw new storage.MissingBundleFileError(missing);
+    const boardSource = selected.get(FILES.board);
+    const configSource = selected.get(FILES.config);
+    const historySource = selected.get(FILES.history);
+    const model = window.LedgerBoardModel;
+    let validated;
+    try { validated = model.validateBundleSources(boardSource, configSource, historySource); }
+    catch (error) {
+      error.boardSource = boardSource;
+      error.configSource = configSource;
+      error.historySource = historySource;
+      throw error;
+    }
+    const base = importedProjectName(validated.config.workspace?.boardTitle === "Untitled board" ? message.name : validated.config.workspace?.boardTitle || message.name);
+    const store = getProjectStore();
+    if (!store) throw new Error("This browser cannot keep a project.");
+    const names = new Set((await store.list()).filter((item) => !item.released).map((item) => (item.name || "").toLowerCase()));
+    let name = base;
+    for (let index = 2; names.has(name.toLowerCase()); index++) name = `${base} (${index})`;
+    const original = validated.config.workspace?.boardTitle;
+    const record = await store.create({ name, kind: "board", active: false, incomplete: true,
+      ...(original && original !== "Untitled board" && original !== name ? { importedTitle: original } : {}) });
+    const previous = projectRecord;
+    const previousFolder = { directoryHandle, diagramDirectory, computerFolderKind, draftBundle, providerAdapter, providerConnected };
+    const previousActive = await store.active();
+    let switched = false;
+    try {
+      const folders = new Set(Array.isArray(message.folders) ? message.folders : []);
+      for (const path of selected.keys()) {
+        const parts = path.split("/");
+        for (let index = 1; index < parts.length; index++) folders.add(parts.slice(0, index).join("/"));
+      }
+      for (const path of [...folders].filter((path) => path !== "diagrams").sort((left, right) => left.split("/").length - right.split("/").length)) await store.mkdir(record.id, path);
+      await store.batch(record.id, [...selected]);
+      const saved = await store.update(record.id, { incomplete: false });
+      if (attempt !== connectionAttempt) { await store.erase(record.id); return; }
+      switched = true;
+      if (providerAdapter) { providerAdapter = null; providerConnected = false; }
+      stopFolderWatch();
+      await store.activate(record.id);
+      if (attempt !== connectionAttempt) throw new DOMException("The project open was replaced.", "AbortError");
+      await clearActiveProject({ keepRecent: true, clear: true, notify: false });
+      directoryHandle = null;
+      diagramDirectory = null;
+      computerFolderKind = "";
+      draftBundle = null;
+      await setProject(saved, { resume: true });
+      if (!await load()) throw new Error("This copy could not be opened.");
+      await reportDirectoryState();
+      dispatch({ type: "diagramTreeChanged" });
+      if (previousFolder.providerAdapter) void discardStaleProvider(previousFolder.providerAdapter);
+    } catch (error) {
+      if (switched) {
+        try {
+          const active = await store.active();
+          if (projectRecord?.id === record.id || active?.id === record.id
+              || projectRecord === previous && (!active?.id || active.id === previousActive?.id)) {
+            await store.activate(previousActive?.id || null);
+            if (previous) await setProject(previous, { resume: true, rememberRecent: false });
+            else await clearActiveProject({ keepRecent: true, clear: true, notify: false });
+            directoryHandle = previousFolder.directoryHandle;
+            diagramDirectory = previousFolder.diagramDirectory;
+            computerFolderKind = previousFolder.computerFolderKind;
+            draftBundle = previousFolder.draftBundle;
+            providerAdapter = previousFolder.providerAdapter;
+            providerConnected = previousFolder.providerConnected;
+            if (directoryHandle) {
+              try { startFolderWatch(directoryHandle, (await readBundle(directoryHandle)).bundle); }
+              catch (restore) { console.warn("LedgerBoard could not resume watching the previous folder.", restore); }
+            }
+          }
+        } catch (restore) {
+          error = new Error(`${errorMessage(error)} The previous project could not be restored: ${errorMessage(restore)}`);
+        }
+      }
+      await store.erase(record.id);
+      throw error;
+    }
   }
 
   async function disconnectBoard() {
@@ -3079,7 +3101,7 @@
       if (projectRecord && projectWrites.size) await getProjectStore().batch(projectRecord.id, [...projectWrites]);
       if (projectRecord?.place === "onedrive" && stage.renames) await projectSyncHost().renameTickets(projectRecord.id, stage.renames, stage.next);
       if (projectRecord?.kind === "board" && projectWrites.has(FILES.config)) {
-        const name = projectBoardName(projectWrites.get(FILES.config), projectRecord.name);
+        const name = projectBoardName(projectWrites.get(FILES.config), projectRecord.name, projectRecord.importedTitle);
         if (name !== projectRecord.name) {
           projectRecord = await getProjectStore().update(projectRecord.id, { name });
           setProjectFolder(projectRecord);
@@ -4012,9 +4034,21 @@
         if (typeof message.expectedSource !== "string") throw new DiagramFileError("No diagram save base was supplied.", "error");
         const record = projectRecord;
         const path = diagramTreePaths.get(message.fileId);
-        const file = await saveDiagramHandle(handle, message.source, message.expectedSource);
+        let file;
+        let renames;
+        if (record && path) {
+          assertDiagramSource(message.source);
+          const store = getProjectStore();
+          const saved = await store.saveDiagram(record.id, `diagrams/${path}`, message.source, message.expectedSource);
+          if (!saved) throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
+          if (await store.read(record.id, `diagrams/${path}`) !== saved.source) {
+            throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
+          }
+          file = { fileId: message.fileId, name: handle.name, source: saved.source };
+          if (Object.keys(saved.renames).length) renames = saved.renames;
+        } else file = await saveDiagramHandle(handle, message.source, message.expectedSource);
         if (record && path) await getProjectStore().pending(record.id, null, { diagram: { path: `diagrams/${path}`, source: message.source } }, pendingOwner);
-        return { ok: true, file };
+        return { ok: true, file, ...(renames ? { renames } : {}) };
       }
       case "diagramSaveAs": {
         if (typeof window.showSaveFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
@@ -4169,13 +4203,10 @@
       try {
         const bundle = message.bundle;
         window.LedgerBoardModel.validateBundleSources(bundle?.boardSource, bundle?.configSource, bundle?.historySource);
-        if (providerAdapter) await disconnectProviderAdapter();
-        await clearActiveProject();
-        directoryHandle = null;
-        draftBundle = null;
-        importedBundle = { ...bundle, rootName: `${message.provider || "Cloud"} board`, needsExport: false };
-        await load();
-        await reportDirectoryState({ message: "Opened a cloud board copy in this tab. Save to cloud explicitly to update it." });
+        await importBoardFiles({
+          name: `${message.provider || "Cloud"} board`,
+          files: Object.values(FILES).map((path) => [path, storage.bundleSource(bundle, path)]),
+        });
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: true });
       } catch (error) {
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: false, message: errorMessage(error) });
@@ -4252,11 +4283,8 @@
         if (message.discardRecovery) pendingSaveRecovery = null;
         await disconnectBoard();
         return;
-      case "closeImportedBoard":
-        await closeImportedBoard();
-        return;
       case "importBoardFiles":
-        await importBoardFiles(message.files);
+        await importBoardFiles(message);
         return;
       case "exportBundle":
         await exportBundle(message.pendingBundle);
@@ -4284,7 +4312,7 @@
         if (!isCurrentSaveOperation(operation)) return;
         if (Number.isInteger(planned?.version)) projectRecord.version = planned.version;
         if (planned?.bundle?.configSource) {
-          const name = projectBoardName(planned.bundle.configSource, projectRecord.name);
+          const name = projectBoardName(planned.bundle.configSource, projectRecord.name, projectRecord.importedTitle);
           if (name !== projectRecord.name) {
             projectRecord = await getProjectStore().update(projectRecord.id, { name });
             setProjectFolder(projectRecord);
@@ -4440,7 +4468,6 @@
       stagedSave = null;
       stagedRecovery = null;
       if (!await load(undefined, attempt)) return;
-      importedBundle = null;
       draftBundle = null;
     }
     if (attempt !== connectionAttempt) return;
@@ -4532,7 +4559,8 @@
             ...structuredFailure,
             code: error?.code || (error?.name === "NotFoundError" ? "folder-not-found" : null),
             operation: message.type === "newBoard" ? "new-board" : null,
-            fileName: error?.fileName || null,
+            filesAgain: message.type === "importBoardFiles",
+            fileName: window.LedgerBoardModel.bundleFile(error?.fileName),
             folderName: error?.folderName || null,
             line: errorLine(error),
             ticketId: error?.ticketId || null,

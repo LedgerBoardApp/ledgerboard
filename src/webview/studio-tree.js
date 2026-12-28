@@ -1668,6 +1668,7 @@
       event.dataTransfer?.setData(DRAG_TYPE, row.path);
       event.dataTransfer?.setData("text/plain", row.label);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+      root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag", { detail: { path: row.path, type: row.type } }));
       shell.dataset.dragging = row.type;
       rowFor(row.path)?.classList.add("is-dragging");
     }
@@ -1712,6 +1713,11 @@
       if (!shell.contains(event.relatedTarget)) markDrop(null);
     }
 
+    function onDragEnd() {
+      endDrag();
+      root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag"));
+    }
+
     const onGalleryDrag = (event) => {
       if (event.detail?.path) {
         drag = { ...event.detail, hover: "", since: 0 };
@@ -1735,20 +1741,24 @@
     });
     for (const target of [list, rootDrop]) {
       target.addEventListener("dragstart", onDragStart);
+      target.addEventListener("dragenter", onDragOver);
       target.addEventListener("dragover", onDragOver);
       target.addEventListener("drop", onDrop);
       target.addEventListener("dragleave", onDragLeave);
-      target.addEventListener("dragend", endDrag);
+      target.addEventListener("dragend", onDragEnd);
     }
-    body.addEventListener("dragover", (event) => {
+    const bodyOver = (event) => {
       if (drag && (event.target === body)) {
         const problem = D.studioTreeMoveProblem?.(drag.path, drag.type, "");
         if (!problem) {
           event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
           markDrop("");
         }
       }
-    });
+    };
+    body.addEventListener("dragenter", bodyOver);
+    body.addEventListener("dragover", bodyOver);
     body.addEventListener("drop", (event) => {
       if (event.target !== body || !drag) return;
       const source = drag;

@@ -4001,7 +4001,6 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 2px 4px;
-  margin-left: auto;
 }
 
 .studio-home__actions-quiet[hidden] {
@@ -4022,7 +4021,6 @@
 .studio-home__new.studio-btn--primary {
   flex: none;
   min-height: 38px;
-  margin-left: 4px;
   padding: 0 13px;
   border-radius: 10px;
   font-size: 15px;
@@ -4086,12 +4084,15 @@
 
 .studio-home__toolbar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
   min-width: 0;
 }
 
+.studio-home__search-actions { display: flex; flex: 1 1 340px; align-items: center; gap: 8px; min-width: 340px; }
+.studio-home__search-actions:has(.studio-home__search[hidden]) { flex: 0 0 auto; min-width: 0; }
+.studio-home__search-actions:has(.studio-home__new[hidden]) { flex-basis: 200px; min-width: 200px; }
 .studio-home__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; padding: 3px; border-radius: 11px; background: var(--soft); }
 .studio-home__filters { flex: none; }
 .studio-home__filter { min-width: 44px; min-height: 32px; padding: 0 13px; color: var(--ink-2); background: transparent; border: 0; border-radius: 8px; font: 620 14.5px/1.2 var(--font); white-space: nowrap; }
@@ -4114,9 +4115,9 @@
 .studio-home__search {
   position: relative;
   display: flex;
-  flex: 1 1 232px;
+  flex: 1 1 200px;
   align-items: center;
-  min-width: 0;
+  min-width: 200px;
   color: var(--ink-faint);
 }
 
@@ -4544,8 +4545,8 @@
   .studio-home__inner { gap: 16px; padding: 10px 12px 36px; }
   .studio-home__hero { margin-top: 22px; }
   .studio-home__toolbar { flex-wrap: wrap; gap: 8px; }
-  .studio-home__search { order: 1; flex: 1 1 120px; min-width: 0; }
-  .studio-home__toolbar .studio-home__new { order: 2; margin-left: 0; }
+  .studio-home__search-actions, .studio-home__search-actions:has(.studio-home__search[hidden]), .studio-home__search-actions:has(.studio-home__new[hidden]) { order: 1; flex: 1 1 100%; min-width: 0; }
+  .studio-home__search { flex: 1 1 120px; min-width: 0; }
   .studio-home__filters { order: 3; flex: 1 0 100%; gap: 2px; }
   .studio-home__actions-quiet { order: 4; margin-left: 0; }
   .studio-home__filter { min-height: 44px; padding: 0 8px; font-size: 14px; }

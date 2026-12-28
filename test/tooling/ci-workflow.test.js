@@ -300,7 +300,7 @@ test('the browser compatibility job installs and runs only the two opt-in engine
   assert.ok(browser.includes(`mcr.microsoft.com/playwright:v${version}-noble`));
 });
 
-test('Firefox and WebKit target smoke, project storage and startup without leaking into other specs', async () => {
+test('Firefox and WebKit target smoke, browser input, project storage and startup without leaking into other specs', async () => {
   const { default: config } = await import('../../playwright.config.mjs');
   const projects = new Map(config.projects.map((project) => [project.name, project]));
   for (const [name, engine, descriptor] of [
@@ -311,7 +311,7 @@ test('Firefox and WebKit target smoke, project storage and startup without leaki
     assert.ok(project, `Missing ${name}`);
     const { devices } = await import('@playwright/test');
     assert.equal(project.default, false);
-    assert.deepEqual(project.testMatch, ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs', '**/first-paint.spec.mjs']);
+    assert.deepEqual(project.testMatch, ['**/smoke.spec.mjs', '**/browser-compat.spec.mjs', '**/project-onedrive.spec.mjs', '**/first-paint.spec.mjs']);
     assert.equal(project.testIgnore, undefined);
     assert.equal(project.use.browserName, engine);
     assert.equal(project.use.defaultBrowserType, devices[descriptor].defaultBrowserType);
@@ -338,7 +338,7 @@ test('visual baselines are Chromium-only, Linux-only and project independent', a
   const dark = projects.get('chromium-dark');
   assert.ok(dark.testIgnore.includes('**/visual-baselines.spec.mjs'));
   for (const name of ['firefox-smoke', 'webkit-smoke']) {
-    assert.deepEqual(projects.get(name)?.testMatch, ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs', '**/first-paint.spec.mjs']);
+    assert.deepEqual(projects.get(name)?.testMatch, ['**/smoke.spec.mjs', '**/browser-compat.spec.mjs', '**/project-onedrive.spec.mjs', '**/first-paint.spec.mjs']);
   }
   const spec = fs.readFileSync(path.join(REPOSITORY_ROOT, 'test/webview/specs/visual-baselines.spec.mjs'), 'utf8');
   assert.match(spec, /process\.platform !== 'linux'/);
@@ -388,7 +388,7 @@ test('the dedicated Chromium smoke matrix is isolated from the existing projects
   assert.equal(projects.get('chromium-dark').use.colorScheme, 'dark');
   assert.equal(projects.get('chromium-dark').testMatch, undefined);
   assert.deepEqual(projects.get('chromium-dark').testIgnore, [
-    '**/responsive.spec.mjs', '**/smoke.spec.mjs', '**/visual-baselines.spec.mjs',
+    '**/responsive.spec.mjs', '**/smoke.spec.mjs', '**/browser-compat.spec.mjs', '**/visual-baselines.spec.mjs',
   ]);
   assert.deepEqual(projects.get('chromium-light').testMatch, [
     '**/rendering.spec.mjs', '**/label-colors.spec.mjs',
@@ -400,7 +400,11 @@ test('the dedicated Chromium smoke matrix is isolated from the existing projects
   for (const [width, height] of sizes) {
     for (const colorScheme of ['light', 'dark']) {
       const project = projects.get(`chromium-smoke-${width}-${colorScheme}`);
-      assert.equal(project.testMatch, '**/smoke.spec.mjs');
+      if (width === 1280 && colorScheme === 'light') {
+        assert.deepEqual(project.testMatch, ['**/smoke.spec.mjs', '**/browser-compat.spec.mjs']);
+      } else {
+        assert.equal(project.testMatch, '**/smoke.spec.mjs');
+      }
       assert.equal(project.testIgnore, undefined);
       assert.equal(project.use.browserName, 'chromium');
       assert.equal(project.use.defaultBrowserType, 'chromium');

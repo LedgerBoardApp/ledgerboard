@@ -741,6 +741,36 @@
       if (source !== "" || current) notify(id, path);
     }
 
+    async function saveDiagram(id, path, source, expected) {
+      if (typeof path !== "string" || !diagram(path)) throw failure("NotAllowedError", "This file is not a LedgerBoard diagram.");
+      if (typeof source !== "string" || typeof expected !== "string") throw new TypeError("A diagram save requires its previous and next text.");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await read(id, path);
+        if (current === null) return null;
+        const saved = await revision(id, path);
+        let names = {};
+        if (current !== expected) {
+          const baseline = diagramTickets(saved?.received);
+          const known = (await renames(id)).steps?.reduce((names, step) => {
+            for (const [old, next] of Object.entries(step.numbers || {})) {
+              if (old === next) continue;
+              for (const key of Object.keys(names)) if (names[key] === old) names[key] = next;
+              names[old] = next;
+            }
+            return names;
+          }, {}) ?? {};
+          const links = diagramTickets(expected).filter((ticket) => Object.hasOwn(known, ticket) && !baseline.includes(ticket));
+          names = Object.fromEntries(links.map((ticket) => [ticket, known[ticket]]));
+          if (current !== renameDiagramTickets(expected, names)) return null;
+        }
+        const next = current === expected ? source : renameDiagramTickets(source, names);
+        if (current === next) return { source: next, renames: names };
+        const applied = await accept(id, [{ path, source: next, base: saved?.source ?? null, revision: saved?.revision, expected: current, local: true }]);
+        if (applied.length) return { source: next, renames: names };
+      }
+      return null;
+    }
+
     async function recoverDiagram(id, value) {
       if (!diagram(value?.path) || typeof value.source !== "string") return false;
       const path = value.path;
@@ -1135,7 +1165,7 @@
     }
 
     return Object.freeze({
-      open, create, update, active, activate, pending, pendingNow, pendingNotes, conflicts, conflict, renames, saves, unsure, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, recoverDiagram, remove, batch, board, commit, accept, copy, erase,
+      open, create, update, active, activate, pending, pendingNow, pendingNotes, conflicts, conflict, renames, saves, unsure, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, saveDiagram, recoverDiagram, remove, batch, board, commit, accept, copy, erase,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       get persistent() { return persistent; },
       close() { broadcast?.close(); disconnect(); },
@@ -1850,20 +1880,20 @@
         }
         const pending = fieldQuestions(conflicts);
         const numbers = planned.renames || {};
-        const movedQuestions = numbering.renumberBoardQuestions(pending, numbers);
         if ((planned.conflicts || []).some((item) => item.kind === "bundle-invalid" || item.kind === "reference")) {
           const item = planned.conflicts.find((value) => value.kind === "bundle-invalid" || value.kind === "reference");
           const patch = { [BOARD[0]]: { kind: item.kind === "reference" ? "reference" : "board-invalid", id: item.id, path: BOARD[0],
             base: request.base, local: bundle.boardSource, remote: item.external || bundle, message: item.message } };
           return { bundle, conflicts: [...Object.values(pending), item], conflictPatch: patch, changed: [] };
         }
-        const questions = numbering.reconcileBoardQuestions({ bundle: planned.bundle, conflicts: planned.conflicts, pending: movedQuestions,
+        const questions = numbering.reconcileBoardQuestions({ bundle: planned.bundle, conflicts: planned.conflicts, pending,
           received: boardBundle(files, revisions, "base"), when: { localChanged: now() } });
         const patch = fieldPatch(conflicts, questions.questions);
+        // Provisional numbers belong to this save, not to the shared history of stored tickets.
         return { ...planned, bundle: questions.bundle, conflicts: [...Object.values(questions.questions), ...(planned.conflicts || []).filter((item) => !numbering.fieldQuestion(item))],
           save: { saveId: request.saveId, owner: request.owner, boardSource: request.nextBoardSource, configSource: request.nextConfigSource,
             base: request.base, known: { ...matched?.aliases, ...numbers } },
-          ...(Object.keys(patch).length ? { conflictPatch: patch } : {}), ...(Object.keys(numbers).length ? { numbers } : {}) };
+          ...(Object.keys(patch).length ? { conflictPatch: patch } : {}) };
       }, request.owner);
       if (!result) return null;
       for (const [path, value] of Object.entries(result.conflictPatch || {})) {
@@ -1871,25 +1901,34 @@
         else { if (!conflict.has(id)) conflict.set(id, new Set()); conflict.get(id).add(path); }
       }
       if (conflict.get(id)?.size) state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
-      if (result.renames) await renameTickets(id, result.renames, result.bundle);
+      if (result.renames) await renameTickets(id, result.renames, result.bundle, { diagrams: false });
       if (record.place && result.changed.length) schedule(id);
       return result;
     }
 
-    async function renameTickets(id, renames, bundle) {
+    async function renameTickets(id, renames, bundle, { diagrams = true } = {}) {
       if (!renames || !Object.keys(renames).length) return;
-      for (const file of await store.entries(id)) {
+      const paths = {};
+      for (const file of diagrams ? await store.entries(id) : []) {
         if (!diagram(file.path)) continue;
         for (let attempt = 0; attempt < 3; attempt++) {
           const current = await store.read(id, file.path);
           if (current === null) break;
           const revision = await store.revision(id, file.path);
           const baseline = diagramTickets(revision?.received);
-          const links = diagramTickets(current).filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket));
-          if (!links.length) break;
+          const tickets = diagramTickets(current);
+          const links = tickets.filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket));
+          if (!links.length) {
+            const prior = diagramTickets(revision?.source).filter((ticket) => Object.hasOwn(renames, ticket) && !baseline.includes(ticket) && tickets.includes(renames[ticket]));
+            if (prior.length) paths[file.path] = Object.fromEntries(prior.map((ticket) => [ticket, renames[ticket]]));
+            break;
+          }
           const names = Object.fromEntries(links.map((ticket) => [ticket, renames[ticket]]));
           const source = renameDiagramTickets(current, names);
-          if (source === current || (await store.accept(id, [{ path: file.path, source, base: revision?.source, revision: revision?.revision, expected: current, local: true }])).length) break;
+          if (source === current || (await store.accept(id, [{ path: file.path, source, base: revision?.source, revision: revision?.revision, expected: current, local: true }])).length) {
+            paths[file.path] = names;
+            break;
+          }
           if (attempt === 2) throw failure("ConflictError", "A linked diagram changed while tickets were being saved. Try again.");
         }
       }
@@ -1897,7 +1936,8 @@
       const fresh = Object.fromEntries(Object.entries(renames).filter(([old, next]) => known.get(old) !== next));
       for (const [old, next] of Object.entries(fresh)) known.set(old, next);
       announced.set(id, known);
-      if (Object.keys(fresh).length) remoteEvent(id, { kind: "ticket-renamed", renames: fresh, bundle });
+      if (Object.keys(fresh).length || Object.keys(paths).length) remoteEvent(id, { kind: "ticket-renamed", renames: fresh, bundle,
+        ...(Object.keys(paths).length ? { diagrams: paths } : {}) });
     }
 
     function lookFailed(id, record, error, files, revisions, questions) {
@@ -2286,5 +2326,5 @@
     });
   }
 
-  return Object.freeze({ BOARD, managed, folder, createStore, createSync, revisionOf, projectName, copyPath, sortFolders, sameRemote, legacyFiles, legacyVersions, diagramPath, diagramTitle, relativeDate, mapFiles, gitHash, commitMessage, sourceHash });
+  return Object.freeze({ BOARD, managed, folder, createStore, createSync, revisionOf, projectName, copyPath, sortFolders, sameRemote, legacyFiles, legacyVersions, diagramPath, diagramTitle, renameDiagramTickets, relativeDate, mapFiles, gitHash, commitMessage, sourceHash });
 });

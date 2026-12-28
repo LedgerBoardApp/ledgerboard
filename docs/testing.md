@@ -13,7 +13,7 @@ changes.** If a change genuinely cannot be tested, the pull request has to say w
 | Unit | The Markdown domain model: parsing, serializing, validation, moves, history, analytics | `test/unit/` | `npm run test:unit` | `unit-tests` |
 | Tooling | The repository's own automation cannot silently regress: workflows, scripts, exception registers | `test/tooling/` | `npm run test:tooling` | `unit-tests` |
 | Webview | The rendered board a user actually clicks: rendering, editing, drag and drop, filtering, error recovery, accessibility, responsiveness and Linux visual baselines | `test/webview/specs/` | `npm run test:webview` | `webview-tests` |
-| Browser compatibility | The standalone board smoke journeys in Playwright-patched Firefox and WebKit; not VS Code Electron | `test/webview/specs/smoke.spec.mjs` | `npm run test:browser-compatibility` | `browser-compatibility` |
+| Browser compatibility | Standalone board journeys and file/drag regressions in Playwright-patched Firefox and WebKit; not VS Code Electron | `test/webview/specs/smoke.spec.mjs`, `test/webview/specs/browser-compat.spec.mjs` | `npm run test:browser-compatibility` | `browser-compatibility` |
 | Integration | The extension inside a real VS Code host: activation, commands, the file system, watchers, stale-write rejection | `src/test/` | `npm run test:integration` | `integration-tests` |
 | Packaging | The VSIX a user installs contains exactly what it should | `test/packaging/` | `npm run test:packaging` | `packaging` |
 | VS Code UI smoke | The exact installed packaging-job VSIX works through the editor UI, with real disk writes and watcher refreshes | `src/ui-test/` | `npm run test:vscode-ui` | `vscode-ui-smoke` |
@@ -39,15 +39,17 @@ the full default suite and these dedicated Chromium projects:
 | `chromium-smoke-1920-light` | 1920x1080 | Light |
 | `chromium-smoke-1920-dark` | 1920x1080 | Dark |
 
-Each project runs only `test/webview/specs/smoke.spec.mjs`. It loads the deterministic harness
+Each project runs `test/webview/specs/smoke.spec.mjs`. It loads the deterministic harness
 board; creates, edits and moves a ticket; checks saved `BOARD.md` and `KANBAN-HISTORY.md`; reloads
 the board through its action menu and reopens the ticket; and exercises search, combined filters
 and analytics overview/detail drilldowns without changing persisted files. The matrix uses the
 Desktop Chrome device with explicit viewport sizes, not mobile emulation; the responsive board UI
 still adapts to narrow widths. The harness mirrors the VS Code host's light/dark body classes so
 the board's theme styles are exercised, not only the browser media preference.
+Only `chromium-smoke-1280-light` also runs `test/webview/specs/browser-compat.spec.mjs`; its
+cross-browser file, drag and gallery controls run once in Chromium, not in every viewport.
 
-`chromium-dark` runs the other specs except responsive and visual baselines; `chromium-light`
+`chromium-dark` runs the other specs except responsive, smoke, browser compatibility and visual baselines; `chromium-light`
 still runs only rendering and label colors; `chromium-narrow` still runs only responsive at
 620x900; `chromium-visual` runs only the Linux visual baselines. The default suite does not run
 Firefox or WebKit. Run `npx playwright test --project='chromium-smoke-*'` for just the Chromium
@@ -77,13 +79,17 @@ does not move its cards at 1280, 1024, and 390 pixels.
 ## Standalone browser compatibility and accessibility
 
 `firefox-smoke` (Desktop Firefox) and `webkit-smoke` (Desktop Safari) are opt-in Playwright
-projects; they run only `test/webview/specs/smoke.spec.mjs`, once per engine at 1280x720 with
-the light theme. They are Playwright-patched engines, not an installed Firefox or branded Safari,
-and they exercise the standalone harness rather than VS Code Electron. The separate Ubuntu
+projects; they run `test/webview/specs/smoke.spec.mjs` and `test/webview/specs/browser-compat.spec.mjs`
+once per engine at 1280x720 with the light theme. They also run `project-onedrive.spec.mjs` and
+`first-paint.spec.mjs` for standalone recovery and first paint. They are Playwright-patched
+engines, not an installed Firefox or branded Safari, and they exercise the standalone harness
+rather than VS Code Electron. The separate Ubuntu
 `browser-compatibility` job installs both engines and their system dependencies; if hosted setup
-fails, it retries the same smoke selection in the matching
+fails, it retries the same selection in the matching
 `mcr.microsoft.com/playwright:v1.66.0-noble` image as a non-root user with Node 22. It never runs
 the full Chromium suite or the Linux visual baselines.
+The OneDrive ticket collision spec holds an editor save through a cloud rename and checks that
+both tickets and the linked diagram's new shape survive.
 
 ```sh
 npx playwright install --with-deps firefox webkit
@@ -93,7 +99,7 @@ npx playwright test test/webview/specs/accessibility.spec.mjs --project=chromium
 npx playwright test test/webview/specs/pages-production.spec.mjs test/webview/specs/press.spec.mjs --project=chromium-dark
 ```
 
-`npm run test:browser-compatibility` installs the two binaries and runs just their smoke tests.
+`npm run test:browser-compatibility` installs the two binaries and runs their selected specs.
 It is part of `test:all` and `preflight`; the raw default `npx playwright test` remains
 Chromium-only. The accessibility spec uses `@axe-core/playwright` to scan the rendered board,
 ticket panel, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1

@@ -372,9 +372,14 @@
     };
   }
 
+  function bundleFile(value) {
+    return typeof value === "string" ? BOARD_FILES.find((file) => file.toLowerCase() === value.toLowerCase()) || null : null;
+  }
+
   function troubleFile(error, fileName) {
     if (!error || typeof error !== "object") return error;
-    if (!error.fileName) error.fileName = fileName;
+    if (!bundleFile(error.fileName)) error.fileName = fileName;
+    else error.fileName = bundleFile(error.fileName);
     if (error.line === undefined && error.fileName === fileName) {
       const match = error.message?.match(/\bline (\d+)\b/i);
       if (match) error.line = Number(match[1]);
@@ -396,7 +401,7 @@
     const lower = message.toLowerCase();
     const lineMatch = message.match(/\bline (\d+)\b/i);
     let line = Number.isInteger(data.line) ? data.line : lineMatch ? Number(lineMatch[1]) : null;
-    let file = data.fileName || (lower.includes("kanban-config.md") ? BOARD_FILES[1]
+    let file = bundleFile(data.fileName) || (lower.includes("kanban-config.md") ? BOARD_FILES[1]
       : lower.includes("kanban-history.md") || /history (?:event|json)/i.test(message) ? BOARD_FILES[2] : BOARD_FILES[0]);
     let title = `${file} has a mistake`;
     let copy = "Correct the file in a text editor and try again. Nothing was changed.";
@@ -413,14 +418,14 @@
       title = `${file} has an open Git conflict${line ? ` in line ${line}` : ""}`;
       copy = "Two versions of the same place stand in the file. Keep the lines you want, delete the ones that start with <<<<<<<, ======= and >>>>>>>, and try again. Nothing was changed.";
     } else if (data.code === "duplicate-import-file" || /appears more than once in the selected import/i.test(message)) {
-      file = data.fileName || message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0] || file;
+      file = bundleFile(data.fileName) || bundleFile(message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0]) || file;
       title = `${file} was selected twice`;
       copy = `${file} was selected more than once. Choose it only once, then try again. Nothing was changed.`;
     } else if (data.code === "empty-import" || /no Markdown files were selected for import/i.test(message)) {
       title = "No board files were selected";
       copy = "Choose BOARD.md, KANBAN-CONFIG.md and KANBAN-HISTORY.md, then try again. Nothing was changed.";
     } else if (data.code === "missing-bundle-file" || /(?:missing|not found|could not find|does not exist)/i.test(message) && /(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i.test(message)) {
-      file = data.fileName || message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0] || BOARD_FILES[0];
+      file = bundleFile(data.fileName) || bundleFile(message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0]) || BOARD_FILES[0];
       title = `${file} is missing${data.folderName ? ` from ${data.folderName}` : ""}`;
       const others = Array.isArray(data.folderFiles) ? data.folderFiles.filter((item) => item.name !== file) : [];
       const listed = Array.isArray(data.folderFiles) ? [] : [...new Set(message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/gi) || [])];
@@ -508,7 +513,7 @@
     } else if (/fenced json|syntaxerror|json|double-quoted|expected property|unexpected token/i.test(message) && file === BOARD_FILES[1]) {
       copy = data.code === "missing-config-comma" ? "A comma is missing at the end of this line. Add it and try again. Nothing was changed."
         : "The columns, people and labels of the board are in that file. Correct it in a text editor and try again. Nothing was changed.";
-      const json = message.match(/\(line (\d+) column (\d+)\)/i);
+      const json = message.match(/\bline (\d+) column (\d+)\b/i);
       if (json && typeof source === "string" && !Number.isInteger(data.line)) {
         const fence = source.match(/^```json[^\S\n]*\r?$/im);
         if (fence) line = source.slice(0, fence.index + fence[0].length).split(/\r?\n/).length + Number(json[1]);
@@ -3618,6 +3623,25 @@
     return analyzeConfigSource(markdown).config;
   }
 
+  function missingConfigComma(json) {
+    // WebKit can report only "Expected '}'" and a script line, not a JSON location.
+    const lines = json.split(/\r?\n/);
+    const candidates = [];
+    let previous = -1;
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index].trim();
+      if (!line) continue;
+      if (previous >= 0 && /[}\]"0-9]$|\b(?:true|false|null)$/.test(lines[previous].trim())
+          && /^"(?:\\.|[^"\\])*"\s*:/.test(line)) candidates.push(previous);
+      previous = index;
+    }
+    if (!candidates.length) return null;
+    const fixed = lines.slice();
+    for (const index of candidates) fixed[index] = fixed[index].replace(/\s*$/, ",$&");
+    try { JSON.parse(fixed.join("\n")); } catch { return null; }
+    return candidates[0];
+  }
+
   function parseConfigJson(markdown) {
     if (typeof markdown !== "string") {
       throw new TypeError("Configuration content must be a string.");
@@ -3628,7 +3652,8 @@
     }
     try { return JSON.parse(match[1]); }
     catch (error) {
-      const location = error.message.match(/\(line (\d+) column (\d+)\)/i);
+      if (error.line !== undefined) error.line = undefined;
+      const location = error.message.match(/\bline (\d+) column (\d+)\b/i);
       if (location) {
         const start = markdown.slice(0, match.index + match[0].indexOf(match[1])).split(/\r?\n/).length - 1;
         error.line = start + Number(location[1]);
@@ -3640,8 +3665,16 @@
           error.code = "missing-config-comma";
         }
       } else {
+        if (/expected .*[,}]|expected .*after property value/i.test(error.message)) {
+          const comma = missingConfigComma(match[1]);
+          if (comma !== null) {
+            const start = markdown.slice(0, match.index + match[0].indexOf(match[1])).split(/\r?\n/).length - 1;
+            error.line = start + comma + 1;
+            error.code = "missing-config-comma";
+          }
+        }
         const unexpected = error.message.match(/Unexpected token '([^']+)',\s*([\s\S]*) is not valid JSON/i);
-        if (unexpected) {
+        if (unexpected && error.line === undefined) {
           const jsonLines = match[1].split(/\r?\n/);
           const excerpt = unexpected[2].replace(/^["']|["']$/g, "").replace(/^\.\.\.|\.\.\.$/g, "");
           const parts = excerpt.split(/\r?\n/).map((part) => part.replace(/^["']|["']$/g, "").trim())
@@ -4067,6 +4100,7 @@
     analyzeBoardSource,
     appendHistory,
     boardTrouble,
+    bundleFile,
     buildAnalytics,
     buildAnalyticsOverview,
     createCard,

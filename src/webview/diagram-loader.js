@@ -198,6 +198,14 @@
     return root.LedgerBoardGoogleDrive;
   }
 
+  function loadProjectFiles() {
+    if (root.LedgerBoardProjectFiles) return root.LedgerBoardProjectFiles;
+    const source = document.getElementById("ledgerboardProjectFilesScript")?.content.querySelector("script");
+    if (!source || !nonce) throw new Error("Project files could not be opened. Reload LedgerBoard and try again.");
+    activate(source);
+    return root.LedgerBoardProjectFiles;
+  }
+
   function loadTreeRules() {
     if (root.LedgerBoardDiagramTreeRules) return root.LedgerBoardDiagramTreeRules;
     const source = document.getElementById("ledgerboardDiagramScripts")?.content.querySelector('script[data-ledgerboard-module="diagram-tree-rules"]');
@@ -293,5 +301,5 @@
     return root.LedgerBoardDiagram;
   }
 
-  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadGoogleDrive, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
+  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadGoogleDrive, loadProjectFiles, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
 })(window);

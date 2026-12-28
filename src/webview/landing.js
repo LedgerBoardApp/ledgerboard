@@ -19,7 +19,7 @@
   }
   function copy(value) { return structuredClone(value); }
 
-  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openSavedFolder, openProject, importFiles, newDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openSavedFolder, openProject, newDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
     const doc = root.document;
     const byId = (id) => doc.getElementById(id);
     const body = doc.body;
@@ -586,6 +586,7 @@
       if (autoplay !== null) return;
       autoplay = root.setTimeout(() => {
         autoplay = null;
+        if (body.dataset.fileDrop) { stopAutoplay(); return; }
         if (touched || root.matchMedia?.("(prefers-reduced-motion: reduce)").matches || getView() !== "home" || doc.hidden) return;
         played = true;
         stage.dataset.played = "true";
@@ -668,18 +669,12 @@
     });
     byId("startBuildButton").addEventListener("click", () => { closeGuide(); about({ currentTarget: byId("landingGuideButton") }); });
     byId("tourBuildButton").addEventListener("click", (event) => about(event));
-    home.addEventListener("dragover", (event) => {
-      if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) event.preventDefault();
-    });
-    home.addEventListener("drop", (event) => {
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (!files.length) return;
-      event.preventDefault();
-      enterBoard();
-      importFiles(files);
-    });
     doc.addEventListener("pointerdown", () => { if (getView() === "home") stopAutoplay(); }, { capture: true });
     doc.addEventListener("keydown", () => { if (getView() === "home") stopAutoplay(); }, { capture: true });
+    root.addEventListener("dragenter", (event) => {
+      const transfer = event.dataTransfer;
+      if (getView() === "home" && (Array.from(transfer?.types ?? []).some((type) => type.toLowerCase() === "files") || transfer?.files?.length)) stopAutoplay();
+    }, { capture: true });
     root.addEventListener("wheel", () => { if (getView() === "home") stopAutoplay(); }, { passive: true });
     doc.addEventListener("visibilitychange", () => { if (!doc.hidden && getView() === "home") scheduleAutoplay(); });
     root.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (event) => { if (event.matches) stopAutoplay(); });

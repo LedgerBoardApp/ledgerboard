@@ -1604,6 +1604,7 @@
 
     let ghostRef = null;
     let ghostPoint = null;
+    let ghostDetails = null;
     function renderGhost() {
       ghost.replaceChildren();
       const match = findMarkData();
@@ -3417,8 +3418,9 @@
       return clientToWorld(event.clientX, event.clientY);
     }
 
-    function setDragGhost(ref) {
+    function setDragGhost(ref, details = null) {
       const next = typeof ref === "string" && ref ? ref : null;
+      ghostDetails = next ? details : null;
       if (next === ghostRef && (next || !ghostPoint)) return;
       ghostRef = next;
       if (!next) {
@@ -3486,8 +3488,8 @@
       const point = dropPoint(event) ?? viewCentre();
       const ref = event.dataTransfer?.getData(MIME) || ghostRef;
       const text = kind === "text" ? event.dataTransfer?.getData("text/plain") ?? "" : "";
-      const name = event.dataTransfer?.getData(MIME_NAME);
-      const key = event.dataTransfer?.getData(MIME_KEY);
+      const name = event.dataTransfer?.getData(MIME_NAME) || ghostDetails?.text;
+      const key = event.dataTransfer?.getData(MIME_KEY) || ghostDetails?.remember;
       clearDrop();
       setDragGhost(null);
       const reason = layerBlock();
@@ -5174,6 +5176,7 @@
     listen(mini.canvas, "lostpointercapture", onMinimapEnd);
     listen(mini.canvas, "keydown", onMinimapKey);
     listen(miniClose, "click", () => toggleMinimap());
+    listen(dropZone, "dragenter", onDragOver);
     listen(dropZone, "dragover", onDragOver);
     listen(dropZone, "dragleave", onDragLeave);
     listen(dropZone, "drop", onDrop);

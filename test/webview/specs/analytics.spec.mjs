@@ -537,7 +537,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
   });
 
-  test('clears a detailed selection across same-name imported bundles and drafts', async ({ page }) => {
+  test('clears a detailed selection across same-name browser projects and drafts', async ({ page }) => {
     await openBoard(page);
     await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
@@ -546,7 +546,8 @@ test.describe('analytics view', () => {
       const harness = window.ledgerboardHarness;
       window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
         rootName: 'harness',
-        storageMode: 'imported',
+        storageMode: 'draft',
+        project: { id: 'first', name: 'harness', kind: 'board', persistent: true },
         boardSource: harness.boardSource().replace('Ship assignment history', 'Imported replacement'),
         configSource: harness.configSource(),
         historySource: harness.historySource(),
@@ -562,7 +563,8 @@ test.describe('analytics view', () => {
       const harness = window.ledgerboardHarness;
       window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
         rootName: 'harness',
-        storageMode: 'imported',
+        storageMode: 'draft',
+        project: { id: 'second', name: 'harness', kind: 'board', persistent: true },
         boardSource: harness.boardSource().replace('Ship assignment history', 'Second imported replacement'),
         configSource: harness.configSource(),
         historySource: harness.historySource(),

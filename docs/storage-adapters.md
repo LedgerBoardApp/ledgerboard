@@ -84,8 +84,8 @@ the host rereads before each write and aborts if the reviewed state no longer ma
 can rebase a safe automatic save a bounded number of times if another edit arrives before a write.
 It never retries an ambiguous partial write. A genuine conflict excludes only its affected field
 from an automatic save, retaining that local value for an explicit decision. History rewrites or
-truncations and broken references stop the save. Imported bundles use the same validation and
-autosave only in tab memory; explicit export remains necessary. An explicit manual save can still
+truncations and broken references stop the save. Opened browser projects use the same validation
+and save into their working copy; explicit export is available but not required for persistence. An explicit manual save can still
 open a comparison for unchanged storage, and provider adapters retain their own reviewed rules.
 
 When independent writes cannot be atomic, the shared commit logic records the verified prefix and
@@ -123,7 +123,8 @@ account identifiers. Offline edits stay pending; a pending status does not mean 
 A reread is not an atomic compare-and-write. Even after review, non-cooperating applications can
 change files between a reread and replacement. Absolute stale-write prevention requires a
 provider-supported conditional write or transaction. VS Code and browser folder adapters do not
-offer that guarantee. Imported bundles are in-memory only and require an explicit export.
+offer that guarantee. Browser project copies save locally in IndexedDB when available; if it is
+refused, the host reports that the copy is only in memory and offers an export.
 
 ## Existing reference adapters
 
@@ -132,8 +133,7 @@ offer that guarantee. Imported bundles are in-memory only and require an explici
 | VS Code | `vscode-workspace` | Uses workspace URIs and the extension file watcher. It persists workspace directories and detects external changes, but has no provider revisions, offline queue, deletion, or multi-file transaction. `BoardDiscovery` owns discovery; `BoardRepository` owns validation and file commits. The browser receives only the serializable descriptor. |
 | Standalone browser folder | `browser-folder` | Uses File System Access API handles. IndexedDB can remember the handle and unanswered field values when the browser supports and successfully stores them; a persistence failure changes the reported capability. It detects external changes by polling file metadata about once a second while the tab is visible, and has no revisions, queue, deletion, or multi-file transaction. The browser owns permission requests and handle storage. |
 | Standalone browser draft | `browser-draft` | Keeps a new valid bundle only in current-tab JavaScript memory; it cannot persist a directory, watch a source, queue, delete, or commit a provider transaction. Edits autosave in memory, and ZIP export is explicit. **Save to folder** checks all three filenames before creation, never overwrites existing files, and reads back exact content and bundle validation before adopting direct folder storage. Cancel or failure preserves the draft; a partial failure reports left-behind files without claiming folder success. |
-| Standalone browser import | `browser-import` | Keeps the complete validated bundle only in current-tab JavaScript memory. It cannot persist a directory, watch a source, queue, delete, or commit a provider transaction. Export creates the complete local ZIP; download and replacement are explicit user actions. |
-| Standalone browser project | `browser-project` | Keeps the whole project in IndexedDB and can save it to OneDrive. The working copy stores the board, history, settings, diagrams, packs and links together; sync uses per-file ETags and a shared provider interface. Microsoft Graph has no three-file transaction, so the working copy owns atomic local saves. Tokens exist only in current-tab memory. See [OneDrive storage](onedrive-storage.md). |
+| Standalone browser project | `browser-project` | Keeps the whole project in IndexedDB and can save it to OneDrive or GitHub. Picked files and ZIP copies become separate projects in this browser. The working copy stores the board, history, settings, diagrams, packs and links together; sync uses per-file revisions and a shared provider interface. Microsoft Graph has no three-file transaction, so the working copy owns atomic local saves. Tokens exist only in current-tab memory or in the reviewed GitHub broker. See [OneDrive storage](onedrive-storage.md). |
 | Google Drive app data | `google-drive-appdata` | Opt-in Drive v3 connector for the hidden app-data folder using `drive.appdata`. It supports deterministic creation, read, and export, but blocks replacement because Drive revisions are not a documented conditional-write guarantee for app-data uploads. OAuth secrets belong to a separate broker. See [Google Drive storage](google-drive-storage.md). |
 
 These adapters are capability-specific wiring around the shared contract. A future provider should
@@ -146,7 +146,6 @@ for its unique permissions or recovery states.
 | --- | --- | --- |
 | `vscode-workspace` | VS Code owns workspace and filesystem-provider access. LedgerBoard reads and writes the selected workspace files. | The adapter never asks for or serializes tokens. Remote filesystem credentials remain owned by VS Code or its provider extension. |
 | `browser-folder` | The browser owns the user-granted File System Access permission and serialized directory handle. | IndexedDB stores the handle and, only while a question waits, the values in both places and the field's original value. It never stores an entire board, history, parsed model, account identifier or credential for a folder. |
-| `browser-import` | No provider credential exists. The user owns the selected local files and downloaded archive. | Markdown and ZIP bytes stay in current-tab memory until explicit export or tab close. |
 | `browser-project` | Microsoft identity owns the account chooser, authorization grant, and token issuance. The connector owns only a current-tab access token for the explicit session. | The working copy stores project data and revisions locally. Tokens, account details and per-file provider IDs never enter Markdown, history, analytics, domain models, logs, or public configuration. |
 | `google-drive-appdata` | A separately reviewed token broker owns the OAuth client secret and any long-lived Google refresh token. The connector owns only a short-lived current-tab access token. | Client secrets, account identifiers, broker sessions, item IDs, and revisions never enter Markdown, history, analytics, domain models, logs, or public configuration. The Pages build strips this board connector; separate diagram opt-in uses reviewed provider origins. |
 | Future cloud/provider adapter | The provider integration owns OAuth or API credentials in its separate reviewed authentication flow. | Tokens and account IDs must stay in that adapter's credential store and never enter targets, domain state, save payloads, history, or Markdown. Provider-specific scopes, retention, revocation, and incident handling require separate review. |

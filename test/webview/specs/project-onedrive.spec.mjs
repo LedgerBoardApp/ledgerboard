@@ -650,8 +650,10 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await page.goto('/?standalone=1');
   await page.locator('#landingOpenMenuButton').click();
   const chooser = await page.evaluate(() => typeof window.showDirectoryPicker === 'function');
-  await expect(page.locator('#projectPlaceComputer span')).toHaveText(chooser ? 'Pick the folder it is in.' : 'Works in Chrome and Edge.');
-  await expect(page.locator('#projectPlaceComputer small')).toHaveText(chooser ? 'Any folder' : 'Works in Chrome and Edge');
+  await expect(page.locator('#projectPlaceComputer span')).toHaveText(chooser ? 'Pick the folder it is in.' : 'Pick a ZIP copy or the files of a project. It becomes a copy in this browser.');
+  await expect(page.locator('#projectPlaceComputer small')).toHaveText(chooser ? 'Any folder' : 'No account needed');
+  if (chooser) await expect(page.locator('#projectPlaceZipRow')).toBeVisible();
+  else await expect(page.locator('#projectPlaceZipRow')).toBeHidden();
   await expect(page.locator('#projectPlaceOneDrive span')).toHaveText('Sign in to see your projects.');
   await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
   await expect(page.locator('#projectPlaceGithub span')).toHaveText('Sign in and pick a repository.');
@@ -2232,7 +2234,24 @@ test('a concurrent ticket number keeps both and an open panel follows the local 
   await newBoard(page);
   await choose(page, 'Two computers');
   await saved(page, appFile('Two computers'));
-  await page.evaluate(() => { window.__baseBoard = window.__projectDrive.files()['Apps/LedgerBoard/Two computers/BOARD.md']; window.__projectDrive.offline(true); });
+  await page.evaluate(() => {
+    window.__baseBoard = window.__projectDrive.files()['Apps/LedgerBoard/Two computers/BOARD.md'];
+    window.__projectDrive.offline(true);
+    let release;
+    // Hold an editor save until the cloud has renumbered its ticket.
+    window.__diagramSaveGate = new Promise((resolve) => { release = resolve; });
+    window.__releaseDiagramSave = () => release();
+    const host = window.acquireVsCodeApi();
+    const post = host.postMessage;
+    host.postMessage = (message) => {
+      if (message?.type === 'diagramSave' && message.source.includes('My linked drawing') && !window.__diagramSaveStarted) {
+        window.__diagramSaveStarted = true;
+        void window.__diagramSaveGate.then(() => post(message));
+        return;
+      }
+      return post(message);
+    };
+  });
   await quickAdd(page, 'Mine');
   await expect.poll(() => page.evaluate(async () => {
     const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
@@ -2246,6 +2265,7 @@ test('a concurrent ticket number keeps both and an open panel follows the local 
   await page.keyboard.press('Enter');
   await expect(page.locator('#cardDialog')).toBeVisible();
   await page.locator('#cardTitle').fill('Still typing');
+  await expect.poll(() => page.evaluate(() => Boolean(window.__diagramSaveStarted))).toBe(true);
   await page.evaluate(() => {
     const drive = window.__projectDrive;
     const path = 'Apps/LedgerBoard/Two computers/BOARD.md';
@@ -2260,10 +2280,14 @@ test('a concurrent ticket number keeps both and an open panel follows the local 
   await expect(page.locator('#toastRegion')).toContainText('AO-001 was already taken. Yours is AO-002 now.');
   await expect(page.locator('#cardId')).toHaveValue('AO-002');
   await expect(page.locator('#cardTitle')).toHaveValue('Still typing');
+  await page.evaluate(() => window.__releaseDiagramSave());
   await page.locator('#cardDialog [data-close-dialog]').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Theirs');
   await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Still typing');
+  await expect.poll(() => page.evaluate(() => Object.entries(window.__projectDrive.files()).find(([path]) => path.endsWith('.ledgerdraw'))?.[1])).toContain('My linked drawing');
   await expect.poll(() => page.evaluate(() => Object.entries(window.__projectDrive.files()).find(([path]) => path.endsWith('.ledgerdraw'))?.[1])).toContain('"tickets":["AO-002"]');
+  await expect.poll(() => page.evaluate(() => window.LedgerBoardStudio.store.getState().document.tickets)).toEqual(['AO-002']);
+  await expect.poll(() => page.evaluate(() => window.LedgerBoardStudio.store.getState().externalChange)).toBeNull();
   await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-002"]) .card-linked-action')).toBeVisible();
   await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action')).toHaveCount(0);
 });
@@ -2501,7 +2525,6 @@ test('a browser without a folder chooser offers Download a copy in the place dia
   await newBoard(page);
   await quickAdd(page, 'Download this ticket');
   await page.locator('#draftSaveShortcut').click();
-  await expect(page.locator('#projectPlaceComputer')).toContainText('Works in Chrome and Edge');
   await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
   const download = page.waitForEvent('download');
   await page.locator('#projectPlaceComputer').click();

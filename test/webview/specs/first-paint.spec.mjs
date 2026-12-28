@@ -7,6 +7,7 @@ import { createGzip, constants } from 'node:zlib';
 
 import { expect, test } from '@playwright/test';
 
+import { makeZip } from '../../fixtures/project-files.js';
 import { createBundle } from '../harness/bundle.mjs';
 import { quickAdd, saveNow } from './helpers.mjs';
 
@@ -1101,6 +1102,7 @@ for (const [id, target] of [['startNewBoardButton', '#draftBoardHeading'], ['sta
         await expect(page.locator('#projectPlaceDialog')).toBeVisible();
         await expect(page.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
         await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
+        await expect(page.locator('#projectPlaceZipRow')).toBeVisible();
         await expect(page.locator('#projectPlaceOneDrive')).toContainText('Sign in to see your projects.');
         await expect(page.locator('#projectPlaceGithub')).toContainText('Sign in and pick a repository.');
       }
@@ -1205,6 +1207,35 @@ test('an early folder action leaves a fresh press when the browser refuses a del
     await page.locator('#projectPlaceComputer').click();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(2);
   } finally { await fixture.close(); }
+});
+
+test('an early file drop is taken before the app script on Home, the board and diagrams', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Chromium matrix covers the held startup script.');
+  const bundle = createBundle(model);
+  const archive = [...makeZip([
+    { name: 'BOARD.md', source: bundle.boardSource },
+    { name: 'KANBAN-CONFIG.md', source: bundle.configSource },
+    { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+  ])];
+  for (const route of ['', '#board', '#diagrams']) {
+    const fixture = await split({ app: true });
+    try {
+      await held(page, fixture, route);
+      expect(await page.evaluate((archive) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([new Uint8Array(archive)], 'early.zip', { type: 'application/zip' }));
+        return ['dragenter', 'dragover', 'drop'].map((type) => {
+          const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer });
+          document.body.dispatchEvent(event);
+          return event.defaultPrevented;
+        });
+      }, archive)).toEqual([true, true, true]);
+      await expect(page.locator('body')).not.toHaveAttribute('data-entry-ready');
+      fixture.release();
+      await expect(page.locator('.kanban-card')).toHaveCount(6);
+      await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+    } finally { await fixture.close(); }
+  }
 });
 
 test('the editor waiting state uses its own theme and never shows the site or a routine toast', async ({ page, browserName }) => {

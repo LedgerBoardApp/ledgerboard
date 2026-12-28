@@ -598,6 +598,52 @@ async function recoveryComputer(indexed = null, place = 'onedrive', options = {}
   return { store, record, base, sync, provider };
 }
 
+async function numberClash(before) {
+  const state = await recoveryComputer();
+  const { store, record, base, sync } = state;
+  const first = raceBundle([['AO-001', 'T5']]);
+  await sync.save(record.id, { ...raceSave(base, first.boardSource), version: 0, saveId: 'first', owner: 'A' });
+  const stored = await raceStored(store, record.id);
+  const version = (await store.list(record.id))[0].version;
+  await before?.(state);
+  const second = raceBundle([['AO-001', 'T7b']]);
+  const result = await sync.save(record.id, { ...raceSave(base, second.boardSource), version: 0, saveId: 'second', owner: 'B' });
+  return { ...state, stored, version, result };
+}
+
+test('a later edit from another tab does not overwrite a new ticket that took its provisional number', async () => {
+  const { store, record, sync, stored, version, result } = await numberClash();
+  assert.deepEqual(raceTitles(result.bundle.boardSource), ['T5', 'T7b']);
+  assert.deepEqual((await store.renames(record.id)).steps || [], []);
+  const edited = stored.boardSource.replace('T5', 'T5x');
+  await sync.save(record.id, { ...raceSave(stored, edited), version, saveId: 'edit', owner: 'A' });
+  const current = await raceStored(store, record.id);
+  assert.deepEqual(model.parseBoard(current.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
+    [['AO-001', 'T5x'], ['AO-002', 'T7b']]);
+  assert.deepEqual(raceTitles(current.boardSource), ['T5x', 'T7b']);
+});
+
+test('a number clash leaves an open question on the stored ticket', async () => {
+  const question = { id: 'ticket:AO-001:title', scope: 'ticket', kind: 'field', field: 'title', ticketId: 'AO-001',
+    base: 'T5', local: 'T5', external: 'T5 theirs' };
+  const { store, record, result } = await numberClash(async (state) => {
+    await state.store.conflicts(state.record.id, { [question.id]: question });
+  });
+  assert.deepEqual(result.renames, { 'AO-001': 'AO-002' });
+  const questions = await store.conflicts(record.id);
+  assert.deepEqual(Object.keys(questions), [question.id]);
+  assert.equal(questions[question.id].ticketId, 'AO-001');
+  assert.equal(questions[question.id].local, 'T5');
+});
+
+test('a number clash leaves a linked drawing on the stored ticket', async () => {
+  const path = 'diagrams/Beds.ledgerdraw';
+  const source = '["ledgerdraw",2,{"id":"beds","tickets":["AO-001"],"title":"Beds"}]\n["page","p1","Page 1"]\n';
+  const { store, record } = await numberClash(async (state) => { await state.store.write(state.record.id, path, source); });
+  assert.equal(await store.read(record.id, path), source);
+  assert.deepEqual(JSON.parse((await store.read(record.id, path)).split('\n')[0])[2].tickets, ['AO-001']);
+});
+
 function recoveryNote(base, next, saveId = 'save-one', owner = 'this-tab') {
   return { base, boardSource: next.boardSource, configSource: next.configSource, historySource: next.historySource,
     version: 0, ...(saveId ? { saveId } : {}), owner };
@@ -2188,6 +2234,102 @@ test('a link sent in an earlier attempt follows a local renumbering but a receiv
   assert.deepEqual(JSON.parse(provider.files.get(mine).source).tickets, ['AO-002']);
   assert.equal((await store.revision(record.id, mine)).received, null);
   assert.equal((await store.revision(record.id, theirs)).received, received);
+});
+
+test('a stale diagram save follows a cloud ticket rename and keeps its new shapes', async () => {
+  const { store, record, provider, base } = await boardSetup();
+  const path = 'diagrams/mine.ledgerdraw';
+  const expected = '["ledgerdraw",2,{"id":"mine","title":"Mine","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  const next = `${expected}["s","one","rect",0,0,120,60,{}]\n`;
+  const notices = [];
+  const sync = trackedSync({ store, provider, delay: 60_000, locks: strictLocks(), merge: model.mergeBoardBundles, onRemote: (value) => notices.push(value) });
+  sync.place(record.id, 'onedrive');
+  await store.write(record.id, path, expected);
+  await sync.flush(record.id);
+  await store.write(record.id, board, ticket(base.boardSource, 'Mine', 'AO-001'));
+  provider.files.set(board, { source: ticket(base.boardSource, 'Theirs', 'AO-001'), revision: 'outside' });
+  await sync.renameTickets(record.id, { 'AO-001': 'AO-002' }, base, { diagrams: false });
+  await sync.check(record.id, { force: true });
+  assert.equal((await store.read(record.id, path)).includes('"AO-002"'), true);
+  const saved = await store.saveDiagram(record.id, path, next, expected);
+  assert.equal(saved.source, next.replace('AO-001', 'AO-002'));
+  assert.deepEqual(saved.renames, { 'AO-001': 'AO-002' });
+  assert.equal(await store.read(record.id, path), saved.source);
+  assert.ok(notices.some((value) => value.kind === 'ticket-renamed' && value.diagrams?.[path]?.['AO-001'] === 'AO-002'));
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(path).source, saved.source);
+});
+
+test('a stale diagram save does not overwrite a real external edit or move a received link', async () => {
+  const { store, record, provider, base } = await boardSetup();
+  const path = 'diagrams/theirs.ledgerdraw';
+  const expected = '["ledgerdraw",2,{"id":"theirs","title":"Theirs","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  const edit = `${expected}["s","remote","rect",0,0,120,60,{}]\n`;
+  const next = `${expected}["s","local","rect",0,0,120,60,{}]\n`;
+  const sync = trackedSync({ store, provider, delay: 60_000, locks: strictLocks(), merge: model.mergeBoardBundles });
+  sync.place(record.id, 'onedrive');
+  await store.accept(record.id, [{ path, source: expected, revision: 'received' }]);
+  provider.files.set(path, { source: expected, revision: 'received' });
+  await store.write(record.id, board, ticket(base.boardSource, 'Mine', 'AO-001'));
+  provider.files.set(board, { source: ticket(base.boardSource, 'Theirs', 'AO-001'), revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  assert.deepEqual(await store.saveDiagram(record.id, path, next, expected), { source: next, renames: {} });
+  assert.equal(await store.read(record.id, path), next);
+  await store.write(record.id, path, edit);
+  assert.equal(await store.saveDiagram(record.id, path, next, expected), null);
+  assert.equal(await store.read(record.id, path), edit);
+});
+
+test('a plain diagram save keeps its link and the cloud scan then moves it with the new shapes', async () => {
+  const { store, record, base, sync } = await boardSetup();
+  const path = 'diagrams/mine.ledgerdraw';
+  const expected = '["ledgerdraw",2,{"id":"mine","title":"Mine","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+  const next = `${expected}["s","one","rect",0,0,120,60,{}]\n`;
+  await store.write(record.id, path, expected);
+  await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-001': 'AO-002' } }));
+  await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-002': 'AO-003' } }));
+  const saved = await store.saveDiagram(record.id, path, next, expected);
+  assert.deepEqual(saved, { source: next, renames: {} });
+  assert.equal(await store.read(record.id, path), saved.source);
+  await sync.renameTickets(record.id, { 'AO-001': 'AO-003' }, base);
+  assert.equal(await store.read(record.id, path), next.replace('AO-001', 'AO-003'));
+});
+
+test('an old number step never moves a new link to that ticket, before or after upload', async () => {
+  for (const uploaded of [false, true]) {
+    const { store, record, sync, provider } = await boardSetup();
+    const path = 'diagrams/new.ledgerdraw';
+    const expected = '["ledgerdraw",2,{"id":"new","title":"New","tickets":["AO-001"]}]\n["page","p1","Page 1"]\n';
+    const first = `${expected}["s","one","rect",0,0,120,60,{}]\n`;
+    const second = `${first}["s","two","rect",10,10,120,60,{}]\n`;
+    await store.board(record.id, ({ bundle }) => ({ bundle, numbers: { 'AO-001': 'AO-002' } }));
+    await store.write(record.id, path, expected);
+    if (uploaded) await sync.flush(record.id);
+    assert.deepEqual(await store.saveDiagram(record.id, path, first, expected), { source: first, renames: {} });
+    assert.deepEqual(await store.saveDiagram(record.id, path, second, first), { source: second, renames: {} });
+    assert.equal(await store.read(record.id, path), second);
+    if (uploaded) {
+      await sync.flush(record.id);
+      assert.equal(provider.files.get(path).source, second);
+    }
+  }
+});
+
+test('a cloud rename reports only the ticket links moved in each drawing', async () => {
+  const { store, record, base } = await boardSetup();
+  const paths = ['diagrams/first.ledgerdraw', 'diagrams/second.ledgerdraw', 'diagrams/received.ledgerdraw'];
+  const source = (tickets) => `["ledgerdraw",2,{"id":"test","title":"Test","tickets":${JSON.stringify(tickets)}}]\n["page","p1","Page 1"]\n`;
+  const notices = [];
+  const sync = trackedSync({ store, delay: 60_000, onRemote: (value) => notices.push(value) });
+  await store.write(record.id, paths[0], source(['AO-001', 'AO-002']));
+  await store.write(record.id, paths[1], source(['AO-002']));
+  await store.accept(record.id, [{ path: paths[2], source: source(['AO-001']) }]);
+  await sync.renameTickets(record.id, { 'AO-001': 'AO-003', 'AO-002': 'AO-004' }, base);
+  assert.deepEqual(notices.at(-1).diagrams, {
+    [paths[0]]: { 'AO-001': 'AO-003', 'AO-002': 'AO-004' },
+    [paths[1]]: { 'AO-002': 'AO-004' },
+  });
+  assert.equal(await store.read(record.id, paths[2]), source(['AO-001']));
 });
 
 test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {

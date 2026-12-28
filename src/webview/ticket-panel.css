@@ -65,6 +65,9 @@
 .ticket-panel-diagram #cardDiagramChoose:hover { background: var(--violet-ink); border-color: var(--violet-ink); }
 .ticket-panel-diagram #cardDiagramDraw { color: var(--ink); background: var(--card); border-color: var(--line); }
 .ticket-panel-diagram #cardDiagramDraw:hover { background: var(--soft); }
+.ticket-panel-diagram #cardDiagramPick, .ticket-panel-diagram #cardDiagramPickChoice { min-height: 28px; width: auto; justify-self: start; padding: 2px 4px; color: var(--ink-2); background: transparent; border-color: transparent; font-size: 14px; }
+.ticket-panel-diagram #cardDiagramPick { margin-top: 4px; }
+.ticket-panel-diagram #cardDiagramPickChoice { grid-column: 1 / -1; }
 .ticket-panel-diagram #cardDiagramContent[data-state="unavailable"] #cardDiagramDraw { color: var(--on); background: var(--violet); border-color: var(--violet); }
 .ticket-panel-diagram #cardDiagramContent[data-state="unavailable"] #cardDiagramDraw:hover { background: var(--violet-ink); border-color: var(--violet-ink); }
 .ticket-panel-diagram #cardDiagramContent[data-state="linked"] .card-diagram-actions { display: contents; }

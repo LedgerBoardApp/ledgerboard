@@ -50,8 +50,9 @@ test('media contains one self-contained offline HTML application', () => {
   assert.match(html, /partial-save/);
   assert.match(html, /getFileHandle/);
   assert.match(html, /id="importBoardFilesInput"[^>]*multiple/);
-  assert.match(html, /id="importBoardFolderInput"[^>]*webkitdirectory/);
-  assert.match(html, /id="welcomeDropzone"/);
+  assert.doesNotMatch(html, /id="(?:importBoardFolderInput|welcomeDropzone|fallbackImportActions)"/);
+  assert.match(html, /id="projectPlaceInput"[^>]*multiple/);
+  assert.match(html, /id="cardDiagramInput"[^>]*accept="\.ledgerdraw,\.json"/);
   assert.match(html, /id="exportBundleButton"/);
   assert.match(html, /id="welcomeNewBoardButton"/);
   assert.doesNotMatch(html, /id="draftSaveDialog"/);
@@ -144,21 +145,28 @@ test('the generated webview does not inject HTML indentation into classic script
   for (const [name, start] of Object.entries({
     'board-model': 'function initBoardModel',
     'diagram-links': 'function metadata',
-    sample: 'function drawing',
+    sample: 'LedgerBoardSample',
+    'context-menu-position': 'function initContextMenuPosition',
+    press: 'function defineLedgerBoardPress',
+    'project-files': 'function defineProjectFiles',
+    'studio-tree': 'function defineStudioTree',
+    'studio-home': 'function defineStudioHome',
     standalone: 'function initializeStandaloneHost',
     landing: 'function defineLanding',
     app: 'function startKanbanApp',
   })) {
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
-    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = ['app', 'board-model', 'diagram-links', 'standalone'].includes(name);
+    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'context-menu-position', 'press', 'project-files', 'studio-tree', 'studio-home', 'standalone', 'landing'].includes(name);
+    const syntax = ['app', 'board-model', 'diagram-links', 'sample', 'context-menu-position', 'press', 'project-files', 'studio-tree', 'studio-home', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: ['app', 'standalone'].includes(name) ? 'inline' : 'none', minifyWhitespace: true,
-      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'standalone'].includes(name),
+      minifyIdentifiers: syntax,
       minifySyntax: syntax,
     }).code.trimEnd() : source;
-    const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name];
+    const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', 'context-menu-position': 'initContextMenuPosition',
+      press: 'defineLedgerBoardPress', 'project-files': 'defineProjectFiles', 'studio-tree': 'defineStudioTree',
+      'studio-home': 'defineStudioHome', standalone: 'initializeStandaloneHost' }[name];
     if (wrapper) {
       expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
         `(function ${wrapper}(`);
@@ -286,7 +294,12 @@ test('standalone storage never serializes board content for permission recovery'
   assert.match(standalone, /planBundleSave/);
   assert.match(standalone, /commitReviewedBundle/);
   assert.match(standalone, /serializeError/);
-  assert.match(standalone, /storageMode: draftBundle \? "draft" : "imported"/);
+  assert.match(standalone, /storageMode: "draft"/);
+  assert.match(standalone, /store\.create\(\{ name, kind: "board", active: false, incomplete: true/);
+  assert.match(standalone, /store\.update\(record\.id, \{ incomplete: false \}\)/);
+  assert.match(standalone, /store\.erase\(record\.id\)/);
+  assert.match(standalone, /filesAgain: message\.type === "importBoardFiles"/);
+  assert.doesNotMatch(standalone, /browser-import|importedBundle/);
   assert.match(standalone, /case "saveDraftToFolder":/);
   assert.match(standalone, /did not match after readback/);
 });
@@ -351,7 +364,7 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
   assert.match(documentation, /vscode-workspace/);
   assert.match(documentation, /browser-folder/);
   assert.match(documentation, /browser-draft/);
-  assert.match(documentation, /browser-import/);
+  assert.doesNotMatch(documentation, /browser-import/);
   assert.match(documentation, /browser-project/);
 });
 
@@ -464,7 +477,7 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /separate reviewed origin/);
   assert.match(privacy, /never receive a File System Access API handle/);
   assert.match(privacy, /Telemetry and product analytics remain disabled/);
-  assert.match(privacy, /fallback import workflow stores a validated bundle only in JavaScript memory/);
+  assert.match(privacy, /Opening a ZIP copy or selected project files creates a separate working copy in this browser/);
   assert.match(privacy, /Storage adapters/);
   assert.match(privacy, /Microsoft identity\/Graph\s+origins/);
   assert.match(privacy, /OneDrive storage/);
@@ -474,6 +487,6 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /Google Drive is not\s+offered on public Pages/);
   const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
   assert.match(browserSupport, /detects browser capabilities and secure context support/);
-  assert.match(browserSupport, /Import\/edit\/export fallback/);
+  assert.match(browserSupport, /Files and browser copies/);
   assert.match(browserSupport, /not live filesystem synchronization/);
 });
