@@ -1635,16 +1635,26 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
 
   await page.locator('#keepLocalButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeHidden();
   await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#appConfirmDialog')).toBeVisible();
   await page.locator('#appConfirmDialog').getByRole('button', { name: 'Close board' }).click();
-  await expect(page.locator('#kanbanBoard')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).toBeHidden();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Not connected');
   await chooseBoardFolder(page);
 
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Visible after reconnect');
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
   await expect(page.locator('#saveStateDetail')).toContainText('unfinished storage operation');
-  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  const detail = await page.locator('#saveStateDetail').textContent();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.visibilityState;
+  });
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#saveStateDetail')).toHaveText(detail);
   await page.locator('#retryReviewedButton').click();
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
   const reconnected = await page.evaluate(() => ({ ...window.__standaloneSources }));

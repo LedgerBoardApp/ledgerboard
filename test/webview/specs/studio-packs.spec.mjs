@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { authorizeDiagramFolder, installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
@@ -25,6 +26,8 @@ const archive = () => makeZip([
 const iconPack = () => shapePackFixture('azure-icons', { name: 'Azure icons', iconSet: { provider: 'azure' },
   categories: [{ id: 'security', name: 'Security' }], shapes: [{ id: 'key-vault', name: 'Key Vault', category: 'security',
     keywords: ['key', 'vault'], size: [112, 104], geometry: [{ svg: art, frame: { x: 0, y: 0, width: 'w', height: 'min(w,h*64/104)' } }] }] });
+const awsIconPack = () => shapePackFixture('aws-icons', { name: 'AWS icons', iconSet: { provider: 'aws' },
+  categories: [{ id: 'security', name: 'Security' }], shapes: [{ ...iconPack().shapes[0], id: 'secrets-manager', name: 'Secrets Manager' }] });
 
 async function shapes(page) {
   if (await palette(page).isVisible()) return;
@@ -58,6 +61,23 @@ function drawing(refs = ['network.box', 'other.box']) {
 }
 
 test.describe('Studio shape pack manager', () => {
+  test('the cloud invitation includes visible words in accessible names and gives Terms a 24px target', async ({ page }) => {
+    const errors = await openDiagrams(page);
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    const invitation = palette(page).locator('.studio-lib-cloud-actions');
+    await expect(invitation.getByRole('link', { name: /Download them.*Azure/i })).toBeVisible();
+    await expect(invitation.getByRole('button', { name: 'or a folder', exact: true })).toBeVisible();
+    const terms = invitation.locator('summary');
+    const box = await terms.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(24);
+    expect(box?.height).toBeGreaterThanOrEqual(24);
+    const violations = await new AxeBuilder({ page }).include('#studioLibraryPanel .studio-lib-cloud-actions')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(violations.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) }))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   test('adds an Azure ZIP in the app, places and shares just that icon, and exports its original art', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
     await treeItem(page, 'Quick').click();
@@ -91,6 +111,37 @@ test.describe('Studio shape pack manager', () => {
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.length)).toBe(1);
     const exported = await page.evaluate(() => window.ledgerboardHarness.diagramExports[0].source);
     expect(exported).toContain(`data:image/svg+xml;base64,${Buffer.from(art).toString('base64')}`);
+    expect(errors).toEqual([]);
+  });
+
+  test('browser storage refusal keeps a set usable for the visit and gives plain words', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      const open = window.IDBFactory.prototype.open;
+      window.IDBFactory.prototype.open = function (name, version) {
+        if (name === 'ledgerboard-diagram-icons') throw new window.DOMException('Encountered full disk while opening backing store', 'UnknownError');
+        return open.call(this, name, version);
+      };
+    });
+    await page.goto('/?standalone');
+    await page.locator('#landingOpenApp').click();
+    await page.locator('#startDiagramsLink').click();
+    await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+    await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
+    await expect(page.locator('#studioCanvas')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await shapes(page);
+    await palette(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await expect(palette(page).getByRole('tab', { name: 'Azure', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const chooser = page.waitForEvent('filechooser');
+    await palette(page).getByRole('button', { name: 'Add icons', exact: true }).click();
+    await (await chooser).setFiles({ name: 'azure.zip', mimeType: 'application/zip', buffer: archive() });
+    await expect(page.locator('#toastRegion')).toContainText('Added 1 Azure icon for now. This browser could not keep it, so add the ZIP again next time.');
+    await expect(page.locator('body')).not.toContainText('backing store');
+    await search(page).fill('Key Vault');
+    await palette(page).locator('[data-section="results"] [data-ref="azure-icons.key-vault"]').click();
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
@@ -182,7 +233,7 @@ test.describe('Studio shape pack manager', () => {
     await palette(page).getByRole('button', { name: 'Add icons', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('diagramIconOpen')?.provider)).toBe('azure');
     expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('diagramIconOpen')?.folder)).toBeUndefined();
-    await palette(page).getByRole('button', { name: 'Choose folder', exact: true }).click();
+    await palette(page).getByRole('button', { name: 'or a folder', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('diagramIconOpen')?.folder)).toBe(true);
     expect(errors).toEqual([]);
   });
@@ -215,10 +266,121 @@ test.describe('Studio shape pack manager', () => {
     await manager(page).getByRole('button', { name: 'Remove icons from this device: Azure icons' }).click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramIcons())).toEqual([]);
     await expect(manager(page)).toContainText('Shared in project');
+    await expect(manager(page).locator('[data-pack="azure-icons"]').getByRole('switch', { name: 'Show' })).toBeFocused();
     await expect(page.locator('#studioAnnouncer')).toContainText('Drawings are unchanged');
     await expect(page.locator('#studioScene image')).toHaveCount(1);
     expect(await page.evaluate(() => window.ledgerboardHarness.diagramPacks().map(entry => entry.name)))
       .toEqual(['azure-icons-key-vault.ledgerpack.json']);
+    expect(errors).toEqual([]);
+  });
+
+  test('removing device sets focuses the next row switch and never the next Remove', async ({ page }) => {
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate(({ azure, aws }) => {
+      window.ledgerboardHarness.seedDiagramIcons('azure', azure);
+      window.ledgerboardHarness.seedDiagramIcons('aws', aws);
+    }, { azure: iconPack(), aws: awsIconPack() }) });
+    await openManager(page);
+    const azure = manager(page).locator('[data-pack="azure-icons"]');
+    const awsRow = manager(page).locator('[data-pack="aws-icons"]');
+    await expect(azure.getByRole('switch', { name: 'Show' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(azure.getByRole('switch', { name: 'Show' })).toBeChecked();
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramIcons().map(([provider]) => provider))).toEqual(['azure', 'aws']);
+    await azure.getByRole('button', { name: 'Remove icons from this device: Azure icons' }).click();
+    await expect(awsRow.getByRole('switch', { name: 'Show' })).toBeFocused();
+    await expect(awsRow.getByRole('button', { name: 'Remove icons from this device: AWS icons' })).not.toBeFocused();
+    await awsRow.getByRole('button', { name: 'Remove icons from this device: AWS icons' }).click();
+    await expect(manager(page).locator('[data-pack="basic"]').getByRole('switch', { name: 'Show' })).toBeFocused();
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramIcons())).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('the first Show switch stays safe while device sets load and later focus is not stolen', async ({ page }) => {
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
+    await page.evaluate(() => {
+      const model = window.LedgerBoardDiagramAssets.loadIconStore();
+      const load = model.loadDeviceIconPacks;
+      window.LedgerBoardDiagram = { ...model, loadDeviceIconPacks: async (...args) => {
+        await new Promise(resolve => { window.__releaseIconLoad = resolve; });
+        return load(...args);
+      } };
+    });
+    await openManager(page);
+    await expect(manager(page).locator('[data-pack="basic"]').getByRole('switch', { name: 'Show' })).toBeFocused();
+    await expect.poll(() => page.evaluate(() => typeof window.__releaseIconLoad)).toBe('function');
+    await page.evaluate(() => window.__releaseIconLoad());
+    const azure = manager(page).locator('[data-pack="azure-icons"]').getByRole('switch', { name: 'Show' });
+    await expect(azure).toBeFocused();
+    await manager(page).getByRole('button', { name: 'Close' }).click();
+    await page.evaluate((pack) => {
+      window.ledgerboardHarness.seedDiagramIcons('aws', pack);
+      window.__releaseIconLoad = null;
+    }, awsIconPack());
+    await openManager(page);
+    await expect(azure).toBeFocused();
+    await expect.poll(() => page.evaluate(() => typeof window.__releaseIconLoad)).toBe('function');
+    const add = manager(page).getByRole('button', { name: 'Add pack…' });
+    await add.focus();
+    await page.evaluate(() => window.__releaseIconLoad());
+    await expect(manager(page).locator('[data-pack="aws-icons"]')).toBeVisible();
+    await expect(add).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('the manager focuses Close when no Show switch exists', async ({ page }) => {
+    const errors = await openDiagrams(page);
+    await page.evaluate(() => {
+      const model = {
+        state: () => ({ rootAvailable: true }),
+        builtIns: () => [],
+        entries: () => [],
+        subscribe: () => () => undefined,
+        request: async () => { window.__iconListRequested = true; return { ok: true, providers: [] }; },
+      };
+      window.LedgerBoardStudio.packsUi.open({ manager: model });
+    });
+    await expect.poll(() => page.evaluate(() => window.__iconListRequested)).toBe(true);
+    await expect(manager(page).getByRole('button', { name: 'Close' })).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('a failed device removal keeps the icons and says so without exposing the host error', async ({ page }) => {
+    const document = emptyDiagram();
+    document.pages.p1.objects = { s: { kind: 'shape', shape: 'azure-icons.key-vault', box: [0, 0, 112, 104] } };
+    document.pages.p1.order = ['s'];
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(document) }],
+      prepare: async () => page.evaluate((pack) => window.ledgerboardHarness.seedDiagramIcons('azure', pack), iconPack()) });
+    await treeItem(page, 'Quick').click();
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    await openManager(page);
+    await page.evaluate(() => window.ledgerboardHarness.queueDiagramFailure('diagramIconDelete', { message: 'Encountered full disk while opening backing store' }));
+    await manager(page).getByRole('button', { name: 'Remove icons from this device: Azure icons' }).click();
+    await expect(manager(page)).toContainText('The Azure icons could not be removed from this device. Try again.');
+    await expect(manager(page)).not.toContainText('backing store');
+    await expect(manager(page).locator('[data-pack="azure-icons"]')).toContainText('On this device');
+    await expect(page.locator('#studioScene image')).toHaveCount(1);
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramIcons().map(([provider]) => provider))).toEqual(['azure']);
+    expect(errors).toEqual([]);
+  });
+
+  test('added sets come before built-ins with a quiet Add pack and one guide line', async ({ page }) => {
+    const errors = await openDiagrams(page, { prepare: async () => page.evaluate(({ pack, source }) => {
+      window.ledgerboardHarness.seedDiagramIcons('azure', pack);
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'sample.ledgerpack.json', source }]);
+    }, { pack: iconPack(), source: source() }) });
+    await openManager(page);
+    const rows = manager(page).locator('.studio-pack-list > [data-pack]');
+    await expect(manager(page).locator('[data-pack="sample"]')).toBeVisible();
+    const ids = await rows.evaluateAll(entries => entries.map(entry => entry.dataset.pack));
+    expect(ids.slice(0, 2)).toEqual(['azure-icons', 'sample']);
+    expect(ids.indexOf('basic')).toBeGreaterThan(1);
+    await expect(manager(page).locator('[data-pack="azure-icons"]').getByRole('switch', { name: 'Show' })).toBeFocused();
+    await expect(manager(page)).toContainText('Removing a set never changes a drawing.');
+    await expect(manager(page).locator('.studio-pack-guide')).toHaveText('Add Azure, AWS and Google Cloud icons from their tabs. Guides: Azure, AWS, Google Cloud.');
+    await expect(manager(page).getByRole('link', { name: 'Google Cloud icon import guide' })).toBeVisible();
+    const add = manager(page).getByRole('button', { name: 'Add pack…' });
+    await expect(add).toHaveClass(/studio-btn--ghost/);
+    await expect(add).not.toHaveClass(/studio-btn--primary/);
     expect(errors).toEqual([]);
   });
 
@@ -347,7 +509,8 @@ test.describe('Studio shape pack manager', () => {
     const invalid = manager(page).locator('[data-pack="bad"]');
     await expect(invalid).toContainText('Invalid');
     await expect(invalid.locator('li')).toHaveCount(5);
-    await expect(page.getByRole('button', { name: 'Add pack…' })).toBeFocused();
+    await expect(manager(page).locator('[data-pack="basic"]').getByRole('switch', { name: 'Show' })).toBeFocused();
+    await page.getByRole('button', { name: 'Add pack…' }).focus();
     await page.evaluate((text) => window.ledgerboardHarness.queueDiagramPackOpen('sample.ledgerpack.json', text), source());
     await page.keyboard.press('Enter');
     const preview = page.getByRole('dialog', { name: 'Add shape pack' });
@@ -407,11 +570,12 @@ test.describe('Studio shape pack manager', () => {
     await row.getByRole('button', { name: 'Remove Pack network' }).click();
     await confirmation.getByRole('button', { name: 'Remove' }).click();
     await expect(row).toHaveCount(0);
+    await expect(manager(page).locator('[data-pack="basic"]').getByRole('switch', { name: 'Show' })).toBeFocused();
     await expect(page.locator('#studioScene [data-unknown-shape="network.box"] title')).toHaveText('Shape network.box is not available');
     expect(errors).toEqual([]);
   });
 
-  test('the Azure import guide appears only while no Azure icon pack is installed', async ({ page }) => {
+  test('the Azure import guide stays available when an Azure icon pack is installed', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
     await treeItem(page, 'Quick').click();
     await openManager(page);
@@ -420,7 +584,8 @@ test.describe('Studio shape pack manager', () => {
     await expect(guide).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/azure.md');
     await expect(guide).toHaveAttribute('target', '_blank');
     await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(manager(page)).toContainText('No Azure icon pack is installed');
+    await expect(manager(page)).not.toContainText('No Azure icon pack is installed');
+    await expect(manager(page)).toContainText('Add Azure, AWS and Google Cloud icons from their tabs. Guides: Azure, AWS, Google Cloud.');
     await guide.focus();
     await expect(guide).toBeFocused();
     await expect(manager(page).locator('[data-pack="azure-groups"]')).toContainText('Built-in');
@@ -436,10 +601,10 @@ test.describe('Studio shape pack manager', () => {
       window.ledgerboardHarness.signalDiagramTreeChange();
     }, source('azure-networking'));
     await expect(manager(page).locator('[data-pack="azure-networking"]')).toContainText('Installed');
-    await expect(guide).toHaveCount(0);
-    await expect(manager(page).getByRole('button', { name: 'Add pack…' })).toBeFocused();
+    await expect(guide).toBeVisible();
+    await expect(guide).toBeFocused();
     await manager(page).locator('[data-pack="azure-networking"]').getByRole('switch').uncheck();
-    await expect(guide).toHaveCount(0);
+    await expect(guide).toBeVisible();
     await manager(page).locator('[data-pack="azure-networking"]').getByRole('button', { name: 'Remove Pack azure-networking' }).click();
     await page.getByRole('dialog', { name: 'Remove shape pack?' }).getByRole('button', { name: 'Remove' }).click();
     await expect(guide).toBeVisible();
@@ -448,7 +613,7 @@ test.describe('Studio shape pack manager', () => {
       window.ledgerboardHarness.signalDiagramTreeChange();
     }, source('azure'));
     await expect(manager(page).locator('[data-pack="azure"]')).toContainText('Installed');
-    await expect(guide).toHaveCount(0);
+    await expect(guide).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -473,7 +638,7 @@ test.describe('Studio shape pack manager', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the AWS import guide appears only while no AWS icon pack is installed and stays independent of Azure', async ({ page }) => {
+  test('the AWS import guide stays available and independent of Azure icon packs', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
     await treeItem(page, 'Quick').click();
     await openManager(page);
@@ -483,7 +648,7 @@ test.describe('Studio shape pack manager', () => {
     await expect(guide).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/aws.md');
     await expect(guide).toHaveAttribute('target', '_blank');
     await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(manager(page)).toContainText('No AWS icon pack is installed');
+    await expect(manager(page)).not.toContainText('No AWS icon pack is installed');
     await expect(manager(page).locator('[data-pack="aws-groups"]')).toContainText('Built-in');
     await guide.focus();
     await expect(guide).toBeFocused();
@@ -492,7 +657,7 @@ test.describe('Studio shape pack manager', () => {
       window.ledgerboardHarness.signalDiagramTreeChange();
     }, source('azure-networking'));
     await expect(manager(page).locator('[data-pack="azure-networking"]')).toContainText('Installed');
-    await expect(azure).toHaveCount(0);
+    await expect(azure).toBeVisible();
     await expect(guide).toBeVisible();
     await expect(guide).toBeFocused();
     await page.evaluate((text) => {
@@ -500,10 +665,10 @@ test.describe('Studio shape pack manager', () => {
       window.ledgerboardHarness.signalDiagramTreeChange();
     }, source('aws-networking'));
     await expect(manager(page).locator('[data-pack="aws-networking"]')).toContainText('Installed');
-    await expect(guide).toHaveCount(0);
-    await expect(manager(page).getByRole('button', { name: 'Add pack…' })).toBeFocused();
+    await expect(guide).toBeVisible();
+    await expect(guide).toBeFocused();
     await manager(page).locator('[data-pack="aws-networking"]').getByRole('switch').uncheck();
-    await expect(guide).toHaveCount(0);
+    await expect(guide).toBeVisible();
     await manager(page).locator('[data-pack="aws-networking"]').getByRole('button', { name: 'Remove Pack aws-networking' }).click();
     await page.getByRole('dialog', { name: 'Remove shape pack?' }).getByRole('button', { name: 'Remove' }).click();
     await expect(guide).toBeVisible();
@@ -512,7 +677,7 @@ test.describe('Studio shape pack manager', () => {
       window.ledgerboardHarness.signalDiagramTreeChange();
     }, source('aws'));
     await expect(manager(page).locator('[data-pack="aws"]')).toContainText('Installed');
-    await expect(guide).toHaveCount(0);
+    await expect(guide).toBeVisible();
     expect(errors).toEqual([]);
   });
 

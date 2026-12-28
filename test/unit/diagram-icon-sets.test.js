@@ -137,6 +137,12 @@ test('icon import reports skipped pictures with a full stop and yields while pro
   const { readIconSet, iconMessage } = await sets;
   assert.equal(iconMessage({ provider: 'azure', count: 1, skipped: 9 }), 'Added 1 Azure icon. 9 pictures could not be used.');
   assert.equal(iconMessage({ provider: 'aws', count: 2, skipped: 1 }), 'Added 2 AWS icons. One picture could not be used.');
+  assert.equal(iconMessage({ provider: 'azure', count: 634, stored: false, browser: true }),
+    'Added 634 Azure icons for now. This browser could not keep them, so add the ZIP again next time.');
+  assert.equal(iconMessage({ provider: 'aws', count: 1, skipped: 1, stored: false, browser: true }),
+    'Added 1 AWS icon for now. This browser could not keep it, so add the ZIP again next time. One picture could not be used.');
+  assert.equal(iconMessage({ provider: 'google', count: 2, stored: false, browser: false }),
+    'Added 2 Google Cloud icons for now. This device could not keep them, so add the ZIP again next time.');
   const yields = [];
   const previous = globalThis.performance;
   const scheduler = globalThis.scheduler;
@@ -468,6 +474,44 @@ test('adding sets groups providers, merges stored artwork and exposes device loa
   assert.deepEqual(await model.addIconSets({ inputs: [], device }), []);
 });
 
+test('failed device reads and writes keep usable icons for the visit and merge in-memory artwork', async t => {
+  const model = await sets;
+  const iconStore = await store;
+  const api = await packs;
+  const input = (path, art) => ({ files: [{ path, source: art }] });
+  let writes = 0;
+  const failingRead = {
+    browser: true,
+    read: async () => { throw new Error('Encountered full disk while opening backing store'); },
+    write: async () => { writes++; },
+  };
+  t.after(() => { api.unregisterDeviceIconPack('azure-icons'); iconStore.markIconDeviceLoaded('azure', false); });
+  const first = await model.addIconSets({ provider: 'azure', inputs: [input('Icons/security/10245-icon-service-Key-Vaults.svg', svg())],
+    device: failingRead, files: projectFiles });
+  assert.deepEqual(first, [{ provider: 'azure', count: 1, skipped: 0, stored: false, browser: true }]);
+  assert.equal(writes, 0);
+  assert.equal(api.resolveShape('azure-icons.key-vault').name, 'Key Vault');
+  const second = await model.addIconSets({ provider: 'azure', inputs: [input('Icons/ai/10044-icon-service-Cognitive-Search.svg', svg('#abcdef'))],
+    device: failingRead, files: projectFiles });
+  assert.equal(second[0].count, 2);
+  assert.equal(api.resolveShape('azure-icons.key-vault').name, 'Key Vault');
+  assert.equal(api.resolveShape('azure-icons.ai-search').name, 'Azure AI Search');
+  const failingWrite = { browser: true, read: async () => null, write: async () => { throw new Error('Quota exceeded'); } };
+  const third = await model.addIconSets({ provider: 'azure', inputs: [input('Icons/security/other.svg', svg('#654321'))],
+    device: failingWrite, files: projectFiles });
+  assert.equal(third[0].count, 3);
+  assert.equal(third[0].stored, false);
+  assert.equal(api.resolveShape('azure-icons.other').name, 'Other');
+  assert.equal(api.resolveShape('azure-icons.key-vault').name, 'Key Vault');
+  const saved = await model.readIconSet('azure', [input('Icons/security/persisted.svg', svg('#abcdef'))], { files: projectFiles });
+  const fourth = await model.addIconSets({ provider: 'azure', inputs: [input('Icons/security/latest.svg', svg('#fedcba'))],
+    device: { read: async () => saved, write: async () => undefined }, files: projectFiles });
+  assert.equal(fourth[0].count, 5);
+  assert.equal(api.resolveShape('azure-icons.persisted').name, 'Persisted');
+  assert.equal(api.resolveShape('azure-icons.latest').name, 'Latest');
+  assert.equal(api.resolveShape('azure-icons.key-vault').name, 'Key Vault');
+});
+
 test('the device host protocol and browser storage keep packs local and report failures', async t => {
   const model = await store;
   const api = await packs;
@@ -483,8 +527,13 @@ test('the device host protocol and browser storage keep packs local and report f
   await host.write('azure', { id: 'azure-icons' });
   await host.remove('azure');
   assert.deepEqual(requests.map(([type]) => type), ['diagramIconList', 'diagramIconRead', 'diagramIconWrite', 'diagramIconDelete']);
-  const hostFailure = model.createIconDeviceStore({ request: async () => ({ ok: false }) });
-  await assert.rejects(hostFailure.list(), /could not be stored/);
+  const hostFailure = model.createIconDeviceStore({ request: async () => ({ ok: false, message: 'Encountered full disk while opening backing store' }) });
+  for (const [operation, message] of [
+    [() => hostFailure.list(), /icon sets on this device could not be read/],
+    [() => hostFailure.read('azure'), /Azure icons on this device could not be read/],
+    [() => hostFailure.write('azure', {}), /Azure icons could not be kept on this device/],
+    [() => hostFailure.remove('azure'), /Azure icons could not be removed from this device/],
+  ]) await assert.rejects(operation(), error => message.test(error.message) && !error.message.includes('backing store'));
   const empty = model.createIconDeviceStore({ request: async () => ({ ok: true }) });
   assert.deepEqual(await empty.list(), []);
   assert.equal(await empty.read('azure'), null);
@@ -534,12 +583,14 @@ test('the device host protocol and browser storage keep packs local and report f
   assert.deepEqual(await browser.list(), []);
   assert.equal(closed, 5);
   failure = 'transaction';
-  await assert.rejects(browser.read('azure'), /Storage failed/);
+  await assert.rejects(browser.read('azure'), /Azure icons on this device could not be read/);
   failure = 'abort';
-  await assert.rejects(browser.read('azure'), /Storage failed/);
+  await assert.rejects(browser.remove('azure'), /Azure icons could not be removed from this device/);
   failure = 'open';
-  await assert.rejects(browser.list(), /could not be opened/);
+  await assert.rejects(browser.list(), /icon sets on this device could not be read/);
   assert.equal(api.listDeviceIconPacks().length, 0);
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: { open() { throw new Error('Encountered full disk while opening backing store'); } } });
+  await assert.rejects(browser.write('azure', {}), error => /Azure icons could not be kept on this device/.test(error.message) && !error.message.includes('backing store'));
 });
 
 test('device loading is lazy, validates metadata and project fragments handle invalid and changed files', async t => {

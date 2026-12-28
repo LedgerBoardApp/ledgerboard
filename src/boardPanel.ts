@@ -23,7 +23,6 @@ const projectFiles = require('../src/webview/project-files.js') as {
 };
 
 const iconProviders = ['azure', 'aws', 'google'];
-const iconStateKey = (provider: string) => `ledgerboard.diagramIcons.${provider}`;
 
 function missingIconFile(error: unknown): boolean {
   return error instanceof vscode.FileSystemError && error.code === 'FileNotFound';
@@ -405,7 +404,7 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   private async listIconSets(): Promise<string[]> {
-    const found = new Set(iconProviders.filter(provider => this.context.globalState.get(iconStateKey(provider)) !== undefined));
+    const found = new Set<string>();
     try {
       for (const [name, type] of await vscode.workspace.fs.readDirectory(this.iconStorageRoot())) {
         if (type === vscode.FileType.File && name.endsWith('.json')) {
@@ -423,10 +422,7 @@ export class BoardPanel implements vscode.Disposable {
     try { bytes = await vscode.workspace.fs.readFile(target); }
     catch (error) {
       if (!missingIconFile(error)) { throw error; }
-      const legacy = this.context.globalState.get(iconStateKey(provider));
-      if (legacy === undefined) { return null; }
-      await this.writeIconSet(provider, legacy);
-      return legacy;
+      return null;
     }
     try {
       const pack = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
@@ -452,13 +448,11 @@ export class BoardPanel implements vscode.Disposable {
       catch (cleanup) { if (!missingIconFile(cleanup)) { console.warn('Could not remove temporary icon data.', cleanup); } }
       throw error;
     }
-    if (this.context.globalState.get(iconStateKey(provider)) !== undefined) { await this.context.globalState.update(iconStateKey(provider), undefined); }
   }
 
   private async deleteIconSet(provider: string): Promise<void> {
     try { await vscode.workspace.fs.delete(vscode.Uri.joinPath(this.iconStorageRoot(), `${provider}.json`), { recursive: false, useTrash: false }); }
     catch (error) { if (!missingIconFile(error)) { throw error; } }
-    if (this.context.globalState.get(iconStateKey(provider)) !== undefined) { await this.context.globalState.update(iconStateKey(provider), undefined); }
   }
 
   /**

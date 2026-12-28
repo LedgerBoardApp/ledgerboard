@@ -1,7 +1,7 @@
 import azure from '../../docs/diagrams/packs/azure.map.json' with { type: 'json' };
 import aws from '../../docs/diagrams/packs/aws.map.json' with { type: 'json' };
 import google from '../../docs/diagrams/packs/google.map.json' with { type: 'json' };
-import { inspectIconSvg, packByteLength, packLimits, registerDeviceIconPack } from './diagram-packs.mjs';
+import { inspectIconSvg, listDeviceIconPacks, packByteLength, packLimits, registerDeviceIconPack } from './diagram-packs.mjs';
 import { markIconDeviceLoaded, mergeIconPacks } from './diagram-icon-store.mjs';
 
 export const iconProviders = Object.freeze({
@@ -287,7 +287,9 @@ function iconOf(provider, path, svg, { priority = 0 } = {}) {
 export function iconMessage(item) {
   const name = iconProviders[item.provider]?.name ?? item.provider;
   const skipped = item.skipped ? ` ${item.skipped === 1 ? 'One picture could not be used.' : `${item.skipped} pictures could not be used.`}` : '';
-  return `Added ${item.count} ${name} ${item.count === 1 ? 'icon' : 'icons'}.${skipped}`;
+  const added = `Added ${item.count} ${name} ${item.count === 1 ? 'icon' : 'icons'}`;
+  if (item.stored === false) return `${added} for now. This ${item.browser === false ? 'device' : 'browser'} could not keep ${item.count === 1 ? 'it' : 'them'}, so add the ZIP again next time.${skipped}`;
+  return `${added}.${skipped}`;
 }
 
 function pairKey(icon) {
@@ -463,12 +465,23 @@ export async function addIconSets({ provider, inputs, device, files, progress } 
       if (value.skipped !== undefined) skipped = value.skipped;
       progress?.(value);
     } });
-    const old = await device.read(key);
+    const current = listDeviceIconPacks().find(pack => pack.id === iconProviders[key].id);
+    let old = current;
+    let stored = true;
+    try {
+      const saved = await device.read(key);
+      old = saved && current ? mergeIconPacks(saved, current) : saved ?? current;
+    }
+    catch { stored = false; }
     const pack = old ? mergeIconPacks(old, data) : data;
-    await device.write(key, pack);
     registerDeviceIconPack(pack, { stored: true });
+    if (stored) {
+      try { await device.write(key, pack); }
+      catch { stored = false; }
+    }
     markIconDeviceLoaded(key);
-    added.push({ provider: key, count: pack.shapes.length, skipped });
+    added.push({ provider: key, count: pack.shapes.length, skipped,
+      ...(!stored ? { stored: false, browser: device.browser !== false } : {}) });
   }
   return added;
 }

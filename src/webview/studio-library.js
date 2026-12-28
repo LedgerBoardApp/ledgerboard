@@ -147,7 +147,7 @@
     for (const item of result) {
       const message = model.iconMessage(item);
       announce(message);
-      showToast(message, "success");
+      showToast(message, item.stored === false ? "warning" : "success");
     }
     root.LedgerBoardDiagramLinksInvalidate?.();
     return result;
@@ -221,7 +221,7 @@
     const cloudTerms = el("details", { class: "studio-lib-cloud-terms" }, el("summary", {}, "Terms"), el("p", {}));
     const cloudFooterTerms = el("details", { class: "studio-lib-cloud-terms", hidden: true }, el("summary", {}, "Terms"), el("p", {}));
     const cloudAdd = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--primary" }, "Add icons");
-    const cloudFolder = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--ghost", "aria-label": "Choose folder" }, "or a folder");
+    const cloudFolder = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--ghost" }, "or a folder");
     const cloudProgress = el("p", { class: "studio-lib-cloud-progress", role: "status", "aria-live": "polite" });
     cloudActions.append(cloudHeading, el("p", {}, "1. ", cloudLink), el("p", { class: "studio-lib-cloud-step" }, "2. Add the ZIP"),
       el("div", { class: "studio-lib-cloud-buttons" }, cloudAdd, cloudFolder), cloudTerms);
@@ -350,10 +350,16 @@
       const model = m.iconProviders?.[provider];
       if (!model) return;
       cloudLink.href = model.url;
-      cloudLink.setAttribute("aria-label", `Official ${model.name} icon download`);
+      cloudLink.setAttribute("aria-label", `Download them: official ${model.name} icons`);
       cloudHeading.textContent = provider === "azure" ? "Use Microsoft’s own icons" : provider === "aws" ? "Use Amazon’s own icons" : "Use Google Cloud’s own icons";
       cloudTerms.querySelector("p").textContent = model.terms;
       cloudFooterTerms.querySelector("p").textContent = model.terms;
+    }
+
+    function iconLoadError(error) {
+      const message = error?.message || "The icon sets on this device could not be read. Add the ZIP again.";
+      cloudProgress.textContent = message;
+      announce(message);
     }
 
     async function pickIcons(folder = false) {
@@ -365,7 +371,9 @@
           cloudProgress.textContent = text;
           announce(text);
         } });
-        if (!result || result.length) cloudProgress.textContent = "";
+        const temporary = result?.find(item => item.stored === false);
+        if (temporary) cloudProgress.textContent = root.LedgerBoardDiagram.iconMessage(temporary);
+        else if (!result || result.length) cloudProgress.textContent = "";
         refreshIfChanged();
       } catch (error) {
         cloudProgress.textContent = error.message ?? String(error);
@@ -467,7 +475,7 @@
       }
       body.scrollLeft = 0;
       cloudInfo();
-      if (provider !== "shapes") void ctx.editor?.loadIcons?.([provider]).then(refreshIfChanged).catch(error => announce(error.message));
+      if (provider !== "shapes") void ctx.editor?.loadIcons?.([provider]).then(refreshIfChanged).catch(iconLoadError);
       buildPacks();
     }
 
@@ -552,7 +560,7 @@
 
     function setQuery(value, { focus = false } = {}) {
       query = String(value ?? "").trim();
-      if (query) void ctx.editor?.loadIcons?.().then(refreshIfChanged).catch(error => announce(error.message));
+      if (query) void ctx.editor?.loadIcons?.().then(refreshIfChanged).catch(iconLoadError);
       cloudActions.hidden = provider === "shapes" || Boolean(query) || installed();
       if (search.value !== value) search.value = value;
       clearButton.hidden = !search.value;

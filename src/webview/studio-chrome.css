@@ -67,7 +67,7 @@
 .studio-lib-cloud-buttons { display: flex; align-items: center; gap: 6px; }
 .studio-lib-cloud-buttons .studio-btn--ghost { padding: 0 2px; color: var(--ink-soft); }
 .studio-lib-cloud-terms { color: var(--ink-soft); font-size: 10px; }
-.studio-lib-cloud-terms summary { cursor: pointer; color: var(--focus); }
+.studio-lib-cloud-terms summary { min-width: 24px; min-height: 24px; line-height: 24px; cursor: pointer; color: var(--focus); }
 .studio-lib-cloud-progress { margin: 2px 10px; color: var(--ink-soft); font-size: 11px; }
 .studio-lib-cloud-progress:empty { display: none; }
 

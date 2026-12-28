@@ -1035,14 +1035,8 @@ suite('Extension Test Suite', function () {
 
 	test('cloud icon sets stay in VS Code global storage and separate native pickers skip bad pictures', async () => {
 		await withWorkspace('diagram-icons-host', async (root) => {
-			const stored = new Map<string, unknown>();
 			const globalStorageUri = vscode.Uri.joinPath(root, 'global');
-			const context = { globalStorageUri, globalState: {
-				get: (key: string) => stored.get(key),
-				update: async (key: string, value: unknown) => {
-					if (value === undefined) { stored.delete(key); } else { stored.set(key, value); }
-				},
-			} };
+			const context = { globalStorageUri };
 			const replies: Record<string, unknown>[] = [];
 			const panel = () => {
 				const instance = Object.create(BoardPanel.prototype) as BoardPanel;
@@ -1057,8 +1051,8 @@ suite('Extension Test Suite', function () {
 			const first = panel();
 			const pack = shapePackFixture('azure-icons', { iconSet: { provider: 'azure' } });
 			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '1' }), { type: 'diagramResult', requestId: '1', ok: true, providers: [] });
+			assert.deepEqual(await send(first, { type: 'diagramIconRead', requestId: 'missing', provider: 'azure' }), { type: 'diagramResult', requestId: 'missing', ok: true, pack: null });
 			assert.deepEqual(await send(first, { type: 'diagramIconWrite', requestId: '2', provider: 'azure', pack }), { type: 'diagramResult', requestId: '2', ok: true });
-			assert.equal(stored.size, 0);
 			assert.deepEqual(await vscode.workspace.fs.readDirectory(globalStorageUri), [['azure.json', vscode.FileType.File]]);
 			assert.deepEqual(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(globalStorageUri, 'azure.json')))), pack);
 			const second = panel();
@@ -1092,13 +1086,6 @@ suite('Extension Test Suite', function () {
 				{ canSelectFiles: true, canSelectFolders: false, canSelectMany: true, title: 'Add cloud icons', openLabel: 'Add icons', filters: { 'Icon ZIP': ['zip'] } },
 				{ canSelectFiles: false, canSelectFolders: true, canSelectMany: true, title: 'Add cloud icons', openLabel: 'Add icons' },
 			]);
-			const legacy = shapePackFixture('aws-icons', { iconSet: { provider: 'aws' } });
-			stored.set('ledgerboard.diagramIcons.aws', legacy);
-			assert.deepEqual(await send(second, { type: 'diagramIconList', requestId: 'legacy-list' }), { type: 'diagramResult', requestId: 'legacy-list', ok: true, providers: ['azure', 'aws'] });
-			assert.deepEqual(await send(second, { type: 'diagramIconRead', requestId: 'legacy-read', provider: 'aws' }), { type: 'diagramResult', requestId: 'legacy-read', ok: true, pack: legacy });
-			assert.equal(stored.has('ledgerboard.diagramIcons.aws'), false);
-			assert.deepEqual(JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(globalStorageUri, 'aws.json')))), legacy);
-			assert.deepEqual(await send(second, { type: 'diagramIconDelete', requestId: 'legacy-delete', provider: 'aws' }), { type: 'diagramResult', requestId: 'legacy-delete', ok: true });
 			assert.deepEqual(await send(second, { type: 'diagramIconDelete', requestId: '6', provider: 'azure' }), { type: 'diagramResult', requestId: '6', ok: true });
 			assert.deepEqual(await send(first, { type: 'diagramIconList', requestId: '7' }), { type: 'diagramResult', requestId: '7', ok: true, providers: [] });
 			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(globalStorageUri, 'azure.json'), Buffer.from('{'));

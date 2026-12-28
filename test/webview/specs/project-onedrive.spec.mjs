@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 import { expect, test } from '@playwright/test';
@@ -2525,8 +2526,68 @@ test('a browser without a folder chooser offers Download a copy in the place dia
   await newBoard(page);
   await quickAdd(page, 'Download this ticket');
   await page.locator('#draftSaveShortcut').click();
-  await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
+  const computer = page.locator('#projectPlaceComputer');
+  await expect(computer.locator('span')).toHaveText('Download a copy');
+  await expect(computer.locator('small')).toHaveText('One ZIP file with everything in it.');
+  await expect(computer.getByText('Download a copy', { exact: true })).toHaveCount(1);
   const download = page.waitForEvent('download');
-  await page.locator('#projectPlaceComputer').click();
+  await computer.click();
   expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+});
+
+for (const anotherEdit of [false, true]) {
+  test(`Download a copy waits for a running save${anotherEdit ? ' and a second edit' : ''}`, async ({ page }) => {
+    await fake(page);
+    await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+    await newBoard(page);
+    await holdProjectSaves(page, true);
+    await quickAdd(page, 'First ticket in the copy');
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+    await expect.poll(() => page.evaluate(() => window.__heldProjectSaves.length)).toBe(1);
+    const downloads = [];
+    page.on('download', (download) => downloads.push(download));
+    await page.locator('#draftSaveShortcut').click();
+    const computer = page.locator('#projectPlaceComputer');
+    const download = page.waitForEvent('download', { timeout: 5000 });
+    await computer.click();
+    expect(downloads).toHaveLength(0);
+    if (anotherEdit) {
+      await page.locator('#projectPlaceClose').click();
+      await quickAdd(page, 'Second ticket in the copy');
+    }
+    await page.evaluate(() => window.__releaseProjectSaves());
+    if (anotherEdit) {
+      await expect.poll(() => page.evaluate(() => window.__heldProjectSaves.length)).toBe(1);
+      expect(downloads).toHaveLength(0);
+      await page.evaluate(() => window.__releaseProjectSaves());
+    }
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+    const archive = await readFile(await file.path());
+    expect(archive.includes(Buffer.from('First ticket in the copy'))).toBe(true);
+    if (anotherEdit) expect(archive.includes(Buffer.from('Second ticket in the copy'))).toBe(true);
+    expect(downloads).toHaveLength(1);
+  });
+}
+
+test('Download a copy reports a failed running save in the place dialog', async ({ page }) => {
+  await fake(page);
+  await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+  await newBoard(page);
+  await holdProjectSaves(page, true);
+  await quickAdd(page, 'Keep this ticket after failure');
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
+  await expect.poll(() => page.evaluate(() => window.__heldProjectSaves.length)).toBe(1);
+  const downloads = [];
+  page.on('download', (download) => downloads.push(download));
+  await page.locator('#draftSaveShortcut').click();
+  await page.locator('#projectPlaceComputer').click();
+  await page.evaluate(() => {
+    const message = window.__heldProjectSaves.shift();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'saveError', requestId: message.requestId,
+      code: 'save-failed', message: 'The project could not be saved.' } }));
+  });
+  await expect(page.locator('#projectPlaceMessage')).toContainText('The project could not be saved.');
+  await expect(page.locator('#toastRegion')).toContainText('The project could not be saved.');
+  expect(downloads).toHaveLength(0);
 });

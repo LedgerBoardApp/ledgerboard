@@ -1,6 +1,7 @@
 import { listPacks, packByteLength, packLimits, parsePackSource, projectIconPack, registerDeviceIconPack, registerProjectIconPack, unregisterProjectIconPack } from './diagram-packs.mjs';
 
 const providers = Object.freeze({ azure: 'azure-icons', aws: 'aws-icons', google: 'google-icons' });
+const providerNames = Object.freeze({ azure: 'Azure', aws: 'AWS', google: 'Google Cloud' });
 const fragmentName = (ref) => `${ref.replace('.', '-')}.ledgerpack.json`;
 const fragmentFiles = new Map();
 const fragmentReads = new Map();
@@ -12,16 +13,32 @@ let fragmentGeneration = 0;
 
 export function iconPackId(provider) { return providers[provider] ?? null; }
 
+function iconStorageError(operation, provider) {
+  const name = providerNames[provider] ?? 'Icon';
+  const message = operation === 'list' ? 'The icon sets on this device could not be read. Add the ZIP again.'
+    : operation === 'read' ? `The ${name} icons on this device could not be read. Add the ZIP again.`
+      : operation === 'write' ? `The ${name} icons could not be kept on this device.`
+        : `The ${name} icons could not be removed from this device. Try again.`;
+  return Object.assign(new Error(message), { code: 'icon-storage' });
+}
+
+function iconDefinition(shape) {
+  const definition = { ...shape };
+  delete definition.ref;
+  delete definition.pack;
+  return definition;
+}
+
 export function mergeIconPacks(first, second) {
   if (!first) return second;
   if (!second) return first;
   if (first.id !== second.id || first.iconSet?.provider !== second.iconSet?.provider) throw new Error('These icon sets are not from the same vendor.');
-  const shapes = new Map(first.shapes.map(shape => [shape.id, shape]));
+  const shapes = new Map(first.shapes.map(shape => [shape.id, iconDefinition(shape)]));
   for (const shape of second.shapes) {
     const previous = shapes.get(shape.id);
     const modern = entry => entry?.geometry?.some(path => path.svg && /<svg\b[^>]*\bviewBox\s*=\s*["']0\s+0\s+512\s+512["']/i.test(path.svg.slice(0, 2048)));
     if (first.iconSet?.provider === 'google' && !first.iconSet?.fragment && !second.iconSet?.fragment && modern(previous) && !modern(shape)) continue;
-    shapes.set(shape.id, shape);
+    shapes.set(shape.id, iconDefinition(shape));
   }
   const categories = new Map(first.categories.map(category => [category.id, category]));
   for (const category of second.categories) if (!categories.has(category.id)) categories.set(category.id, category);
@@ -167,21 +184,34 @@ async function stored(operation, key, value) {
 
 export function createIconDeviceStore({ request, standalone = false } = {}) {
   if (standalone || !request) {
+    const browser = (operation, provider, value) => {
+      const action = { list: 'getAllKeys', read: 'get', write: 'put', remove: 'delete' }[operation];
+      return stored(action, provider, value).catch(error => {
+        if (!globalThis.indexedDB) throw Object.assign(new Error('This browser cannot keep icon sets on this device.'), { code: 'icon-storage' });
+        if (error?.code === 'icon-storage') throw error;
+        throw iconStorageError(operation, provider);
+      });
+    };
     return Object.freeze({
-      list: () => stored('getAllKeys'),
-      read: (provider) => stored('get', provider),
-      write: (provider, pack) => stored('put', provider, pack),
-      remove: (provider) => stored('delete', provider),
+      browser: true,
+      list: () => browser('list'),
+      read: (provider) => browser('read', provider),
+      write: (provider, pack) => browser('write', provider, pack),
+      remove: (provider) => browser('remove', provider),
     });
   }
   const call = async (type, payload = {}) => {
-    const result = await request(type, payload);
-    if (!result?.ok) {
-      throw new Error(result?.message ?? 'The icon set could not be stored.');
+    const operation = { diagramIconList: 'list', diagramIconRead: 'read', diagramIconWrite: 'write', diagramIconDelete: 'remove' }[type];
+    try {
+      const result = await request(type, payload);
+      if (result?.ok) return result;
+    } catch (error) {
+      if (error?.code === 'icon-storage') throw error;
     }
-    return result;
+    throw iconStorageError(operation, payload.provider);
   };
   return Object.freeze({
+    browser: false,
     list: async () => (await call('diagramIconList')).providers ?? [],
     read: async (provider) => (await call('diagramIconRead', { provider })).pack ?? null,
     write: async (provider, pack) => { await call('diagramIconWrite', { provider, pack }); },
@@ -196,12 +226,17 @@ export function markIconDeviceLoaded(provider, loaded = true) {
 
 export async function loadDeviceIconPacks(store, providersToLoad) {
   if (providersToLoad ? providersToLoad.every(provider => loadedDevices.has(provider)) : Object.keys(providers).every(provider => loadedDevices.has(provider))) return;
-  const ids = await store.list();
+  let ids;
+  try { ids = await store.list(); }
+  catch (error) { if (error?.code === 'icon-storage') throw error; throw iconStorageError('list'); }
   for (const provider of ids.filter(id => !providersToLoad || providersToLoad.includes(id))) {
     if (loadedDevices.has(provider)) continue;
-    const pack = await store.read(provider);
+    let pack;
+    try { pack = await store.read(provider); }
+    catch (error) { if (error?.code === 'icon-storage') throw error; throw iconStorageError('read', provider); }
     if (pack?.format === 1 && pack.id === providers[provider] && pack.iconSet?.provider === provider && Array.isArray(pack.shapes)) {
-      registerDeviceIconPack(pack, { stored: true });
+      try { registerDeviceIconPack(pack, { stored: true }); }
+      catch { throw iconStorageError('read', provider); }
       loadedDevices.add(provider);
     }
   }

@@ -487,7 +487,7 @@
       const result = await model.addIconSets({ inputs, device, progress: ({ current, total, added }) => {
         if (!added && current % 64 === 0) toast(`Reading icons: ${current} of ${total}…`);
       } });
-      for (const item of result) toast(model.iconMessage(item), "success");
+      for (const item of result) toast(model.iconMessage(item), item.stored === false ? "warning" : "success");
       links?.invalidatePictures?.();
       editor?.store.emit("packs");
       void editor?.shareIcons?.();
