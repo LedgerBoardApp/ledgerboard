@@ -77,7 +77,7 @@ test('project icon changes notify the gallery without letting landing pages inva
   const events = [];
   let invalidated = 0;
   const sandbox = {
-    Event, document: { dispatchEvent: (event) => events.push(event.type) },
+    Event: globalThis.Event, document: { dispatchEvent: (event) => events.push(event.type) },
     LedgerBoardDiagram: { invalidateProjectIconFragments: () => invalidated++ },
     requestAnimationFrame: () => 0, setTimeout, clearTimeout,
   };
