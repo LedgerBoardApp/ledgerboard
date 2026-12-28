@@ -9,10 +9,10 @@ const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src', 'webview');
 const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
-const SYNTAX_COMPACT = new Set(['app.js', 'board-model.js', 'entry.js', 'standalone.js', 'ticket-panel.js',
+const SYNTAX_COMPACT = new Set(['app.js', 'board-model.js', 'entry.js', 'standalone.js', 'ticket-panel.js', 'sample.js', 'context-menu-position.js', 'press.js', 'project-files.js',
   'storage-contract.js', 'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js',
   'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js']);
-const IDENTIFIER_COMPACT = new Set(['app.js', 'entry.js', 'board-model.js', 'ticket-panel.js', 'storage-contract.js', 'standalone.js',
+const IDENTIFIER_COMPACT = new Set(['app.js', 'entry.js', 'board-model.js', 'ticket-panel.js', 'sample.js', 'context-menu-position.js', 'press.js', 'project-files.js', 'storage-contract.js', 'standalone.js',
   'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js',
   'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js']);
 const NAMED_DEBUG_FUNCTIONS = new Map([['app.js', ['hasUnsavedLocalWork']], ['standalone.js', ['resumeProject']]]);

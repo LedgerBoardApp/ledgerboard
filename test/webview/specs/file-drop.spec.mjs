@@ -216,7 +216,7 @@ test('a dropped project folder reads every batch before the browser clears its e
     const transfer = new DataTransfer();
     transfer.items.add(new File(['placeholder'], 'Project'));
     const items = [{ kind: 'file', webkitGetAsEntry: () => {
-      queueMicrotask(() => { items.length = 0; });
+      Promise.resolve().then(() => { items.length = 0; });
       return root;
     }, getAsFile: () => null }];
     Object.defineProperty(transfer, 'items', { value: items });
