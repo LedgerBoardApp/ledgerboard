@@ -273,6 +273,8 @@ test.describe('load, save, and recovery states', () => {
 
     await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-CONFIG.md uses a newer version');
     await expect(page.locator('#welcomeCopy')).toContainText('Open it with a newer version of LedgerBoard');
+    await expect(page.locator('#welcomeConnectButton')).toHaveText('Open KANBAN-CONFIG.md');
+    await expect(page.locator('#welcomeRepairButton')).toBeHidden();
     await expect(page.locator('#saveState')).toBeHidden();
     await expect(page.locator('#addCardButton')).toBeDisabled();
   });

@@ -703,7 +703,7 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect(download.suggestedFilename()).toBe('ledgerboard-board.zip');
   const files = readStoredZip(await readFile(await download.path()));
   expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md', iconPath]);
   expect(files.get('BOARD.md')).toContain('Exported without folder access');
@@ -1409,7 +1409,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   const pendingDownloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const pendingDownload = await pendingDownloadPromise;
-  expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-bundle.zip');
+  expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-board.zip');
   const archive = await readFile(await pendingDownload.path());
   expect(readStoredZip(archive).get('BOARD.md')).toContain('Pending local Google Drive export');
   await expect(page.locator('#directoryPermissionNote')).toContainText(
@@ -2934,7 +2934,7 @@ test('picks a persistent browser copy without folder access, edits it and reopen
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect(download.suggestedFilename()).toBe('ledgerboard-board.zip');
   const archive = await readFile(await download.path());
   const files = readStoredZip(archive);
   expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);

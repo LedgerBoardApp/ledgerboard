@@ -105,7 +105,7 @@ test('reports only the declared serializable storage capabilities', () => {
   );
   assert.throws(
     () => storage.bundleSource(baseBundle(), 'UNKNOWN.md'),
-    /Unknown bundle file/,
+    /Unknown board file/,
   );
 });
 
@@ -551,7 +551,7 @@ test('identifies a missing required file in normalized storage errors', () => {
 
 test('rejects incomplete revisions, operations, and inconsistent change lists', async () => {
   await assert.rejects(storage.commitReviewedBundle({ ...reviewedOptions(), validate: undefined }),
-    /requires complete bundle validation/);
+    /requires a check of all three board files/);
   await assert.rejects(commitReviewedBundle(reviewedOptions({
     capabilities: storage.createCapabilities({ conditionalWrite: true }),
   })), (error) => error.code === 'unsupported-operation');
@@ -774,7 +774,7 @@ test('rejects a changed complete-bundle revision before planning a write', () =>
     () => model.planBundleSave(saveRequest(base, current)),
     (error) => {
       assert.equal(error.code, 'stale-bundle');
-      assert.match(error.message, /complete base bundle is stale/);
+      assert.match(error.message, /board files used for the save are out of date/);
       return true;
     },
   );
@@ -826,7 +826,7 @@ test('normalizes a non-Error validation failure before storage serialization', a
     }),
     (error) => {
       assert.equal(error.code, 'validation-failure');
-      assert.equal(error.message, 'The intended bundle could not be validated.');
+      assert.equal(error.message, 'The board files could not be checked.');
       assert.doesNotMatch(JSON.stringify(storage.serializeError(error)), /provider validation detail/);
       return true;
     },
@@ -845,7 +845,7 @@ test('normalizes unsupported operations and invalid contract data', () => {
     recovery: null,
   });
   assert.deepEqual(storage.serializeError('provider unavailable'), {
-    message: 'The storage operation failed. Reload the bundle and try again.',
+    message: 'The storage operation failed. Reload the board files and try again.',
     code: 'storage-error',
     canRetry: false,
     recovery: null,
@@ -853,10 +853,10 @@ test('normalizes unsupported operations and invalid contract data', () => {
   const providerError = storage.serializeError(new Error('Provider rejected Bearer should-not-escape'));
   assert.equal(
     providerError.message,
-    'The storage operation failed. Reload the bundle and try again.',
+    'The storage operation failed. Reload the board files and try again.',
   );
   assert.doesNotMatch(JSON.stringify(providerError), /should-not-escape/);
-  assert.throws(() => storage.assertBundle(null, 'Test bundle'), /complete Markdown bundle/);
+  assert.throws(() => storage.assertBundle(null, 'Test board'), /all three Markdown board files/);
   assert.throws(
     () => storage.assertBundle({ ...baseBundle(), boardSource: null }, 'Test bundle'),
     /BOARD\.md as a string/,
@@ -962,7 +962,7 @@ test('rejects changed file revisions and recovery snapshots', () => {
       ...base,
       revision: { files: { 'BOARD.md': 'board-2' } },
     }, base),
-    /complete base bundle is stale/,
+    /board files used for the save are out of date/,
   );
 
   const next = { ...baseBundle(), boardSource: boardWith(card({ id: 'AO-001' })) };
@@ -1029,7 +1029,7 @@ test('rejects incomplete save semantics before planning a bundle', () => {
   noTimestamp.at = '';
   assert.throws(
     () => model.planBundleSave(noTimestamp),
-    /requires its event timestamp/,
+    /requires the time of the change/,
   );
 
   assert.throws(
@@ -1048,7 +1048,7 @@ test('rejects incomplete save semantics before planning a bundle', () => {
       saveConfig: true,
       duplicateSources: {},
     }),
-    /requires a previewed bundle format migration/,
+    /older version and must be updated/,
   );
 });
 
@@ -1282,7 +1282,7 @@ test('rejects malformed, mismatched, or obsolete partial-save recovery data', as
       base,
       recoveryFor(base, plan.bundle, { persistedFiles: null }),
     ),
-    /must report persisted files/,
+    /must report which files were saved/,
   );
   assert.throws(
     () => storage.assertSaveBase(
@@ -1363,7 +1363,7 @@ test('reports a first-file failure as an incomplete save with no completed files
     }),
     (error) => {
       assert.deepEqual(error.recovery.persistedFiles, []);
-      assert.match(error.message, /Persisted files: none/);
+      assert.match(error.message, /Files saved: none/);
       return error.code === 'partial-write';
     },
   );
@@ -1475,7 +1475,7 @@ test('rejects incomplete persistence driver contracts before writing', async () 
       eventTimestamp: AT,
       writeFile: async () => undefined,
     }),
-    /complete-bundle read operation/,
+    /requires reading all three board files/,
   );
   await assert.rejects(
     storage.persistBundleChanges({
@@ -1486,7 +1486,7 @@ test('rejects incomplete persistence driver contracts before writing', async () 
       eventTimestamp: AT,
       read: async () => ({ ...base }),
     }),
-    /file write operation/,
+    /requires writing the files/,
   );
   await assert.rejects(
     storage.persistBundleChanges({
@@ -1498,7 +1498,7 @@ test('rejects incomplete persistence driver contracts before writing', async () 
       read: async () => ({ ...base }),
       writeFile: async () => undefined,
     }),
-    /every changed file in deterministic order/,
+    /every changed file in the same order each time/,
   );
   await assert.rejects(
     storage.persistBundleChanges({

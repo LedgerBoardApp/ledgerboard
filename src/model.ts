@@ -1,6 +1,7 @@
 export type ColumnId = string;
 export type Priority = 'P1' | 'P2' | 'P3' | 'P4';
 export type HistoryEventType = 'baseline' | 'created' | 'moved' | 'updated' | 'deleted';
+type BoardFileName = 'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md';
 
 export interface Card {
   checked: boolean;
@@ -115,6 +116,7 @@ export interface BoardRepairStep {
   line: number | null;
   diagnosis: string;
   proposedFix: string;
+  code?: string;
 }
 
 export interface BoardRepairPlan {
@@ -192,6 +194,10 @@ interface BoardModelApi {
   MAX_DESCRIPTION_LENGTH: number;
   SUPPORTED_BUNDLE_VERSIONS: readonly number[];
   analyzeBoardSource(markdown: string): BoardSourceAnalysis;
+  boardTrouble(failure: unknown, sources?: { boardSource?: string; configSource?: string; historySource?: string }): {
+    title: string; copy: string; file: BoardFileName; line: number | null; text: string | null; help: boolean; technical: string; canNormalize: boolean; canRepair: boolean;
+  };
+  bundleFile(value: unknown): BoardFileName | null;
   normalizeBoardSource(markdown: string): { source: string; diagnostics: BoardDiagnostic[]; changed: boolean };
   normalizeText(value: string, field?: 'title' | 'description' | 'name'): string;
   ticketTextIssue(error: unknown): { ticketId: string; field: 'title' | 'description' | 'assignee' | 'priority' | 'area' | 'column' } | null;

@@ -184,8 +184,9 @@ suite('Extension Test Suite', function () {
 				await handle({ type: 'reload' });
 				assert.equal(notices.length, 1);
 				assert.match(notices[0], /Missing label configuration: missing-label/);
-				await handle({ type: 'openBoardFile', fileName: CONFIG_FILE });
+				await handle({ type: 'openBoardFile', fileName: CONFIG_FILE, line: 3 });
 				assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), repository.uri(CONFIG_FILE).toString());
+				assert.equal(vscode.window.activeTextEditor?.selection.active.line, 2);
 				await handle({ type: 'openBoardFile', fileName: '../outside.md' });
 				assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), repository.uri(BOARD_FILE).toString());
 			} finally {
@@ -517,6 +518,7 @@ suite('Extension Test Suite', function () {
 			const invalid = await repository.read();
 
 			assert.throws(() => repository.validate(invalid), /Missing label configuration: missing-label/);
+			assert.equal(await repository.hasRepairBackup(), false);
 			const preview = await repository.previewRepair();
 			assert.equal(preview.canApply, true);
 			assert.equal(preview.repairs.length, 2);
@@ -533,6 +535,7 @@ suite('Extension Test Suite', function () {
 
 			const backup = await repository.readRepairBackup();
 			assert.deepEqual(backup, invalid);
+			assert.equal(await repository.hasRepairBackup(), true);
 			await repository.restoreLatestRepairBackup();
 			assert.deepEqual(await repository.readFromDisk(), invalid);
 		});
@@ -563,7 +566,7 @@ suite('Extension Test Suite', function () {
 					saveBoard: false,
 					saveConfig: true,
 				}),
-				/requires a previewed bundle format migration/,
+				/older version and must be updated/,
 			);
 			const preview = await repository.previewRepair();
 			assert.equal(preview.canApply, true);

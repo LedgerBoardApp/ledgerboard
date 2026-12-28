@@ -212,6 +212,7 @@ export class BoardPanel implements vscode.Disposable {
     external?: boolean;
     fileNames?: StorageBundleFile[];
     fileName?: string;
+    line?: number;
     fileId?: string;
     expectedSource?: string;
     source?: string;
@@ -321,7 +322,7 @@ export class BoardPanel implements vscode.Disposable {
           throw new storageContract.UnsupportedStorageOperationError(this.requireRepository().descriptor.adapterId, 'unreviewed save');
         case 'confirmSave':
         case 'retrySave':
-          if (!message.operationId) {throw new Error('The reviewed save has no operation ID.');}
+          if (!message.operationId) {throw new Error('The save you checked has no operation ID.');}
           saveOperation = this.beginSaveOperation(message.requestId);
           const result = await this.saveWithoutExternalReports(() => this.requireRepository().saveReviewed(
             message.operationId!,
@@ -350,7 +351,12 @@ export class BoardPanel implements vscode.Disposable {
           const repository = this.repository || this.requestedRepository;
           if (!repository) {await vscode.commands.executeCommand('ledgerBoard.openBoard'); break;}
           const name = ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'].includes(String(message.fileName)) ? String(message.fileName) : 'BOARD.md';
-          await vscode.window.showTextDocument(vscode.Uri.joinPath(repository.root, name));
+          const editor = await vscode.window.showTextDocument(vscode.Uri.joinPath(repository.root, name));
+          if (typeof message.line === 'number' && Number.isInteger(message.line) && message.line > 0) {
+            const position = new vscode.Position(Math.min(message.line - 1, editor.document.lineCount - 1), 0);
+            editor.selection = new vscode.Selection(position, position);
+            editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+          }
           break;
         }
         case 'normalize':

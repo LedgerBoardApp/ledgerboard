@@ -20,13 +20,31 @@ test('an unreadable board has one plain page and retries its files without a sav
   await expect(page.locator('#welcomeRetryButton')).toBeFocused();
   await expect(page.locator('#welcomeNewBoardButton')).toBeHidden();
   await expect(panel.locator('h2:visible')).toHaveCount(1);
-  await expect(panel.locator('.welcome-actions button:visible')).toHaveText(['Try again', 'Open BOARD.md', 'Repair…']);
+  await expect(panel.locator('.welcome-actions button:visible')).toHaveText(['Try again', 'Open BOARD.md', 'See the repair']);
   await expect(page.locator('#repairButton')).toBeHidden();
   await page.evaluate((sources) => window.ledgerboardHarness.replaceSources(sources), createBundle(model));
   await page.locator('#welcomeRetryButton').click();
   await expect(page.locator('#welcomePanel')).toBeHidden();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
   await expect(page.locator('#toastRegion .toast')).toHaveCount(0);
+});
+
+test('the open action names the damaged file and carries its physical line', async ({ page }) => {
+  await openBoard(page, { scenario: 'invalid' });
+  const source = createBundle(model).configSource;
+  const broken = source.replace('"name": "Harness workspace",', '"name": "Harness workspace"');
+  const physicalLine = broken.split('\n').findIndex((line) => line.includes('"name": "Harness workspace"')) + 1;
+  expect(physicalLine).toBeGreaterThan(0);
+  await page.evaluate((configSource) => {
+    window.ledgerboardHarness.replaceSources({ configSource });
+    window.ledgerboardHarness.load();
+  }, broken);
+  await expect(page.locator('#welcomeConnectButton')).toHaveText('Open KANBAN-CONFIG.md');
+  await expect(page.locator('#welcomeLine i')).toHaveText(String(physicalLine));
+  await page.locator('#welcomeConnectButton').click();
+  expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('openBoardFile'))).toMatchObject({
+    fileName: 'KANBAN-CONFIG.md', line: physicalLine,
+  });
 });
 
 test('late folder messages cannot restore the old guide or extra buttons on a failed board', async ({ page }) => {

@@ -233,7 +233,7 @@
     if (update.failed) return 'Retry update';
     const status = safetyStatus();
     if (status === 'unsaved') return 'Save and reload';
-    if (status === 'unexported') return 'Export before reloading';
+    if (status === 'unexported') return 'Download a copy first';
     if (status === 'diagram') return 'Save the diagram first';
     return 'Reload to update';
   }
@@ -329,11 +329,11 @@
         return;
       }
       if (pending.status === 'unexported') {
-        setStatus('Exporting the complete bundle before updating…');
+        setStatus('Downloading a copy before the update…');
         const result = await session().exportBeforeUpdate();
         setStatus(
           result.ok
-            ? 'Bundle exported. Keep the downloaded file, then select Reload to update.'
+            ? 'The copy is downloaded. Keep it, then choose Reload to update.'
             : `${result.message} The update is still waiting.`,
           result.ok ? 'info' : 'error',
         );

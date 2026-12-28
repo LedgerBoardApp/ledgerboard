@@ -628,6 +628,19 @@ test('plans a validated repair for missing label and person directory entries', 
   ));
 });
 
+test('a missing label alone can be repaired without changing the ticket or history', () => {
+  const source = boardWith('- [ ] AO-001 — External ticket · P2 · area:missing-label');
+  const plan = model.planBundleRepair(source, CONFIG, HISTORY);
+  assert.equal(plan.canApply, true);
+  assert.deepEqual(plan.remainingIssues, []);
+  assert.equal(plan.repairs.length, 1);
+  assert.equal(plan.repairs[0].diagnosis, 'Ticket references missing label "missing-label".');
+  assert.equal(plan.boardSource, source);
+  assert.equal(plan.historySource, HISTORY);
+  assert.equal(model.parseConfig(plan.configSource).entities.find((label) => label.id === 'missing-label').name, 'missing-label');
+  assert.doesNotThrow(() => model.validateBundleSources(plan.boardSource, plan.configSource, plan.historySource));
+});
+
 test('leaves ambiguous duplicate identifiers untouched for manual repair', () => {
   const source = boardWithTwoCards('\n\n').replace('AO-002', 'AO-001');
   const plan = model.planBundleRepair(source, CONFIG, HISTORY);
@@ -670,6 +683,20 @@ test('keeps malformed configuration and history entries manual', () => {
   assert.equal(historyPlan.remainingIssues[0].fileName, 'KANBAN-HISTORY.md');
   assert.equal(historyPlan.remainingIssues[0].line, 4);
   assert.match(historyPlan.remainingIssues[0].diagnosis, /Invalid history JSON on line 4/);
+});
+
+test('a missing config comma retains its physical line and diagnostic through a repair preview', () => {
+  const source = '# Config\n\n```json\n{\n  "version": 1,\n  "workspace": {\n    "name": "Board"\n    "timezone": "Etc/UTC"\n  }\n}\n```';
+  const plan = model.planBundleRepair(EMPTY_BOARD, source, HISTORY);
+  assert.equal(plan.canApply, false);
+  assert.equal(plan.remainingIssues[0].fileName, 'KANBAN-CONFIG.md');
+  assert.equal(plan.remainingIssues[0].line, 7);
+  assert.equal(plan.remainingIssues[0].code, 'missing-config-comma');
+  const trouble = model.boardTrouble({ ...plan.remainingIssues[0], fileName: plan.remainingIssues[0].fileName,
+    message: plan.remainingIssues[0].diagnosis }, { configSource: source });
+  assert.equal(trouble.line, 7);
+  assert.match(trouble.copy, /A comma is missing/);
+  assert.equal(trouble.text, '    "name": "Board"');
 });
 
 test('reports a configuration-column mismatch after preserving a no-op preview', () => {

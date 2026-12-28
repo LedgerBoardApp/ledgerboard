@@ -2882,7 +2882,7 @@
   function createBundleArchive() {
     const bundle = memoryBundle();
     if (!bundle) {
-      throw new Error("Only an in-memory bundle can be exported here.");
+      throw new Error("Only a board kept in this tab can be downloaded here.");
     }
     window.LedgerBoardModel.validateBundleSources(
       bundle.boardSource,
@@ -2910,10 +2910,10 @@
           { name: FILES.config, source: pendingBundle.configSource },
           { name: FILES.history, source: pendingBundle.historySource },
         ]),
-        fileName: "ledgerboard-pending-bundle.zip",
+        fileName: "ledgerboard-pending-board.zip",
       });
       await reportDirectoryState({
-        message: "A complete pending provider bundle was exported locally. Provider content was not changed.",
+        message: "A copy of the pending board files is downloaded. Provider content was not changed.",
       });
       return;
     }
@@ -2922,7 +2922,7 @@
       const sources = new Map(files.map((file) => [file.path, file.source]));
       window.LedgerBoardModel.validateBundleSources(sources.get(FILES.board), sources.get(FILES.config), sources.get(FILES.history));
       dispatch({ type: "exportBundle", archive: createStoredZip(files.map((file) => ({ name: file.path, source: file.source }))),
-        fileName: "ledgerboard-board-bundle.zip" });
+        fileName: "ledgerboard-board.zip" });
       return;
     }
     if (providerAdapter) {
@@ -2933,7 +2933,7 @@
         fileName: exported.fileName,
       });
       await reportDirectoryState({
-        message: "A complete connected-provider bundle was exported. Provider content was not changed.",
+        message: "A copy of the board files is downloaded. Provider content was not changed.",
       });
       return;
     }
@@ -2943,12 +2943,12 @@
     dispatch({
       type: "exportBundle",
       archive,
-      fileName: "ledgerboard-board-bundle.zip",
+      fileName: "ledgerboard-board.zip",
     });
     await reportDirectoryState({
       message: draftBundle
-        ? "A complete draft ZIP was exported. Keep the downloaded archive; no folder was changed."
-        : "A complete bundle was exported. The downloaded archive must replace the original files deliberately.",
+        ? "A copy of the draft is downloaded. Keep it; no folder was changed."
+        : "A copy of the board files is downloaded. Replace the original files only when you are ready.",
     });
   }
 
@@ -2999,7 +2999,7 @@
       throw new storage.BundleStorageError(
         error instanceof Error
           ? error.message
-          : "The intended bundle could not be validated.",
+          : "The board files could not be checked.",
         "validation-failure",
       );
     }
@@ -3036,7 +3036,7 @@
     }
     const stage = stagedSave;
     if (!stage || stage.operationId !== operationId || stage.adapterId !== storageDescriptor().adapterId) {
-      throw new Error("The reviewed save is no longer available. Review it again.");
+      throw new Error("The save you checked is no longer available. Check it again.");
     }
     if (!stage.semantic && stage.current.historySource !== stage.base.historySource) {
       throw new Error("KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.");
@@ -3048,7 +3048,7 @@
     )) {
       throw new Error("This save cannot be retried safely. Compare or export before reloading.");
     }
-    if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
+    if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the board files.");
     let lastHandles = null;
     const projectWrites = new Map();
     const watch = folderWatch?.monitor;

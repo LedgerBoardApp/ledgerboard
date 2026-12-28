@@ -407,6 +407,7 @@
     let copy = "Correct the file in a text editor and try again. Nothing was changed.";
     let text = null;
     let help = false;
+    let canRepair = true;
     const ticket = data.ticketId || message.match(/\bAO-\d{3,}\b/)?.[0];
     const source = file === BOARD_FILES[1] ? sources.configSource : file === BOARD_FILES[2] ? sources.historySource : sources.boardSource;
     const lines = typeof source === "string" ? source.split(/\r?\n/) : [];
@@ -460,13 +461,16 @@
       help = true;
     } else if (/duplicate board column id|duplicate column id/i.test(message)) {
       copy = "Two columns use the same ID. Give one a different ID in BOARD.md and KANBAN-CONFIG.md and try again. Nothing was changed.";
-    } else if (/invalid column id/i.test(message)) {
+    } else if (/invalid (?:board )?column id/i.test(message)) {
       copy = "A column ID must start with a letter or number and use only lower-case letters, numbers and hyphens. Correct it and try again. Nothing was changed.";
     } else if (/column names/i.test(message)) {
       copy = "Column names must be different, not empty, and no longer than 40 characters. Use ordinary text. Nothing was changed.";
     } else if (/duplicate card id/i.test(message)) {
-      copy = `Two tickets use ${ticket || "the same number"}. Give one a new ticket number and try again. Nothing was changed.`;
-      if (ticket) locate(new RegExp(`\\b${ticket}\\b`));
+      copy = `Two tickets use ${ticket || "the same number"}. Give one a new ticket number. Nothing was changed.`;
+      if (ticket) {
+        const occurrences = lines.flatMap((item, index) => new RegExp(`^- \\[[ xX]\\] ${ticket} — `).test(item) ? [index + 1] : []);
+        line = occurrences[1] || occurrences[0] || line;
+      }
     } else if (data.code === "duplicate-detail" || /duplicate .* detail/i.test(message)) {
       const field = data.field || message.match(/duplicate ([^ ]+) detail/i)?.[1] || "field";
       copy = `${ticket || "This ticket"} has two ${field === "description" ? "descriptions" : field === "assignee" ? "people listed" : "diagram picture settings"}. Keep one of them and try again. Nothing was changed.`;
@@ -500,16 +504,28 @@
       copy = "This ticket line is not written in the board format. Check its number, title, priority and label, then try again. Nothing was changed.";
       help = true;
     } else if (/mixed line endings/i.test(message)) {
-      copy = "BOARD.md mixes two kinds of line endings. Use Normalize formatting to make them match. Nothing was changed.";
+      copy = "It mixes two kinds of line endings. Use Tidy the file to make them match. Nothing was changed.";
     } else if (/separated by exactly one blank/i.test(message)) {
-      copy = "Leave exactly one empty line between tickets. Use Normalize formatting, then try again. Nothing was changed.";
+      const ids = message.match(/\bAO-\d{3,}\b/g);
+      copy = ids?.length > 1 ? `There is no empty line between ${ids[0]} and ${ids[1]}. Use Tidy the file, then try again. Nothing was changed.`
+        : "Leave exactly one empty line between tickets. Use Tidy the file, then try again. Nothing was changed.";
+      if (ids?.length > 1) line = lines.findIndex((item) => item.includes(`] ${ids[1]} — `)) + 1 || line;
     } else if (/canonical formatting/i.test(message)) {
-      copy = "Some spacing in BOARD.md does not match the board format. Use Normalize formatting to put it right. Nothing was changed.";
-    } else if (/unsupported-bundle-version|bundle format .*not supported/i.test(message)) {
+      copy = "Some spacing in BOARD.md does not match the board format. Use Tidy the file to put it right. Nothing was changed.";
+    } else if (data.code === "unsupported-bundle-version" || /unsupported-bundle-version|bundle format .*not supported/i.test(message)) {
       title = `${file} uses a newer version`;
       copy = "This version of LedgerBoard cannot open that file. Open it with a newer version of LedgerBoard. Nothing was changed.";
+      canRepair = false;
     } else if (/bundle version must/i.test(message)) {
       copy = "The version in KANBAN-CONFIG.md must be a positive whole number. Correct it and try again. Nothing was changed.";
+    } else if (/does not declare a bundle version/i.test(message)) {
+      copy = "The settings file is from an older version and can be updated. Nothing was changed.";
+    } else if (/requires a previewed|older version and must/i.test(message)) {
+      copy = "The settings file is from an older version and must be updated before settings can be saved. Nothing was changed.";
+    } else if (/uses the legacy "customers"/i.test(message)) {
+      copy = "The settings file uses an older name for labels. It can be updated without changing their IDs. Nothing was changed.";
+    } else if (/omits canonical people or column defaults/i.test(message)) {
+      copy = "The settings file is missing the usual people or columns. They can be added without changing their IDs. Nothing was changed.";
     } else if (/fenced json|syntaxerror|json|double-quoted|expected property|unexpected token/i.test(message) && file === BOARD_FILES[1]) {
       copy = data.code === "missing-config-comma" ? "A comma is missing at the end of this line. Add it and try again. Nothing was changed."
         : "The columns, people and labels of the board are in that file. Correct it in a text editor and try again. Nothing was changed.";
@@ -518,7 +534,7 @@
         const fence = source.match(/^```json[^\S\n]*\r?$/im);
         if (fence) line = source.slice(0, fence.index + fence[0].length).split(/\r?\n/).length + Number(json[1]);
       }
-      if (json && data.code !== "missing-config-comma" && /expected .*[,]|expected .*after property value/i.test(message)) {
+      if (json && !Number.isInteger(data.line) && data.code !== "missing-config-comma" && /expected .*[,]|expected .*after property value/i.test(message)) {
         const rawLine = Number(json[1]);
         const column = Number(json[2]);
         if (rawLine > 1 && line && line > 1 && lines[line - 1]?.slice(0, column - 1).trim() === "") {
@@ -531,6 +547,13 @@
     } else if (/configuration requires|kanban configuration must/i.test(message)) {
       copy = /people array/i.test(message) ? "KANBAN-CONFIG.md needs a list of people. Add it there, even if it is empty, and try again. Nothing was changed."
         : "KANBAN-CONFIG.md is missing a setting the board needs. Check workspace.name, entities for labels, people and columns, then try again. Nothing was changed.";
+    } else if (/ticket references missing (label|person)/i.test(message)) {
+      const reference = message.match(/missing (label|person) "([^"]+)"/i);
+      if (reference) {
+        file = BOARD_FILES[1];
+        line = null;
+        copy = `The ${reference[1]} ${reference[2]} is missing. Nothing was changed.`;
+      }
     } else if (/duplicate label name/i.test(message)) {
       copy = "Two labels have the same name. Give one a different name and keep their IDs unchanged so tickets still point to the right label. Nothing was changed.";
     } else if (/label id .*used by more than one|duplicate .* id/i.test(message)) {
@@ -557,7 +580,7 @@
     }
     if (line && !text && lines[line - 1] !== undefined) text = lines[line - 1];
     if (line && title === `${file} has a mistake`) title = `${file} has a mistake in line ${line}`;
-    return { title, copy, file, line, text, help, technical: message, canNormalize: Boolean(data.canNormalize) };
+    return { title, copy, file, line, text, help, technical: message, canNormalize: Boolean(data.canNormalize), canRepair };
   }
 
   function planBundleSave(request) {
@@ -566,7 +589,7 @@
     } catch (error) {
       if (error instanceof storage.BundleStorageError) throw error;
       throw new storage.BundleStorageError(
-        error instanceof Error ? error.message : "The bundle save is invalid.",
+        error instanceof Error ? error.message : "The board files could not be saved.",
         "validation-error",
       );
     }
@@ -586,7 +609,7 @@
   }) {
     const eventTimestamp = recovery?.eventTimestamp || at;
     if (!eventTimestamp) {
-      throw new TypeError("A bundle save requires its event timestamp.");
+      throw new TypeError("Saving a board requires the time of the change.");
     }
     storage.assertSaveBase(current, base, recovery);
     if (!saveBoard && duplicateSources && Object.keys(duplicateSources).length > 0) {
@@ -603,8 +626,8 @@
     );
     if (saveConfig && baseValidation.requiresMigration) {
       throw new Error(
-        "KANBAN-CONFIG.md requires a previewed bundle format migration. "
-          + "Review and apply Repair Board Bundle before saving configuration changes.",
+        "KANBAN-CONFIG.md is from an older version and must be updated before settings can be saved. "
+          + "See the repair first.",
       );
     }
 
@@ -746,15 +769,16 @@
 
   function questionValue(bundle, question) {
     if (question.scope === "config") {
+      const config = bundle.config || parseConfigJson(bundle.configSource);
       if (question.field.endsWith(".order")) {
-        return configQuestionValue(parseConfigJson(bundle.configSource), questionPath(question.field.slice(0, -6)))?.map((item) => item.id) ?? [];
+        return configQuestionValue(config, questionPath(question.field.slice(0, -6)))?.map((item) => item.id) ?? [];
       }
       if (question.kind === "id-collision" || question.kind === "delete-edit") {
-        return configQuestionValue(parseConfigJson(bundle.configSource), questionPath(question.field));
+        return configQuestionValue(config, questionPath(question.field));
       }
-      return configQuestionValue(parseConfigJson(bundle.configSource), questionPath(question.field));
+      return configQuestionValue(config, questionPath(question.field));
     }
-    const board = parseBoard(bundle.boardSource);
+    const board = bundle.board || parseBoard(bundle.boardSource);
     const found = findCard(board, question.ticketId);
     return found ? ticketField(found.card, question.field) : null;
   }
@@ -1481,10 +1505,11 @@
       external = completeBundle(external, base, local);
       validateBundleSources(external.boardSource, external.configSource, external.historySource);
     } catch (error) {
+      const trouble = boardTrouble(error, external);
       return {
         bundle: project ? { ...local } : { ...external },
         conflicts: [{ id: "bundle:invalid", scope: "bundle", kind: "bundle-invalid", field: "bundle",
-          base, local, external, message: `The external bundle cannot be loaded: ${error.message}` }],
+          base, local, external, message: `The board files from outside LedgerBoard cannot be loaded: ${trouble.title}. ${trouble.copy}` }],
         changes: [],
       };
     }
@@ -1717,7 +1742,8 @@
         "KANBAN-CONFIG.md",
         sourceErrorLine(error),
         error.message || String(error),
-        "Correct the configuration entry manually because its intended value is ambiguous.",
+        "Correct the settings by hand because their intended value is unclear.",
+        error.code,
       ));
       return repairPlan(nextBoardSource, nextConfigSource, historySource, repairs, remainingIssues);
     }
@@ -1730,7 +1756,8 @@
           "BOARD.md",
           diagnostic.line,
           diagnostic.message,
-          "Correct this Markdown manually because LedgerBoard cannot determine a lossless change.",
+          "Correct this file by hand because LedgerBoard cannot make a safe change.",
+          diagnostic.code,
         )));
         return repairPlan(nextBoardSource, nextConfigSource, historySource, repairs, remainingIssues);
       }
@@ -1741,6 +1768,7 @@
         diagnostic.line,
         diagnostic.message,
         "Restore canonical formatting without changing ticket fields or history.",
+        diagnostic.code,
       )));
     }
 
@@ -1766,7 +1794,8 @@
         "KANBAN-HISTORY.md",
         sourceErrorLine(error),
         error.message || String(error),
-        "Correct the history entry manually to preserve the append-only ledger.",
+        "Correct the history by hand to keep all its entries.",
+        error.code,
       ));
       return repairPlan(nextBoardSource, nextConfigSource, historySource, repairs, remainingIssues);
     }
@@ -1815,10 +1844,11 @@
       validateBundleSources(nextBoardSource, nextConfigSource, historySource);
     } catch (error) {
       remainingIssues.push(repairIssue(
-        "BOARD.md",
+        bundleFile(error.fileName) || "BOARD.md",
         sourceErrorLine(error),
         error.message || String(error),
-        "Correct this ambiguous data manually, then review the repair plan again.",
+        "Correct this by hand, then try the repair again.",
+        error.code,
       ));
     }
 
@@ -1836,12 +1866,13 @@
     };
   }
 
-  function repairIssue(fileName, line, diagnosis, proposedFix) {
+  function repairIssue(fileName, line, diagnosis, proposedFix, code) {
     return {
       fileName,
       line: line || null,
       diagnosis,
       proposedFix,
+      ...(code ? { code } : {}),
     };
   }
 
@@ -1854,8 +1885,9 @@
   }
 
   function sourceErrorLine(error) {
+    if (Number.isInteger(error?.line) && error.line > 0) return error.line;
     const message = error?.message || String(error);
-    const match = message.match(/\b(?:on|near) line (\d+)\b/i);
+    const match = message.match(/\bline (\d+)\b/i);
     return match ? Number(match[1]) : null;
   }
 
@@ -2040,7 +2072,7 @@
     const first = analysis.errors[0];
     const error = new Error(first?.message || "BOARD.md is invalid.");
     error.code = first?.code || "board-invalid";
-    error.line = first?.line || null;
+    error.line = first?.line || sourceErrorLine(first);
     error.fileName = "BOARD.md";
     if (first?.card) error.ticketId = first.card;
     error.diagnostics = analysis.diagnostics;
@@ -4122,6 +4154,7 @@
     reconcileBoardQuestions,
     chooseBoardQuestions,
     renumberBoardQuestions,
+    sameMergeValue,
     renumberTickets,
     renumberHistory,
     incomingNumbers,

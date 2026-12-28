@@ -94,7 +94,7 @@
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="newBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-plus"/></svg><span>New board</span></button>
               <button class="secondary-button" id="openAnotherBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Open another board</span></button>
-              <button class="secondary-button" id="exportBundleButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-export"/></svg><span>Export board bundle</span></button>
+              <button class="secondary-button" id="exportBundleButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-export"/></svg><span>Download a copy</span></button>
               <button id="sampleFilesButton" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>View files</span></button>
               <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Read the files again" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
               <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-signout"/></svg><span>Forget this folder</span></button>
@@ -135,7 +135,7 @@
             <span id="connectionLabel">Folder not connected</span>
           </div>
           <button class="secondary-button" id="repairButton" type="button" hidden>
-            Repair…
+            See the repair
           </button>
           <button class="secondary-button" id="saveButton" type="button" disabled>
             Save now
@@ -222,7 +222,7 @@
           <div class="external-change-actions">
             <button class="primary-button" id="externalCompareButton" type="button">Compare and save</button>
             <button class="secondary-button" id="externalLoadButton" type="button">Load external version</button>
-            <button class="secondary-button" id="externalRepairButton" type="button" hidden>Review repair</button>
+            <button class="secondary-button" id="externalRepairButton" type="button" hidden>See the repair</button>
             <button class="secondary-button" id="externalDismissButton" type="button">Keep editing</button>
           </div>
         </div>
@@ -257,10 +257,10 @@
                   </button>
                   <button class="link-button" id="welcomeSampleButton" type="button" hidden>Explore the sample board</button>
                   <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
-                    Normalize formatting
+                    Tidy the file
                   </button>
                   <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
-                    Repair…
+                    See the repair
                   </button>
                 </div>
                 <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
@@ -703,7 +703,7 @@
 
     <dialog class="confirmation-dialog" id="saveReviewDialog" aria-labelledby="saveReviewTitle" aria-describedby="saveReviewNotice">
       <div class="dialog-header">
-        <h2 id="saveReviewTitle">Review bundle replacement</h2>
+        <h2 id="saveReviewTitle">Review file changes</h2>
       </div>
       <div class="dialog-body">
         <p id="saveReviewNotice">This adapter cannot atomically check and replace files. Another application can change them during the write.</p>
@@ -717,9 +717,9 @@
         <button class="secondary-button" id="exportRecoveryButton" type="button">Export comparison</button>
         <button class="secondary-button" id="reviewReloadButton" type="button">Reload</button>
         <button class="secondary-button" id="keepLocalButton" type="button" autofocus>Keep local</button>
-        <button class="secondary-button" id="reviewLatestButton" type="button" hidden>Review latest bundle</button>
+        <button class="secondary-button" id="reviewLatestButton" type="button" hidden>Review latest files</button>
         <button class="secondary-button" id="retryReviewedButton" type="button" hidden>Retry remaining files</button>
-        <button class="primary-button" id="replaceReviewedButton" type="button">Replace reviewed bundle</button>
+        <button class="primary-button" id="replaceReviewedButton" type="button">Replace files</button>
       </div>
     </dialog>
 

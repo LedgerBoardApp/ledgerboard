@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { BoardRepository, type BundleValidation } from './boardRepository';
+import { BoardRepository, type BoardBundle, type BundleValidation } from './boardRepository';
 
 export interface ValidBoardCandidate {
   repository: BoardRepository;
@@ -12,6 +12,8 @@ export interface InvalidBoardCandidate {
   message: string;
   canNormalize: boolean;
   line: number | null;
+  failure: unknown;
+  sources: BoardBundle | undefined;
 }
 
 export interface BoardDiscoveryResult {
@@ -51,9 +53,11 @@ async function validateRepositories(
   scope: BoardDiscoveryResult['scope'],
 ): Promise<BoardDiscoveryResult> {
   const results = await Promise.all(repositories.map(async (repository) => {
+    let sources: BoardBundle | undefined;
     try {
+      sources = await repository.readFromDisk();
       return {
-        valid: { repository, validation: repository.validate(await repository.readFromDisk()) },
+        valid: { repository, validation: repository.validate(sources) },
         invalid: null,
       };
     } catch (error) {
@@ -64,6 +68,8 @@ async function validateRepositories(
           message: errorMessage(error),
           canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
           line: error && typeof error === 'object' && 'line' in error && typeof error.line === 'number' ? error.line : null,
+          failure: error,
+          sources,
         },
       };
     }

@@ -425,7 +425,7 @@ test('dismisses Board actions after export and restores focus to its toggle', as
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle).toBeFocused();
-  expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect((await download).suggestedFilename()).toBe('ledgerboard-board.zip');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
   await chooseDraftFolder(page);

@@ -2532,7 +2532,7 @@ test('a browser without a folder chooser offers Download a copy in the place dia
   await expect(computer.getByText('Download a copy', { exact: true })).toHaveCount(1);
   const download = page.waitForEvent('download');
   await computer.click();
-  expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  expect((await download).suggestedFilename()).toBe('ledgerboard-board.zip');
 });
 
 for (const anotherEdit of [false, true]) {
@@ -2562,7 +2562,7 @@ for (const anotherEdit of [false, true]) {
       await page.evaluate(() => window.__releaseProjectSaves());
     }
     const file = await download;
-    expect(file.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+    expect(file.suggestedFilename()).toBe('ledgerboard-board.zip');
     const archive = await readFile(await file.path());
     expect(archive.includes(Buffer.from('First ticket in the copy'))).toBe(true);
     if (anotherEdit) expect(archive.includes(Buffer.from('Second ticket in the copy'))).toBe(true);

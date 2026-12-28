@@ -326,7 +326,9 @@
       for (const [id, value] of conflicts) if (boardConflict(value) && !next.has(id)) conflicts.delete(id);
       for (const [id, value] of next) if (boardConflict(value)) {
         const held = conflicts.get(id)?.held;
-        conflicts.set(id, { ...value, ...(held ? { held } : {}) });
+        const current = freshFieldQuestion(value, conflicts.get(id));
+        if (current) conflicts.set(id, { ...current, ...(held ? { held } : {}) });
+        else conflicts.delete(id);
       }
     },
     mergeExternal: null,
@@ -1184,7 +1186,7 @@
     elements.welcomeConnectButton.addEventListener("click", () => {
       if (elements.welcomePanel.dataset.state === "error") {
         if (standalone) void connectRepository({ folder: true });
-        else vscode.postMessage({ type: "openBoardFile", fileName: model.bundleFile(boardTroubleState?.failure?.fileName) || "BOARD.md" });
+        else vscode.postMessage({ type: "openBoardFile", fileName: boardTroubleState?.file || "BOARD.md", line: boardTroubleState?.line });
       } else void connectRepository();
     });
     elements.newBoardButton.addEventListener("click", () => {
@@ -2158,7 +2160,7 @@
       elements.projectDisconnectButton.hidden = true;
       elements.projectRemoveButton.hidden = !standalone || !state.directoryHasSavedBoard || !(state.board || state.directoryFolderOpen && state.directoryFolderKind === "diagram");
       if (standalone && state.directoryHasSavedBoard) elements.disconnectBoardButton.hidden = true;
-      elements.exportBundleButton.querySelector("span").textContent = "Export board bundle";
+      elements.exportBundleButton.querySelector("span").textContent = "Download a copy";
       updateProjectBar();
     }
     elements.boardActionsToggle.disabled = boardOpening || Boolean(boardSwitch && !preview);
@@ -2699,10 +2701,25 @@
       || model.fieldQuestion(value) || ["bundle-invalid", "reference"].includes(value.kind)).filter(([, value]) => force || !value.held);
   }
 
+  function freshFieldQuestion(value, previous) {
+    if (!model.fieldQuestion(value) || !state.board || !value.field || value.field.split(".").some((part) =>
+      ["__proto__", "constructor", "prototype"].includes(part))) return value;
+    const local = model.questionValue({ board: state.board, config: state.config }, value);
+    if (model.sameMergeValue(local, value.external)) return null;
+    const next = { ...value, local };
+    if (value.kind === "delete-edit" && value.scope === "ticket") next.deleted = local === null ? "here" : value.external === null ? "there" : value.deleted;
+    if (previous?.localChanged && model.sameMergeValue(previous.local, local)) next.localChanged = previous.localChanged;
+    else if (previous && !model.sameMergeValue(previous.local, local)) next.localChanged = Date.now();
+    return next;
+  }
+
   function rememberProjectConflict(path, value) {
-    if (!path || !value) return;
-    const held = projectConflicts.get(path)?.held;
-    projectConflicts.set(path, { ...value, ...(held ? { held } : {}) });
+    if (!path || !value) return null;
+    const previous = projectConflicts.get(path);
+    const current = freshFieldQuestion(value, previous);
+    if (!current) { projectConflicts.delete(path); return null; }
+    projectConflicts.set(path, { ...current, ...(previous?.held ? { held: true } : {}) });
+    return projectConflicts.get(path);
   }
 
   function holdProjectDecisions() {
@@ -2860,8 +2877,8 @@
     if (question.field === "column") return decisionColumn(value);
     if (question.scope === "config") {
       const path = question.field.split(".");
-      if (path[0] === "columns") return decisionColumn(path[1], value);
-      if (path[0] === "entities") return decisionLabel(path[1], value);
+      if (path.length === 3 && path[2] === "name" && path[0] === "columns") return decisionColumn(path[1], value);
+      if (path.length === 3 && path[2] === "name" && path[0] === "entities") return decisionLabel(path[1], value);
     }
     if (Array.isArray(value)) return value.join("\n");
     if (value === null || value === undefined || value === "") return question.field === "description" ? "No details" : "Nothing";
@@ -2955,8 +2972,14 @@
 
   function showProjectConflict(path, value, { force = false } = {}) {
     if (!path || !value) return;
-    rememberProjectConflict(path, value);
-    value = projectConflicts.get(path);
+    value = rememberProjectConflict(path, value);
+    if (!value) {
+      if (projectConflictPath === path) {
+        projectConflictPath = null;
+        if (!openPendingProjectConflict(force)) elements.projectConflictDialog.close();
+      }
+      return;
+    }
     if (state.currentView === "home" || sampleActive() || value.held && !force || !force && projectBusy()) return;
     projectConflictPath = path;
     if (model.fieldQuestion(value)) { showFieldDecision(path, value, force); return; }
@@ -2983,16 +3006,20 @@
   }
 
   function openPendingProjectConflict(force = false) {
-    const item = projectDecisionItems(force)[0];
-    if (!item) return false;
-    if (force) projectDecisionForce = true;
-    if (item[1].kind === "diagram") {
-      void projectRequest("projectConflicts").then((reply) => {
-        if (reply.ok && reply.conflicts?.[item[0]]) showProjectConflict(item[0], reply.conflicts[item[0]], { force });
-        else showProjectConflict(...item, { force });
-      });
-    } else showProjectConflict(...item, { force });
-    return true;
+    for (const item of projectDecisionItems(force)) {
+      if (force) projectDecisionForce = true;
+      if (item[1].kind === "diagram") {
+        void projectRequest("projectConflicts").then((reply) => {
+          if (reply.ok && reply.conflicts?.[item[0]]) showProjectConflict(item[0], reply.conflicts[item[0]], { force });
+          else showProjectConflict(...item, { force });
+        });
+      } else {
+        showProjectConflict(...item, { force });
+        if (!projectConflicts.has(item[0])) continue;
+      }
+      return true;
+    }
+    return false;
   }
 
   function showPendingProjectBoardConflict(force = false) {
@@ -5039,7 +5066,7 @@
       updateSaveState(
         "error",
         "Resolve editor changes",
-        "Save or close the dirty editor buffers, then review the latest bundle",
+        "Save or close the changed editor tabs, then review the latest files",
       );
       if (state.saveReview) {
         showSaveReview(state.saveReview, state.recoveryFailure);
@@ -5214,9 +5241,9 @@
         current: state.storageRecovery.observed ?? null,
         expected: state.storageRecovery.expected,
         currentLabel: state.storageRecovery.observed
-          ? "Observed stored bundle"
-          : "Current state unavailable; showing reviewed bundle",
-        expectedLabel: "Expected partial bundle",
+          ? "Files found in the folder"
+          : "Current files unavailable; showing the files you checked",
+        expectedLabel: "Expected part of the save",
       };
       state.retryPending = state.storageRecovery.canRetry ? {
         saveBoard: state.dirtyBoard,
@@ -5261,7 +5288,7 @@
     orderWelcomeActions(false);
     elements.welcomeTitle.textContent = "Open a project";
     elements.welcomeCopy.replaceChildren(
-      document.createTextNode("Open a LedgerBoard bundle to load "),
+      document.createTextNode("Open a board to load "),
       createBoldText("BOARD.md"),
       document.createTextNode(", "),
       createBoldText("KANBAN-CONFIG.md"),
@@ -5358,7 +5385,7 @@
       "unsupported-detail",
     ].includes(warning.code));
     const compatibilityDetail = [
-      requiresMigration ? "A previewed migration is available; no files changed." : "",
+      requiresMigration ? "The settings file is from an older version and can be updated. Nothing was changed yet." : "",
       hasUnknownFields ? "Unknown extension fields are preserved." : "",
     ].filter(Boolean).join(" ");
     const compatibilityMessage = compatibilityWarnings.length > 0
@@ -5595,7 +5622,9 @@
       if (["diagram-conflict", "board-deleted", "board-invalid"].includes(message.kind)) showProjectConflict(message.path, message.conflict);
       if (message.kind === "field-conflict" && model.fieldQuestion(message.conflict)) {
         rememberProjectConflict(message.path, message.conflict);
-        if (!elements.projectConflictDialog.open) openPendingProjectConflict();
+        if (projectConflictPath === message.path && elements.projectConflictDialog.open) {
+          renderMergeConflicts();
+        } else if (!elements.projectConflictDialog.open) openPendingProjectConflict();
       }
       if (message.kind === "ticket-renamed") {
         const messages = Object.entries(message.renames || {}).map(([old, next]) => `${old} was already taken. Yours is ${next} now.`);
@@ -5828,7 +5857,7 @@
     if (state.project) return ["onedrive", "github"].includes(state.project.place) ? `Changes save to ${state.project.place === "github" ? "GitHub" : "OneDrive"} when connected.` : "Choose a place to save this project outside this browser.";
     if (state.storage?.capabilities?.externalChangeDetection) return "Live external-change detection is available.";
     if (isDraft()) return "This draft exists only in this tab; live external-change detection is unavailable.";
-    return "Reload rechecks the complete bundle because live external-change detection is unavailable.";
+    return "Reload checks all three board files because LedgerBoard cannot watch for changes here.";
   }
 
   function updateStorageDiagnostics() {
@@ -6015,7 +6044,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = message.fileName || "ledgerboard-board-bundle.zip";
+    link.download = message.fileName || "ledgerboard-board.zip";
     document.body.append(link);
     link.click();
     link.remove();
@@ -6025,7 +6054,7 @@
     showToast(state.project
       ? state.project.persistent === false ? "Complete project copy downloaded. Keep it before closing this tab." : "Complete project copy downloaded."
       : isDraft() ? "Complete draft ZIP download started. Keep it before closing this tab."
-        : "Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
+        : "The copy of the board files is downloaded. Replace the original files only when you are ready.", "success");
   }
 
   function showFolderRecovery(message) {
@@ -6089,7 +6118,7 @@
     elements.welcomeRetryButton.textContent = permission ? `Open ${permissionProjectName()}` : filesAgain ? "Choose the files again" : "Try again";
     elements.welcomeRetryButton.className = permission || !missingFolder ? "primary-button large-button" : "secondary-button large-button";
     elements.welcomeConnectButton.hidden = false;
-    elements.welcomeConnectButton.textContent = standalone ? filesAgain ? "Open a project" : missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
+    elements.welcomeConnectButton.textContent = standalone ? filesAgain ? "Open a project" : missingFolder ? "Choose the folder" : "Choose another folder" : `Open ${boardTroubleState?.file || "BOARD.md"}`;
     elements.welcomeConnectButton.className = missingFolder && !permission ? "primary-button large-button" : "secondary-button large-button";
     elements.welcomeNewBoardButton.hidden = !standalone || !operational;
     for (const element of [elements.openSavedBoardButton, elements.welcomeSampleButton,
@@ -6098,7 +6127,7 @@
       element.hidden = true;
     }
     elements.welcomeNormalizeButton.hidden = !canNormalize;
-    elements.welcomeRepairButton.hidden = standalone;
+    elements.welcomeRepairButton.hidden = standalone || boardTroubleState?.canRepair === false;
     elements.repairButton.hidden = true;
   }
 
@@ -6179,6 +6208,9 @@
       : model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
         configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
     importTrouble(failure, message, trouble);
+    boardTroubleState.file = trouble.file;
+    boardTroubleState.line = trouble.line;
+    boardTroubleState.canRepair = trouble.canRepair;
     if (failure.folderName && failure.code !== "permission") state.directoryFolderName = failure.folderName;
     if (failure.code === "permission" || failure.folderName || state.directoryFolderName) setProjectName(failure.code === "permission" ? permissionProjectName() : failure.folderName || state.directoryFolderName);
     clearAutosaveTimer();
@@ -6584,10 +6616,10 @@
     if (conflicts.length) {
       updateSaveState("pending", mergeConflictLabel(), state.dirtyBoard || state.dirtyConfig
         ? "Your edits are kept. Resolve only the affected fields."
-        : "The external bundle needs review. No files were changed.");
+        : "The board files from outside LedgerBoard need a look. No files were changed.");
       setStatus(state.dirtyBoard || state.dirtyConfig
         ? "A change needs a decision. Unrelated edits can still save; nothing was overwritten."
-        : "The external bundle needs review. No files were changed.", "warning");
+        : "The board files from outside LedgerBoard need a look. No files were changed.", "warning");
     }
   }
 
@@ -6598,7 +6630,15 @@
   }
 
   function renderMergeConflicts() {
-    if (state.mergeConflicts.some((item) => model.fieldQuestion(item) || ["bundle-invalid", "reference"].includes(item.kind))
+    if (projectConflictPath && elements.projectConflictDialog.open) {
+      const current = projectConflicts.get(projectConflictPath);
+      if (!current) {
+        projectConflictPath = null;
+        if (!openPendingProjectConflict(projectDecisionForce)) elements.projectConflictDialog.close();
+      } else if (model.fieldQuestion(current)) {
+        showProjectConflict(projectConflictPath, current, { force: projectDecisionForce });
+      }
+    } else if (state.mergeConflicts.some((item) => model.fieldQuestion(item) || ["bundle-invalid", "reference"].includes(item.kind))
       && !projectBusy()) openPendingProjectConflict();
   }
 
@@ -6835,10 +6875,10 @@
   function externalFailureMessage(fileNames, failure) {
     const location = failure.line ? ` (line ${failure.line})` : "";
     return `${externalFileList(fileNames)} changed outside LedgerBoard but cannot be loaded${location}: `
-      + `${failure.message || "The Markdown bundle is invalid."}`;
+      + `${failure.message || "The board files cannot be opened."}`;
   }
 
-  // Unsaved work anywhere in this tab: the board bundle or the open diagram.
+  // Unsaved work anywhere in this tab: the board files or the open diagram.
   // Page reloads and updates check this; board refreshes check only the board.
   /*! @ledgerboard-name:hasUnsavedLocalWork */
   function hasUnsavedLocalWork() {
@@ -11723,20 +11763,9 @@
 
   function refreshMergeConflictDrafts() {
     if (!state.mergeConflicts.length) return;
-    const conflicts = state.mergeConflicts.map((conflict) => {
-      if (conflict.scope !== "ticket") return conflict;
-      const card = model.findCard(state.board, conflict.ticketId)?.card ?? null;
-      if (conflict.kind === "id-collision" || conflict.kind === "delete-edit") {
-        return { ...conflict, local: card };
-      }
-      if (conflict.field === "column") return { ...conflict, local: card?.columnId };
-      if (["description", "assignee", "diagramPicture"].includes(conflict.field)) return { ...conflict, local: card?.detailValues[conflict.field] };
-      return { ...conflict, local: card?.[conflict.field] };
-    });
-    const fields = conflicts.filter(model.fieldQuestion);
-    const reconciled = model.reconcileBoardQuestions({ bundle: localBundle(), pending: Object.fromEntries(fields.map((field) => [field.id, field])),
-      when: { localChanged: Date.now() } });
-    state.mergeConflicts = [...conflicts.filter((item) => !model.fieldQuestion(item)), ...Object.values(reconciled.questions)];
+    const conflicts = state.mergeConflicts.map((conflict) => conflict.kind === "id-collision" && conflict.scope === "ticket"
+      ? { ...conflict, local: model.findCard(state.board, conflict.ticketId)?.card ?? null } : conflict);
+    state.mergeConflicts = conflicts;
     if (!state.project) persistFileQuestions();
     renderMergeConflicts();
   }
@@ -11963,12 +11992,12 @@
     const saveConfig = state.dirtyConfig || replaceInvalid;
     if (saveConfig && state.requiresMigration) {
       const message = standalone
-        ? "This legacy bundle requires a previewed format migration before configuration changes can be saved. Open it in the VS Code extension to review the backed-up repair. No Markdown file changed."
-        : "This legacy bundle requires a previewed format migration before configuration changes can be saved. No Markdown file changed.";
+        ? "The settings file is from an older version and must be updated before settings can be saved. Open it in VS Code to see the repair. No board file changed."
+        : "The settings file is from an older version and must be updated before settings can be saved. No board file changed.";
       updateSaveState(
         "error",
         "Migration required",
-        standalone ? "Open in VS Code to review the repair" : "Review the bundle repair first",
+        standalone ? "Open in VS Code to review the repair" : "See the repair first",
       );
       elements.repairButton.hidden = standalone;
       showError(new Error(message));
@@ -12132,7 +12161,7 @@
     pending.phase = "review";
     state.saveInFlight = false;
     updateDirtyState();
-    updateSaveState("pending", "Review required", "Confirm the reviewed bundle replacement");
+    updateSaveState("pending", "Review required", "Confirm the file changes");
     showSaveReview(review);
     settleProjectWaiters(false);
   }
@@ -12251,7 +12280,7 @@
         isDraft()
           ? "Changes saved in this tab. Save to a folder or export the ZIP before closing."
           : hasProviderStorage()
-            ? `The ${providerName()} bundle was saved after review and readback.`
+            ? `The ${providerName()} board files were saved and checked.`
             : "Markdown changes saved.",
         "success",
       );
@@ -12405,7 +12434,7 @@
     state.exportPending = false;
     if (failure?.code === "stale-conflict" && state.mergeRetries >= MERGE_RETRY_LIMIT) {
       state.mergeAutoBlocked = true;
-      failure.message = "The files kept changing while saving. Your edits are retained; compare the latest bundle or retry when it settles.";
+      failure.message = "The files kept changing while saving. Your edits are retained; compare the latest files or retry when it settles.";
     }
     state.saveTicketIssue = issue;
     if (state.project) state.projectFailure = issue ? ticketIssueMessage(issue) : message || "Could not save to this browser.";
@@ -12463,9 +12492,9 @@
     const source = window.LedgerBoardStorage.bundleSource;
     const current = failure?.current || review.current;
     const currentLabel = failure?.currentLabel
-      || (failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current");
+      || (failure && !failure.current ? "Last checked (current files unavailable)" : "Current");
     const expected = failure?.expected || review.current;
-    const expectedLabel = failure?.expectedLabel || "Reviewed";
+    const expectedLabel = failure?.expectedLabel || "Checked";
     const changed = names.filter((name) => source(review.base, name) !== source(expected, name)
       || source(current, name) !== source(expected, name)
       || review.base.revision?.files?.[name] !== current.revision?.files?.[name]);
@@ -12492,12 +12521,12 @@
     const atomicityNotice = state.storage?.capabilities?.conditionalWrite
       ? state.storage?.capabilities?.multiFileTransactions
         ? "Every replacement is bound to one provider transaction."
-        : "Each file replacement is bound to the reviewed provider revision. The three-file commit still uses recoverable per-file writes."
+        : "Each file replacement is tied to the provider version you checked. The three files are written one at a time so a failed save can be retried."
       : state.storage?.adapterId === "google-drive-appdata"
         ? "This adapter cannot atomically check and replace files. Google Drive replacement is blocked before upload; export the reviewed local bundle instead."
         : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
     elements.saveReviewNotice.textContent = failure
-      ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
+      ? `${failure.message} ${failure.current ? "" : "The current board files could not be read. "}No automatic retry or replacement will be attempted.`
       : historyChanged
         ? "History changed since the original base. It cannot be replaced; compare or export before reloading."
         : atomicityNotice;
@@ -12540,7 +12569,7 @@
     const review = state.saveReview;
     if (!review || elements.replaceReviewedButton.disabled) return;
     if (!reviewedBundleMatchesBase(review)
-        && !await askBoardQuestion("Replace the changed files?", "The files changed after you began editing. The reviewed changes would replace what is in the files now.", "Replace files")) return;
+        && !await askBoardQuestion("Replace the changed files?", "The files changed after you began editing. The changes you checked would replace what is in the files now.", "Replace files")) return;
     if (state.saveReview !== review) {
       showToast("The review changed. Check it again before replacing the files.", "warning");
       return;
@@ -12554,7 +12583,7 @@
     if (!state.pendingSave) return;
     state.saveInFlight = true;
     updateDirtyState();
-    updateSaveState("saving", "Saving…", "Writing reviewed Markdown files");
+    updateSaveState("saving", "Saving…", "Writing the Markdown files you checked");
     startSaveOperation("write", { type: "confirmSave", operationId: review.operationId });
   }
 
@@ -12640,7 +12669,7 @@
     state.pendingSave = state.retryPending;
     state.saveInFlight = true;
     updateDirtyState();
-    updateSaveState("saving", "Retrying…", "Checking the complete bundle");
+    updateSaveState("saving", "Retrying…", "Checking all three board files");
     elements.saveReviewDialog.close();
     startSaveOperation("retry", {
       type: "retrySave",
@@ -12856,7 +12885,7 @@
         settleUpdateWaiter(waiter, {
           ok: false,
           status: "failed",
-          message: "The export did not finish, so this tab did not reload. Export the bundle from the toolbar, then try again.",
+          message: "The copy could not be downloaded, so this tab did not reload. Choose Download a copy from the project menu, then try again.",
         });
       }, UPDATE_EXPORT_TIMEOUT_MS);
       exportBundle();
@@ -12897,7 +12926,7 @@
     if (conflict) phrase = mergeConflictLabel();
     else if (label === "Review required") phrase = "Review changes";
     else if (label === "External change") phrase = "Review external changes";
-    else if (label === "Migration required" || label === "Recovery required") phrase = label === "Migration required" ? "Review repair" : "Recovery required";
+    else if (label === "Migration required" || label === "Recovery required") phrase = label === "Migration required" ? "See the repair" : "Recovery required";
     setText(elements.saveStatePhrase, phrase);
     setText(elements.saveStateAction, phrase);
     const field = state.mergeConflicts.some(model.fieldQuestion);

@@ -213,7 +213,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
         } else if (selector === '#exportBundleButton') {
           assert.equal(saved, true);
           if (home) assert.ok(visible.has('#boardActionsMenu'), 'Export must be opened from the board actions menu.');
-          events.get('download')({ suggestedFilename: () => 'ledgerboard-board-bundle.zip', failure: async () => null });
+          events.get('download')({ suggestedFilename: () => 'ledgerboard-board.zip', failure: async () => null });
         }
       },
       setInputFiles: async (files) => {

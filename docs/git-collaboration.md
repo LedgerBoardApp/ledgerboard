@@ -255,7 +255,7 @@ Use this decision sequence:
    app offers those actions.
 2. Exporting a comparison or recovery document preserves evidence. It does not modify, synchronize,
    or roll back the repository. Treat the export as sensitive board data.
-3. After preserving local work, use **Reload** or **Review latest bundle** when available. Outside
+3. After preserving local work, use **Reload** or **Review latest files** when available. Outside
    the VS Code app, close and reopen or explicitly re-import the complete base.
 4. Compare original, latest, and intended states. Reapply the intended semantic change to the
    latest complete base rather than choosing one whole file solely because it is newest.
