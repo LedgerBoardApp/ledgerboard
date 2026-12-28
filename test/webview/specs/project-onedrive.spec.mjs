@@ -652,6 +652,8 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   const chooser = await page.evaluate(() => typeof window.showDirectoryPicker === 'function');
   await expect(page.locator('#projectPlaceComputer span')).toHaveText(chooser ? 'Pick the folder it is in.' : 'Pick a ZIP copy or the files of a project. It becomes a copy in this browser.');
   await expect(page.locator('#projectPlaceComputer small')).toHaveText(chooser ? 'Any folder' : 'No account needed');
+  if (chooser) await expect(page.locator('#projectPlaceZipRow')).toBeVisible();
+  else await expect(page.locator('#projectPlaceZipRow')).toBeHidden();
   await expect(page.locator('#projectPlaceOneDrive span')).toHaveText('Sign in to see your projects.');
   await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
   await expect(page.locator('#projectPlaceGithub span')).toHaveText('Sign in and pick a repository.');

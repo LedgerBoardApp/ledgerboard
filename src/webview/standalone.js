@@ -630,7 +630,7 @@
   }
 
   function dispatchExternalFailure(error, fileNames, bundle) {
-    const fileName = fileNames[0] ?? error?.fileName;
+    const fileName = fileNames[0] ?? window.LedgerBoardModel.bundleFile(error?.fileName);
     dispatch({
       type: "externalChange",
       status: "invalid",
@@ -4548,7 +4548,7 @@
             code: error?.code || (error?.name === "NotFoundError" ? "folder-not-found" : null),
             operation: message.type === "newBoard" ? "new-board" : null,
             filesAgain: message.type === "importBoardFiles",
-            fileName: error?.fileName || null,
+            fileName: window.LedgerBoardModel.bundleFile(error?.fileName),
             folderName: error?.folderName || null,
             line: errorLine(error),
             ticketId: error?.ticketId || null,

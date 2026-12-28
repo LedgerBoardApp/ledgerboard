@@ -234,3 +234,31 @@ test('a dropped project folder reads every batch before the browser clears its e
   })).toEqual({ files: ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md', 'diagrams/Flow.ledgerdraw'],
     folders: ['diagrams/Empty'] });
 });
+
+test('a broken dropped copy keeps the open board and shows its file, line and retry in a dialog', async ({ page }) => {
+  await openProject(page);
+  const entries = project();
+  const config = entries.find((entry) => entry.name === 'KANBAN-CONFIG.md');
+  const broken = config.source.replace('"version": 1,', '"version": 1');
+  const line = broken.split('\n').findIndex((value) => value.includes('"version": 1')) + 1;
+  const archive = makeZip(entries.map((entry) => entry === config ? { ...entry, source: broken } : entry));
+  expect(await drop(page, '#boardView', [{ name: 'broken.zip', bytes: [...archive] }]))
+    .toEqual({ enter: false, over: false, frame: 'page', drop: false });
+  const dialog = page.getByRole('dialog', { name: `KANBAN-CONFIG.md has a mistake in line ${line}` });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('A comma is missing at the end of this line.');
+  await expect(dialog).toContainText('Your current board is unchanged.');
+  await expect(dialog.locator('pre')).toContainText('"version": 1');
+  await expect(page.locator('.kanban-card')).toHaveCount(6);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).length)).toBe(1);
+  expect(await drop(page, '#boardView', [{ name: 'broken.zip', bytes: [...archive] }]))
+    .toEqual({ enter: false, over: false, frame: 'page', drop: false });
+  await expect(dialog).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: 'Choose the files again' }).click();
+  await (await chooser).setFiles(entries.map(({ name, source }) => ({ name, mimeType: 'text/markdown', buffer: Buffer.from(source) })));
+  await expect(page.locator('#projectName')).toHaveText('Harness board (2)');
+  await expect.poll(() => page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).length)).toBe(2);
+});

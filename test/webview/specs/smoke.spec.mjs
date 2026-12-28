@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
 
+import { makeZip } from '../../fixtures/project-files.js';
 import { createBundle } from '../harness/bundle.mjs';
 import { openCanvas, pageOrder, waitForAdded } from './studio-canvas-fixture.mjs';
 import {
@@ -146,6 +147,86 @@ test.describe('board journeys across viewports and themes', () => {
     expect(accepted).toBe(false);
     await expect(page.locator('#toastRegion')).toContainText('Drop a LedgerBoard diagram');
     await expect(page.locator('#startHome')).toBeVisible();
+  });
+
+  for (const [name, hash] of [['Home', ''], ['the board', '#board'], ['diagrams', '#diagrams']]) {
+    test(`a ZIP drop is taken before the app script in every browser on ${name}`, async ({ page }) => {
+      const bundle = createBundle(model);
+      const archive = [...makeZip([
+        { name: 'BOARD.md', source: bundle.boardSource },
+        { name: 'KANBAN-CONFIG.md', source: bundle.configSource },
+        { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+      ])];
+      await page.route(/\/\?standalone(?:=1)?$/, async (route) => {
+        const response = await route.fetch();
+        const html = await response.text();
+        const marker = html.match(/<script nonce="[^"]+" data-ledgerboard-module="app">/)?.[0];
+        expect(marker).toBeTruthy();
+        const nonce = marker.match(/nonce="([^"]+)"/)[1];
+        const early = `<script nonce="${nonce}">{
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([new Uint8Array(${JSON.stringify(archive)})], 'early.zip', { type: 'application/zip' }));
+          window.__earlyFileEvents = ['dragenter', 'dragover', 'drop'].map((type) => {
+            const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer });
+            document.body.dispatchEvent(event);
+            return event.defaultPrevented;
+          });
+          window.__earlyFileReady = document.body.dataset.entryReady || '';
+        }</script>`;
+        await route.fulfill({ response, body: html.replace(marker, early + marker) });
+      });
+      await page.goto(`/?standalone${hash}`);
+      expect(await page.evaluate(() => window.__earlyFileEvents)).toEqual([true, true, true]);
+      expect(await page.evaluate(() => window.__earlyFileReady)).toBe('');
+      await expect(page.locator('.kanban-card')).toHaveCount(6);
+      await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+    });
+  }
+
+  test('a picked project with a missing comma names the config file and its physical line', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+    await page.goto('/?standalone');
+    await page.locator('#landingOpenMenuButton').click();
+    const bundle = createBundle(model);
+    const broken = bundle.configSource.replace('"version": 1,', '"version": 1');
+    const line = broken.split('\n').findIndex((value) => value.includes('"version": 1')) + 1;
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#projectPlaceComputer').click();
+    await (await chooser).setFiles([
+      { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
+      { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(broken) },
+      { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.historySource) },
+    ]);
+    await expect(page.locator('#welcomeTitle')).toHaveText(`KANBAN-CONFIG.md has a mistake in line ${line}`);
+    await expect(page.locator('#welcomeCopy')).toContainText('A comma is missing at the end of this line.');
+    await expect(page.locator('#welcomeLine')).toContainText('"version": 1');
+    await expect(page.locator('#welcomeRetryButton')).toHaveText('Choose the files again');
+    const retry = page.waitForEvent('filechooser');
+    await page.locator('#welcomeRetryButton').click();
+    await (await retry).setFiles([
+      { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
+      { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.configSource) },
+      { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.historySource) },
+    ]);
+    await expect(page.locator('.kanban-card')).toHaveCount(6);
+    const archive = [...makeZip([
+      { name: 'BOARD.md', source: bundle.boardSource },
+      { name: 'KANBAN-CONFIG.md', source: broken },
+      { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+    ])];
+    expect(await page.evaluate((archive) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(archive)], 'broken.zip', { type: 'application/zip' }));
+      return document.querySelector('#boardView').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }, archive)).toBe(false);
+    const dialog = page.getByRole('dialog', { name: `KANBAN-CONFIG.md has a mistake in line ${line}` });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('pre')).toContainText('"version": 1');
+    await expect(dialog).toContainText('Your current board is unchanged.');
+    await expect(dialog.getByRole('button', { name: 'Choose the files again' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.kanban-card')).toHaveCount(6);
   });
 
   test('loads the fixture board and applies the configured viewport and host theme', async ({ page, colorScheme }, testInfo) => {

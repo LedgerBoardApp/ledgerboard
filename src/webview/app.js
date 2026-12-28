@@ -650,6 +650,8 @@
       "projectOpenList", "projectOpenDeviceHeading", "projectOpenLocal", "projectOpenRemote", "projectOpenSignIn", "projectOpenProgress",
       "projectRenameDialog", "projectRenameForm", "projectRenameName", "projectRenameClose", "projectRenameCancel",
       "appConfirmDialog", "appConfirmTitle", "appConfirmCopy", "appConfirmActions",
+      "boardImportTroubleDialog", "boardImportTroubleTitle", "boardImportTroubleCopy", "boardImportTroubleLine", "boardImportTroubleDetails",
+      "boardImportTroubleRetry", "boardImportTroubleClose", "boardImportTroubleInput",
       "projectConflictDialog", "projectConflictTitle", "projectConflictCount", "projectConflictCopy", "projectConflictPictures", "projectConflictMinePicture", "projectConflictOtherPicture",
       "projectConflictMineLabel", "projectConflictOtherLabel", "projectConflictMineTime", "projectConflictOtherTime", "projectConflictBothCopy",
       "projectConflictMessage", "projectConflictClose", "projectConflictMine", "projectConflictOther", "projectConflictBoth", "projectConflictKeep", "projectConflictSave",
@@ -1182,7 +1184,7 @@
     elements.welcomeConnectButton.addEventListener("click", () => {
       if (elements.welcomePanel.dataset.state === "error") {
         if (standalone) void connectRepository({ folder: true });
-        else vscode.postMessage({ type: "openBoardFile", fileName: boardTroubleState?.failure?.fileName || "BOARD.md" });
+        else vscode.postMessage({ type: "openBoardFile", fileName: model.bundleFile(boardTroubleState?.failure?.fileName) || "BOARD.md" });
       } else void connectRepository();
     });
     elements.newBoardButton.addEventListener("click", () => {
@@ -1234,6 +1236,9 @@
     });
     elements.appConfirmDialog.addEventListener("cancel", (event) => { event.preventDefault(); appConfirmation?.finish("cancel"); });
     elements.appConfirmDialog.addEventListener("close", () => { if (!elements.appConfirmDialog.open) appConfirmation?.finish("cancel"); });
+    elements.boardImportTroubleRetry.addEventListener("click", () => chooseImportFiles(elements.boardImportTroubleInput));
+    elements.boardImportTroubleClose.addEventListener("click", () => elements.boardImportTroubleDialog.close());
+    elements.boardImportTroubleInput.addEventListener("change", importSelectedFiles);
     elements.projectPlaceClose.addEventListener("click", () => elements.projectPlaceDialog.close());
     elements.projectPlaceDialog.addEventListener("close", () => {
       if (projectOpening) {
@@ -2882,7 +2887,7 @@
         details: decisionDetails(value), count: projectDecisionCount(path, force) });
       return;
     }
-    const file = value.path || value.fileName || "BOARD.md";
+    const file = value.path || model.bundleFile(value.fileName) || "BOARD.md";
     const where = state.project?.place === "github" ? " in GitHub" : state.project?.place === "onedrive" ? " in OneDrive" : "";
     renderProjectDecision({ title: `${file}${where} cannot be read.`, copy: state.project ? "Your copy is still here." : "Your version is still here. Fix the file or save yours again.",
       details: decisionDetails(value), count: projectDecisionCount(path, force) });
@@ -3252,7 +3257,7 @@
       ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed."
       : mode === "open" ? "Pick a ZIP copy or the files of a project. It becomes a copy in this browser." : "Download a copy";
     elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "No account needed" : "Download a copy";
-    elements.projectPlaceZip.parentElement.hidden = mode !== "open";
+    elements.projectPlaceZip.parentElement.hidden = mode !== "open" || !state.directoryCanChoose;
     elements.projectPlaceOneDrive.querySelector("span").textContent = mode === "open"
       ? projectOpenSigned ? "Your projects are below." : "Sign in to see your projects." : "Open it on any computer you sign in to.";
     elements.projectPlaceGithub.querySelector("span").textContent = mode === "open" ? "Sign in and pick a repository." : "Beside your code, with every change in its history.";
@@ -3272,7 +3277,7 @@
     }
     elements.projectPlaceMore.hidden = mode === "open" && !projectOpenSigned;
     elements.projectPlacePlaces.hidden = false;
-    elements.projectPlaceZip.parentElement.hidden = projectPlaceMode !== "open";
+    elements.projectPlaceZip.parentElement.hidden = projectPlaceMode !== "open" || !state.directoryCanChoose;
     elements.projectPlaceFolders.hidden = true;
     elements.projectFolderQuestion.hidden = true;
     elements.projectPlaceMessage.hidden = true;
@@ -3744,7 +3749,7 @@
     elements.projectGithub.hidden = true;
     elements.projectGithubProjects.hidden = true;
     elements.projectPlacePlaces.hidden = false;
-    elements.projectPlaceZip.parentElement.hidden = projectPlaceMode !== "open";
+    elements.projectPlaceZip.parentElement.hidden = projectPlaceMode !== "open" || !state.directoryCanChoose;
     elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
     elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
     elements.projectOpenList.hidden = projectPlaceMode !== "open" || !projectOpenLoaded || !projectOpenSigned && !elements.projectOpenLocal.querySelector(".project-open-row");
@@ -4772,6 +4777,7 @@
     const ticket = event.target.dataset.ticket || null;
     delete event.target.dataset.ticket;
     event.target.value = "";
+    if (event.target === elements.boardImportTroubleInput) elements.boardImportTroubleDialog.close();
     if (files.length) void importFiles(files, { ticket });
   }
 
@@ -4780,10 +4786,6 @@
     if (ticket) input.dataset.ticket = ticket;
     else delete input.dataset.ticket;
     input.click();
-  }
-
-  function externalFiles(event) {
-    return Array.from(event.dataTransfer?.types ?? []).includes("Files") || Boolean(event.dataTransfer?.files?.length);
   }
 
   function eventElement(event) {
@@ -4819,15 +4821,8 @@
     document.body.dataset.fileDrop = ticket ? "ticket" : "page";
   }
 
-  async function droppedFiles(transfer) {
-    const items = Array.from(transfer?.items ?? []).filter((item) => item.kind === "file");
-    const direct = Array.from(transfer?.files ?? []);
+  async function droppedFiles({ direct = [], items = [] }) {
     if (!items.length) return direct;
-    const captured = items.map((item) => ({
-      entry: typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry()
-        : typeof item.getAsEntry === "function" ? item.getAsEntry() : null,
-      file: item.getAsFile?.(),
-    }));
     const result = [];
     const folders = [];
     const files = window.LedgerBoardDiagramAssets.loadProjectFiles();
@@ -4849,7 +4844,7 @@
         result.push(file);
       }
     }
-    for (const item of captured) {
+    for (const item of items) {
       if (item.entry?.isDirectory) await visit(item.entry);
       else if (item.file) result.push(item.file);
       else if (item.entry?.isFile) await visit(item.entry);
@@ -4859,40 +4854,22 @@
   }
 
   function bindFileDrops() {
-    for (const name of ["dragenter", "dragover"]) document.addEventListener(name, (event) => {
-      if (!externalFiles(event)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      showFileDrop(event);
-    }, { capture: true });
-    document.addEventListener("dragleave", (event) => {
-      if (!externalFiles(event) && !document.body.dataset.fileDrop) return;
-      const target = eventElement(event);
-      if (event.relatedTarget instanceof Node || target && target !== document.documentElement && event.clientX > 0
-          && event.clientX < window.innerWidth && event.clientY > 0 && event.clientY < window.innerHeight) return;
-      clearFileDrop();
-    }, { capture: true });
-    document.addEventListener("drop", (event) => {
-      if (!externalFiles(event)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+    entry.files((event) => {
+      if (event.type === "dragenter" || event.type === "dragover") { showFileDrop(event); return; }
+      if (event.type !== "drop") { clearFileDrop(); return; }
       const ticket = fileDropTicket(event);
       clearFileDrop();
-      const transfer = event.dataTransfer;
-      void droppedFiles(transfer).then((files) => {
+      return droppedFiles(event.payload).then((files) => {
         if (files.length) return importFiles(files, { ticket });
       }).catch((error) => showToast(error.message || "The files could not be read.", "error"));
-    }, { capture: true });
-    window.addEventListener("dragend", clearFileDrop);
-    window.addEventListener("blur", clearFileDrop);
+    });
   }
 
   function fileImportFailure(error) {
     if (boardSwitch) finishBoardSwitch({ restore: true });
-    const failure = { ...error, message: error.message || String(error), code: error.code, fileName: error.fileName, filesAgain: true };
+    const failure = { ...error, message: error.message || String(error), code: error.code, fileName: model.bundleFile(error.fileName), filesAgain: true };
     if (failure.code === "duplicate-import-file" && !failure.fileName) {
-      failure.fileName = failure.message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0];
+      failure.fileName = model.bundleFile(failure.message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0]);
     }
     showLoadError(failure.message, false, false, failure);
   }
@@ -4907,6 +4884,7 @@
 
   async function importDiagrams(files, ticket) {
     if (sampleActive()) { leaveSample({ home: true }); ticket = null; }
+    if (elements.projectPlaceDialog.open) elements.projectPlaceDialog.close();
     if (ticket) {
       for (const file of files) {
         await changeDiagramLink({ ...file, name: managedDiagramName(file), gallery: false }, ticket, true);
@@ -6167,11 +6145,34 @@
     }
   }
 
+  function renderTroubleCopy(node, copy) {
+    const parts = String(copy || "").split("## Next");
+    node.replaceChildren(parts[0]);
+    if (parts.length > 1) {
+      const code = document.createElement("code");
+      code.textContent = "## Next";
+      node.append(code, parts[1]);
+    }
+  }
+
+  function importTrouble(failure, message, trouble) {
+    if (failure.code === "missing-bundle-file" && message === "This ZIP copy has no BOARD.md.") {
+      trouble.title = message;
+      trouble.copy = "Choose a ZIP copy that contains the three project files. Nothing was changed.";
+    } else if (failure.code === "file-encoding") {
+      trouble.title = message;
+      trouble.copy = "Choose UTF-8 project files and try again. Nothing was changed.";
+    }
+    return trouble;
+  }
+
   function showLoadError(message, canNormalize = false, opening = false, failure = {}) {
-    elements.folderRecoveryPanel.hidden = true;
-    state.externalReloadPending = null;
-    state.externalChange = null;
-    renderExternalNotice();
+    if (!state.board || !failure.filesAgain) {
+      elements.folderRecoveryPanel.hidden = true;
+      state.externalReloadPending = null;
+      state.externalChange = null;
+      renderExternalNotice();
+    }
     if (failure.code === "permission" || /notallowed|reauthori/i.test(message || "")) {
       failure = { ...failure, code: "permission", denied: Boolean(failure.denied) || /not granted|not allowed|denied|notallowed/i.test(message || "") };
       message = "";
@@ -6184,12 +6185,25 @@
         focusBoardAction(elements.connectButton);
         return;
       }
-      const trouble = model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
-        configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
+      const trouble = importTrouble(failure, message, model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
+        configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource }));
       const status = failure.code === "permission" ? "Your browser did not allow access to that folder." : `${trouble.title}.`;
-      setStatus(`${status} Your current board remains active.`, "warning");
-      showToast(`${failure.code === "permission" ? status : trouble.copy} Your current board remains active.`, "error");
-      focusBoardAction(elements.connectButton);
+      setStatus(`${status} ${failure.filesAgain ? "Your current board is unchanged." : "Your current board remains active."}`, "warning");
+      if (failure.filesAgain) {
+        elements.boardImportTroubleTitle.textContent = trouble.title;
+        renderTroubleCopy(elements.boardImportTroubleCopy, trouble.copy);
+        elements.boardImportTroubleLine.hidden = !trouble.line || trouble.text === null;
+        elements.boardImportTroubleLine.querySelector("i").textContent = trouble.line || "";
+        elements.boardImportTroubleLine.querySelector("span").textContent = trouble.text || "";
+        elements.boardImportTroubleDetails.hidden = !message || message === trouble.copy || message === trouble.title;
+        elements.boardImportTroubleDetails.open = false;
+        elements.boardImportTroubleDetails.querySelector("p").textContent = message || "";
+        if (!elements.boardImportTroubleDialog.open) elements.boardImportTroubleDialog.showModal();
+        elements.boardImportTroubleRetry.focus();
+      } else {
+        showToast(`${failure.code === "permission" ? status : trouble.copy} Your current board remains active.`, "error");
+        focusBoardAction(elements.connectButton);
+      }
       return;
     }
     if (boardOpeningTimer !== null) window.clearTimeout(boardOpeningTimer);
@@ -6199,13 +6213,7 @@
     const trouble = operational ? { title: "A new board could not be started", copy: message }
       : model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
         configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
-    if (failure.code === "missing-bundle-file" && message === "This ZIP copy has no BOARD.md.") {
-      trouble.title = message;
-      trouble.copy = "Choose a ZIP copy that contains the three project files. Nothing was changed.";
-    } else if (failure.code === "file-encoding") {
-      trouble.title = message;
-      trouble.copy = "Choose UTF-8 project files and try again. Nothing was changed.";
-    }
+    importTrouble(failure, message, trouble);
     if (failure.folderName && failure.code !== "permission") state.directoryFolderName = failure.folderName;
     if (failure.code === "permission" || failure.folderName || state.directoryFolderName) setProjectName(failure.code === "permission" ? permissionProjectName() : failure.folderName || state.directoryFolderName);
     clearAutosaveTimer();
@@ -6234,13 +6242,7 @@
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "error";
     elements.welcomeTitle.textContent = trouble.title;
-    const copyParts = trouble.copy.split("## Next");
-    elements.welcomeCopy.replaceChildren(copyParts[0]);
-    if (copyParts.length > 1) {
-      const code = document.createElement("code");
-      code.textContent = "## Next";
-      elements.welcomeCopy.append(code, copyParts[1]);
-    }
+    renderTroubleCopy(elements.welcomeCopy, trouble.copy);
     elements.welcomeLine.hidden = !trouble.line || trouble.text === null;
     elements.welcomeLine.querySelector("i").textContent = trouble.line || "";
     elements.welcomeLine.querySelector("span").textContent = trouble.text || "";

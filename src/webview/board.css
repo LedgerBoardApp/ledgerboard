@@ -848,6 +848,13 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .app-confirm-dialog .dialog-footer button { min-height: 42px; margin: 0; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 650; }
 .app-confirm-dialog .dialog-footer .primary-button { color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); }
 .app-confirm-dialog .dialog-footer .danger-button { color: var(--danger); background: transparent; border-color: transparent; }
+.board-import-trouble pre { display: flex; gap: 14px; min-width: 0; max-width: 100%; margin: 0; padding: 12px 15px; color: var(--ink); background: var(--soft); border-radius: 11px; font: 14.5px/1.6 var(--mono); overflow-x: auto; }
+.board-import-trouble pre[hidden] { display: none; }
+.board-import-trouble pre i { flex: none; color: var(--ink-3); font-style: normal; user-select: none; }
+.board-import-trouble pre span { flex: 0 0 auto; }
+.board-import-trouble details { color: var(--ink-3); font-size: 14.5px; }
+.board-import-trouble summary { width: max-content; cursor: pointer; border-radius: 6px; }
+.board-import-trouble details p { margin-top: 6px; color: var(--ink-2); font: 14px/1.55 var(--mono); }
 @media (max-width: 460px) { .app-confirm-dialog { padding: 18px; } .app-confirm-dialog .dialog-footer { justify-content: stretch; } .app-confirm-dialog .dialog-footer button { flex: 1 1 auto; } }
 .project-conflict-dialog { position: fixed; inset: 0; width: min(640px, calc(100vw - 28px)); max-height: min(calc(100dvh - 28px), calc(100dvh - var(--project-conflict-top, 14px) - 14px)); margin: auto; padding: 24px 26px 22px; overflow: auto; color: var(--ink); background: var(--card); }
 .project-conflict-dialog[data-positioned] { inset: var(--project-conflict-top) 0 auto; margin: 0 auto; }

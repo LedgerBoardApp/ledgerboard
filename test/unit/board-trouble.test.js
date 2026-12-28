@@ -196,6 +196,67 @@ test('settings failures explain the field and retain lines supplied by a host', 
   });
 });
 
+test('Firefox script filenames cannot replace bundle files or their physical JSON lines', () => {
+  const config = '# Config\n\n```json\n{\n  "x": 1\n  "y": 2\n}\n```';
+  const parse = JSON.parse;
+  JSON.parse = () => {
+    const error = new SyntaxError("JSON.parse: expected ',' or '}' after property value in object at line 3 column 3 of the JSON data");
+    error.fileName = 'http://localhost:52800/';
+    error.lineNumber = 377;
+    throw error;
+  };
+  try {
+    assert.throws(() => model.validateBundleSources(EMPTY_BOARD, config, HISTORY), (error) => {
+      assert.equal(error.fileName, 'KANBAN-CONFIG.md');
+      assert.equal(error.line, 5);
+      assert.equal(error.code, 'missing-config-comma');
+      const trouble = model.boardTrouble(error, { configSource: config });
+      assert.equal(trouble.title, 'KANBAN-CONFIG.md has a mistake in line 5');
+      assert.equal(trouble.text, '  "x": 1');
+      return true;
+    });
+  } finally { JSON.parse = parse; }
+  assert.equal(model.boardTrouble({ fileName: 'http://localhost:52800/', message: 'KANBAN-HISTORY.md has an open Git conflict in line 7.' }).file,
+    'KANBAN-HISTORY.md');
+});
+
+test('WebKit script lines are ignored and a missing comma is found from the config itself', () => {
+  const config = '# Config\n\n```json\n{\n  "x": 1\n  "y": 2\n}\n```';
+  const parse = JSON.parse;
+  JSON.parse = (source, ...args) => {
+    try { return parse(source, ...args); }
+    catch (error) {
+      error.message = "JSON Parse error: Expected '}'";
+      error.line = 9176;
+      error.column = 20;
+      throw error;
+    }
+  };
+  try {
+    assert.throws(() => model.validateBundleSources(EMPTY_BOARD, config, HISTORY), (error) => {
+      assert.equal(error.fileName, 'KANBAN-CONFIG.md');
+      assert.equal(error.line, 5);
+      assert.equal(error.code, 'missing-config-comma');
+      const trouble = model.boardTrouble(error, { configSource: config });
+      assert.equal(trouble.title, 'KANBAN-CONFIG.md has a mistake in line 5');
+      assert.equal(trouble.text, '  "x": 1');
+      return true;
+    });
+    const multiple = config.replace('  "y": 2', '  "y": 2\n  "z": 3');
+    assert.throws(() => model.parseConfig(multiple), (error) => {
+      assert.equal(error.line, 5);
+      assert.equal(error.code, 'missing-config-comma');
+      return true;
+    });
+    const invalid = config.replace('"y": 2', '"y": invalid');
+    assert.throws(() => model.parseConfig(invalid), (error) => {
+      assert.equal(error.line, undefined);
+      assert.equal(error.code, undefined);
+      return true;
+    });
+  } finally { JSON.parse = parse; }
+});
+
 test('repeated fields cannot silently lose text to Normalize', () => {
   const board = boardWith('- [ ] AO-001 — A ticket · P2 · area:internal\n    - **Description:** Keep the first.\n    - **Description:** Keep the second.');
   assert.throws(() => model.validateBundleSources(board, CONFIG, HISTORY), (error) => {

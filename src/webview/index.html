@@ -736,6 +736,17 @@
       <div class="dialog-footer" id="appConfirmActions"></div>
     </dialog>
 
+    <dialog class="confirmation-dialog app-confirm-dialog board-import-trouble" id="boardImportTroubleDialog" aria-labelledby="boardImportTroubleTitle" aria-describedby="boardImportTroubleCopy boardImportTroubleCurrent">
+      <div class="confirmation-body">
+        <h2 id="boardImportTroubleTitle"></h2><p id="boardImportTroubleCopy"></p>
+        <pre id="boardImportTroubleLine" hidden><i></i><span></span></pre>
+        <p id="boardImportTroubleCurrent">Your current board is unchanged.</p>
+        <details id="boardImportTroubleDetails" hidden><summary>Details</summary><p></p></details>
+      </div>
+      <div class="dialog-footer"><button class="primary-button" id="boardImportTroubleRetry" type="button" autofocus>Choose the files again</button><button class="secondary-button" id="boardImportTroubleClose" type="button">Close</button></div>
+      <input id="boardImportTroubleInput" type="file" accept=".md,.zip,.ledgerdraw,.json" multiple hidden>
+    </dialog>
+
     <dialog class="confirmation-dialog project-conflict-dialog" id="projectConflictDialog" aria-labelledby="projectConflictTitle" aria-describedby="projectConflictCopy">
       <div class="dialog-header"><h2 id="projectConflictTitle" tabindex="-1">This diagram changed in both places.</h2><span id="projectConflictCount" hidden></span><button class="icon-button close-dialog-button" id="projectConflictClose" type="button" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button></div>
       <div class="dialog-body">

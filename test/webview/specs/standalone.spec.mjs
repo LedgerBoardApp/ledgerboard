@@ -2858,7 +2858,7 @@ test('picks a persistent browser copy without folder access, edits it and reopen
   await openOwn(page, 'projectPlaceDialog');
   await expect(page.locator('#projectPlaceComputer')).toContainText('Pick a ZIP copy or the files of a project');
   await expect(page.locator('#projectPlaceComputer')).toContainText('It becomes a copy in this browser');
-  await expect(page.locator('#projectPlaceZip')).toContainText('Open a ZIP copy');
+  await expect(page.locator('#projectPlaceZipRow')).toBeHidden();
   const chooserPromise = page.waitForEvent('filechooser');
   await page.locator('#projectPlaceComputer').click();
   await (await chooserPromise).setFiles(importFiles(bundle));
@@ -2898,12 +2898,29 @@ test('picks a persistent browser copy without folder access, edits it and reopen
   await page.locator('#startHomeLink').click();
   await openOwn(page, 'projectPlaceDialog');
   const zipChooser = page.waitForEvent('filechooser');
-  await page.locator('#projectPlaceZip').click();
+  await page.locator('#projectPlaceComputer').click();
   await (await zipChooser).setFiles({ name: 'A copy.zip', mimeType: 'application/zip', buffer: archive });
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept in the browser');
   await expect(page.locator('#projectName')).toHaveText('Harness board (2)');
   const projects = await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).map(({ name }) => name));
   expect(projects.sort()).toEqual(['Harness board', 'Harness board (2)']);
+});
+
+test('opens a ZIP from the quiet row when the computer card picks a folder', async ({ page }) => {
+  await page.goto('/?standalone');
+  await openOwn(page, 'projectPlaceDialog');
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
+  await expect(page.locator('#projectPlaceZipRow')).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#projectPlaceZip').click();
+  const bundle = createBundle(model);
+  await (await chooser).setFiles({ name: 'A copy.zip', mimeType: 'application/zip', buffer: makeZip([
+    { name: 'BOARD.md', source: bundle.boardSource },
+    { name: 'KANBAN-CONFIG.md', source: bundle.configSource },
+    { name: 'KANBAN-HISTORY.md', source: bundle.historySource },
+  ]) });
+  await expect(page.locator('.kanban-card')).toHaveCount(6);
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 });
 
 test('switches from a browser copy to the browser-folder adapter when a folder is selected', async ({ page }) => {

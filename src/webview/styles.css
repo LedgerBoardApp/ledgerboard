@@ -1138,16 +1138,6 @@ body:has(.app-shell[data-draft="true"]) { background: var(--paper); }
   }
 }
 
-body[data-file-drop="page"]::after, body[data-file-drop="page"] dialog:modal::after {
-  content: "";
-  position: fixed;
-  inset: 5px;
-  border: 3px solid var(--violet);
-  border-radius: 8px;
-  pointer-events: none;
-  z-index: 2147483647;
-}
-body[data-file-drop="page"] dialog:modal::after { position: absolute; inset: 0; border-radius: inherit; }
 .kanban-card[data-file-drop], .kanban-card-shell[data-file-drop], [data-analytics-card-id][data-file-drop], [data-overview-card-id][data-file-drop], #cardDialog[data-file-drop] {
   outline: 3px solid var(--violet);
   outline-offset: -3px;

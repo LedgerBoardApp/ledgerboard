@@ -13,6 +13,8 @@
   let announced = false;
   let queued = null;
   let actionReady = false;
+  let fileHandler = null;
+  const queuedFiles = [];
   let recent = read(PROJECT);
   let recentKind = read(KIND) === "diagrams" ? "diagrams" : "board";
   let recentKnown = false;
@@ -182,6 +184,7 @@
     if (kind === "folder") {
       const project = byId("projectPlaceDialog");
       if (project && !project.open) project.showModal();
+      paintProjectPicker();
       byId("projectPlaceComputer")?.focus();
       return;
     }
@@ -193,6 +196,20 @@
     dialog.setAttribute("aria-labelledby", pane.querySelector("h2").id);
     if (!dialog.open) dialog.showModal();
     pane.querySelector("h2")?.focus();
+  }
+
+  function folderPicker() {
+    return Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function";
+  }
+
+  function paintProjectPicker() {
+    const computer = byId("projectPlaceComputer");
+    const zip = byId("projectPlaceZipRow");
+    if (computer) {
+      computer.querySelector("span").textContent = folderPicker() ? "Pick the folder it is in." : "Pick a ZIP copy or the files of a project. It becomes a copy in this browser.";
+      computer.querySelector("small").textContent = folderPicker() ? "Any folder" : "No account needed";
+    }
+    if (zip) zip.hidden = !folderPicker();
   }
 
   function capture(event) {
@@ -232,8 +249,7 @@
       if (dialog && !dialog.open) {
         byId("projectPlaceTitle").textContent = "Open a project";
         byId("projectPlaceCopy").textContent = "The board, its diagrams and their links all open together.";
-        byId("projectPlaceComputer").querySelector("span").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Pick the folder it is in." : "Pick a ZIP copy or the files of a project. It becomes a copy in this browser.";
-        byId("projectPlaceComputer").querySelector("small").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Any folder" : "No account needed";
+        paintProjectPicker();
         byId("projectPlaceOneDrive").querySelector("span").textContent = "Sign in to see your projects.";
         byId("projectPlaceOneDrive").querySelector("small").textContent = "Apps / LedgerBoard";
         byId("projectPlaceGithub").querySelector("span").textContent = "Sign in and pick a repository.";
@@ -248,6 +264,67 @@
       acknowledge(node.id, kind === "sample" ? "Opening the sample board." : kind === "board" ? "Opening a new board."
         : kind === "diagram" ? "Opening a new diagram." : kind === "continue" ? "Opening your project."
           : kind === "zip" ? "Opening a ZIP copy." : kind === "folder" ? "Opening a project." : "Opening a diagram file.");
+    }
+  }
+
+  function externalFiles(transfer) {
+    return Array.from(transfer?.types ?? []).some((type) => type.toLowerCase() === "files") || Boolean(transfer?.files?.length);
+  }
+
+  function outside(event) {
+    const target = event.target;
+    return !(event.relatedTarget instanceof Node) && (target === doc.documentElement || !target || event.clientX <= 0
+      || event.clientX >= root.innerWidth || event.clientY <= 0 || event.clientY >= root.innerHeight);
+  }
+
+  function captureFiles(transfer) {
+    const items = Array.from(transfer?.items ?? []).filter((item) => item.kind === "file").map((item) => ({
+      entry: typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry()
+        : typeof item.getAsEntry === "function" ? item.getAsEntry() : null,
+      file: typeof item.getAsFile === "function" ? item.getAsFile() : null,
+    }));
+    return { direct: Array.from(transfer?.files ?? []), items };
+  }
+
+  function captureFileEvent(event) {
+    if (event.type === "dragend" || event.type === "blur") {
+      if (fileHandler) fileHandler({ type: event.type });
+      else delete body.dataset.fileDrop;
+      return;
+    }
+    const transfer = event.dataTransfer;
+    if (event.type === "dragleave") {
+      if (!externalFiles(transfer) && !body.dataset.fileDrop) return;
+      if (!outside(event)) return;
+      if (fileHandler) fileHandler({ type: event.type });
+      else delete body.dataset.fileDrop;
+      return;
+    }
+    if (!externalFiles(transfer)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (transfer) transfer.dropEffect = "copy";
+    const next = { type: event.type, target: event.target };
+    if (event.type === "drop") {
+      next.payload = captureFiles(transfer);
+      if (queued) { queued = null; acknowledge(null); }
+    }
+    if (fileHandler) {
+      fileHandler(next);
+      return;
+    }
+    if (event.type === "drop") {
+      queuedFiles.push(next);
+      delete body.dataset.fileDrop;
+    } else body.dataset.fileDrop = "page";
+  }
+
+  function files(handler) {
+    if (fileHandler) return;
+    fileHandler = handler;
+    if (queuedFiles.length) {
+      const pending = queuedFiles.splice(0);
+      void (async () => { for (const event of pending) await handler(event); })();
     }
   }
 
@@ -326,6 +403,9 @@
   }
   if (host === "site") {
     doc.addEventListener("click", capture, true);
+    for (const name of ["dragenter", "dragover", "dragleave", "drop"]) doc.addEventListener(name, captureFileEvent, true);
+    root.addEventListener("dragend", captureFileEvent);
+    root.addEventListener("blur", captureFileEvent);
   }
   const waiting = byId("entryWaiting");
   if (waiting && (host === "vscode" || route().view !== "home")) {
@@ -343,6 +423,6 @@
   fonts();
   root.LedgerBoardEntry = Object.freeze({
     host, route, view, theme: paintTheme, project, projectName, safari, recent: () => recent, recentKind: () => recentKind, recentKnown: () => recentKnown,
-    connect, ready: complete, pending, recover, guide, guideKeys, announce, paint: paintRecent, fonts, requestContinue,
+    connect, files, ready: complete, pending, recover, guide, guideKeys, announce, paint: paintRecent, fonts, requestContinue,
   });
 })(window);
