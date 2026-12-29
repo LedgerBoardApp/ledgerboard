@@ -2,6 +2,96 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [1.4.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.3.0...v1.4.0) (2026-12-29)
+
+
+### Added
+
+* a calmer drawing studio with shapes for Azure, AWS and Google Cloud ([addb1d7](https://github.com/LedgerBoardApp/ledgerboard/commit/addb1d77b386e20440f55c428d72358e38139e6a))
+* a clear choice when a ticket changed in two places ([28da9ac](https://github.com/LedgerBoardApp/ledgerboard/commit/28da9ac1605ddcf322e55b4dd116666ac7272399))
+* a new landing page you can try straight away ([27d435b](https://github.com/LedgerBoardApp/ledgerboard/commit/27d435b821e6d23791d0076d7d3878e824a03cd3))
+* a picture gallery for your diagrams ([153842f](https://github.com/LedgerBoardApp/ledgerboard/commit/153842f7c5108719f05701fb41ea91278416c39d))
+* a simpler board with one top bar and quick add ([#309](https://github.com/LedgerBoardApp/ledgerboard/issues/309)) ([79eb3fc](https://github.com/LedgerBoardApp/ledgerboard/commit/79eb3fc8f16e33fb16fe992ef5ebd525d19c4d89))
+* add an icon set once and use it in every project ([4f3ba92](https://github.com/LedgerBoardApp/ledgerboard/commit/4f3ba92a0cd335d5b8de9fc65fd56cac75d66744))
+* close open tickets and dialogs with Back ([cc86d35](https://github.com/LedgerBoardApp/ledgerboard/commit/cc86d3599c72473d137e5ab3f322276807c954b5))
+* cloud boundaries for Azure, AWS and Google Cloud ([153842f](https://github.com/LedgerBoardApp/ledgerboard/commit/153842f7c5108719f05701fb41ea91278416c39d))
+* continue a project after closing the tab ([bcddd67](https://github.com/LedgerBoardApp/ledgerboard/commit/bcddd67696e3a8866e3eee1d8be77da4e1bdb1af))
+* drop a diagram on a ticket, or a project anywhere on the page ([#328](https://github.com/LedgerBoardApp/ledgerboard/issues/328)) ([1efc1d1](https://github.com/LedgerBoardApp/ledgerboard/commit/1efc1d145d4e18eff7d44c8ed11e9cd0e43f1f44))
+* edit tickets in a panel beside the board ([#310](https://github.com/LedgerBoardApp/ledgerboard/issues/310)) ([a112446](https://github.com/LedgerBoardApp/ledgerboard/commit/a112446857186e226f06b4acdd74dae1334593bb))
+* explain ticket diagrams in the quick guide ([bbd4aea](https://github.com/LedgerBoardApp/ledgerboard/commit/bbd4aeac61ef8f486bdd94ae34b0d9bacdabea5c))
+* explain why a board cannot be opened ([#325](https://github.com/LedgerBoardApp/ledgerboard/issues/325)) ([cc86d35](https://github.com/LedgerBoardApp/ledgerboard/commit/cc86d3599c72473d137e5ab3f322276807c954b5))
+* filter tickets by person from the toolbar ([79eb3fc](https://github.com/LedgerBoardApp/ledgerboard/commit/79eb3fc8f16e33fb16fe992ef5ebd525d19c4d89))
+* find boards and diagrams saved to OneDrive earlier ([e35e2bf](https://github.com/LedgerBoardApp/ledgerboard/commit/e35e2bf1bdcf0cc96a7700ac1d6ef5354d62269c))
+* give the board, diagrams and dialogs a new look ([e794041](https://github.com/LedgerBoardApp/ledgerboard/commit/e794041618491ab846e6a5c472343fe33796d7f5))
+* keep a whole project in a GitHub repository ([#322](https://github.com/LedgerBoardApp/ledgerboard/issues/322)) ([041bbf6](https://github.com/LedgerBoardApp/ledgerboard/commit/041bbf6417c424735036cf0732b52b72e04ed2f7))
+* keep a whole project in OneDrive ([#317](https://github.com/LedgerBoardApp/ledgerboard/issues/317)) ([bcddd67](https://github.com/LedgerBoardApp/ledgerboard/commit/bcddd67696e3a8866e3eee1d8be77da4e1bdb1af))
+* link a diagram to a ticket in one step ([d74fddd](https://github.com/LedgerBoardApp/ledgerboard/commit/d74fdddea0edaff9916846335a7746ea50238fa6))
+* move a project between this computer and OneDrive ([e35e2bf](https://github.com/LedgerBoardApp/ledgerboard/commit/e35e2bf1bdcf0cc96a7700ac1d6ef5354d62269c))
+* move a ticket up and down with the keyboard ([bbd4aea](https://github.com/LedgerBoardApp/ledgerboard/commit/bbd4aeac61ef8f486bdd94ae34b0d9bacdabea5c))
+* move tickets between columns with the keyboard ([79eb3fc](https://github.com/LedgerBoardApp/ledgerboard/commit/79eb3fc8f16e33fb16fe992ef5ebd525d19c4d89))
+* new arrows have rounded corners and meet service icons ([addb1d7](https://github.com/LedgerBoardApp/ledgerboard/commit/addb1d77b386e20440f55c428d72358e38139e6a))
+* new cloud diagrams start with the official icons ([4f3ba92](https://github.com/LedgerBoardApp/ledgerboard/commit/4f3ba92a0cd335d5b8de9fc65fd56cac75d66744))
+* open a folder that holds only diagrams ([589b180](https://github.com/LedgerBoardApp/ledgerboard/commit/589b18086cb005b056591c25928f1fecf59c61d5))
+* open a OneDrive project on any computer ([#320](https://github.com/LedgerBoardApp/ledgerboard/issues/320)) ([e35e2bf](https://github.com/LedgerBoardApp/ledgerboard/commit/e35e2bf1bdcf0cc96a7700ac1d6ef5354d62269c))
+* open a remembered folder again with one press ([cc86d35](https://github.com/LedgerBoardApp/ledgerboard/commit/cc86d3599c72473d137e5ab3f322276807c954b5))
+* open a ZIP project copy in every browser ([1efc1d1](https://github.com/LedgerBoardApp/ledgerboard/commit/1efc1d145d4e18eff7d44c8ed11e9cd0e43f1f44))
+* open the format panel only when you ask for it ([addb1d7](https://github.com/LedgerBoardApp/ledgerboard/commit/addb1d77b386e20440f55c428d72358e38139e6a))
+* others see your cloud icons without adding the set ([4f3ba92](https://github.com/LedgerBoardApp/ledgerboard/commit/4f3ba92a0cd335d5b8de9fc65fd56cac75d66744))
+* ready-made drawings that stay tidy when you change them ([#327](https://github.com/LedgerBoardApp/ledgerboard/issues/327)) ([5d8edbb](https://github.com/LedgerBoardApp/ledgerboard/commit/5d8edbb74c59bd32e90ea1d2e7a8a9b5c19b8edc))
+* reports in plain words ([#324](https://github.com/LedgerBoardApp/ledgerboard/issues/324)) ([bbd4aea](https://github.com/LedgerBoardApp/ledgerboard/commit/bbd4aeac61ef8f486bdd94ae34b0d9bacdabea5c))
+* see changes from your other computers ([e35e2bf](https://github.com/LedgerBoardApp/ledgerboard/commit/e35e2bf1bdcf0cc96a7700ac1d6ef5354d62269c))
+* show a picture when a LedgerBoard link is shared ([00bf576](https://github.com/LedgerBoardApp/ledgerboard/commit/00bf57630bd3c097301e774d59a4219a442d4f7f))
+* simplify settings and small dialogs ([cc86d35](https://github.com/LedgerBoardApp/ledgerboard/commit/cc86d3599c72473d137e5ab3f322276807c954b5))
+* start from a finished Azure, AWS or Google Cloud diagram ([27d435b](https://github.com/LedgerBoardApp/ledgerboard/commit/27d435b821e6d23791d0076d7d3878e824a03cd3))
+* start with a diagram or a board, they belong together ([#323](https://github.com/LedgerBoardApp/ledgerboard/issues/323)) ([589b180](https://github.com/LedgerBoardApp/ledgerboard/commit/589b18086cb005b056591c25928f1fecf59c61d5))
+* the same clear typefaces everywhere, also offline ([e794041](https://github.com/LedgerBoardApp/ledgerboard/commit/e794041618491ab846e6a5c472343fe33796d7f5))
+* tickets show a live picture of their linked diagram ([#312](https://github.com/LedgerBoardApp/ledgerboard/issues/312)) ([d74fddd](https://github.com/LedgerBoardApp/ledgerboard/commit/d74fdddea0edaff9916846335a7746ea50238fa6))
+* use the chosen board colour on buttons and tabs ([cc86d35](https://github.com/LedgerBoardApp/ledgerboard/commit/cc86d3599c72473d137e5ab3f322276807c954b5))
+* use the official Azure, AWS and Google Cloud icons ([#329](https://github.com/LedgerBoardApp/ledgerboard/issues/329)) ([4f3ba92](https://github.com/LedgerBoardApp/ledgerboard/commit/4f3ba92a0cd335d5b8de9fc65fd56cac75d66744))
+
+
+### Fixed
+
+* a boundary you place no longer shrinks around its first shape ([addb1d7](https://github.com/LedgerBoardApp/ledgerboard/commit/addb1d77b386e20440f55c428d72358e38139e6a))
+* a click always counts, even when the board updates at that moment ([cdfb526](https://github.com/LedgerBoardApp/ledgerboard/commit/cdfb526fc45525e12cc4153c818ac5fd3a7ac1a6))
+* a press before the page is ready is carried out, not lost ([b1b0e87](https://github.com/LedgerBoardApp/ledgerboard/commit/b1b0e87aada70b80a30f4ec3bb92cabdcfad19cc))
+* a ticket keeps its column, label and person when others delete them ([28da9ac](https://github.com/LedgerBoardApp/ledgerboard/commit/28da9ac1605ddcf322e55b4dd116666ac7272399))
+* Download a copy also works right after a change ([4f3ba92](https://github.com/LedgerBoardApp/ledgerboard/commit/4f3ba92a0cd335d5b8de9fc65fd56cac75d66744))
+* drop tickets, shapes and diagrams reliably in Safari ([1efc1d1](https://github.com/LedgerBoardApp/ledgerboard/commit/1efc1d145d4e18eff7d44c8ed11e9cd0e43f1f44))
+* format on save no longer breaks the board in VS Code ([22bdc63](https://github.com/LedgerBoardApp/ledgerboard/commit/22bdc636e24296e612fd2b70f558301371efd5b9))
+* keep boundaries around their shapes after Auto layout ([5d8edbb](https://github.com/LedgerBoardApp/ledgerboard/commit/5d8edbb74c59bd32e90ea1d2e7a8a9b5c19b8edc))
+* keep canvas text when Escape is pressed ([5d8edbb](https://github.com/LedgerBoardApp/ledgerboard/commit/5d8edbb74c59bd32e90ea1d2e7a8a9b5c19b8edc))
+* keep every change when a file changes while you edit ([#333](https://github.com/LedgerBoardApp/ledgerboard/issues/333)) ([22bdc63](https://github.com/LedgerBoardApp/ledgerboard/commit/22bdc636e24296e612fd2b70f558301371efd5b9))
+* keep large boards responsive when moving tickets ([d74fddd](https://github.com/LedgerBoardApp/ledgerboard/commit/d74fdddea0edaff9916846335a7746ea50238fa6))
+* keep report dates in the board time zone ([bbd4aea](https://github.com/LedgerBoardApp/ledgerboard/commit/bbd4aeac61ef8f486bdd94ae34b0d9bacdabea5c))
+* keep tickets and linked diagrams when two tabs add a ticket ([1efc1d1](https://github.com/LedgerBoardApp/ledgerboard/commit/1efc1d145d4e18eff7d44c8ed11e9cd0e43f1f44))
+* keep what you typed or drew when you close the page at once ([#326](https://github.com/LedgerBoardApp/ledgerboard/issues/326)) ([e15dc76](https://github.com/LedgerBoardApp/ledgerboard/commit/e15dc7627135ae7a0aaf790b3d8b81b8d7e22ba0))
+* let Continue work right away in Safari ([e15dc76](https://github.com/LedgerBoardApp/ledgerboard/commit/e15dc7627135ae7a0aaf790b3d8b81b8d7e22ba0))
+* let Tidy up keep what already lines up ([5d8edbb](https://github.com/LedgerBoardApp/ledgerboard/commit/5d8edbb74c59bd32e90ea1d2e7a8a9b5c19b8edc))
+* load the diagram list when Diagrams is opened from a direct link ([#307](https://github.com/LedgerBoardApp/ledgerboard/issues/307)) ([cdde5c1](https://github.com/LedgerBoardApp/ledgerboard/commit/cdde5c19e4f648386eff74a240c35d6a6cf61b41))
+* make bug reports work for site and VS Code users ([00bf576](https://github.com/LedgerBoardApp/ledgerboard/commit/00bf57630bd3c097301e774d59a4219a442d4f7f))
+* no update notice on a first visit in Safari ([cdfb526](https://github.com/LedgerBoardApp/ledgerboard/commit/cdfb526fc45525e12cc4153c818ac5fd3a7ac1a6))
+* nothing gets lost when two people work while one is offline ([041bbf6](https://github.com/LedgerBoardApp/ledgerboard/commit/041bbf6417c424735036cf0732b52b72e04ed2f7))
+* plain words in VS Code messages and the update notice ([#331](https://github.com/LedgerBoardApp/ledgerboard/issues/331)) ([ab24534](https://github.com/LedgerBoardApp/ledgerboard/commit/ab24534b9b78d5c575080a6dc5936efa1d54da0b))
+* save column changes in Settings automatically ([589b180](https://github.com/LedgerBoardApp/ledgerboard/commit/589b18086cb005b056591c25928f1fecf59c61d5))
+* show a helpful page for addresses that do not exist ([00bf576](https://github.com/LedgerBoardApp/ledgerboard/commit/00bf57630bd3c097301e774d59a4219a442d4f7f))
+* show changes without a label in reports ([bbd4aea](https://github.com/LedgerBoardApp/ledgerboard/commit/bbd4aeac61ef8f486bdd94ae34b0d9bacdabea5c))
+* show Google Drive only when it has been set up ([bcddd67](https://github.com/LedgerBoardApp/ledgerboard/commit/bcddd67696e3a8866e3eee1d8be77da4e1bdb1af))
+* show the start page straight away on a slow connection ([b1b0e87](https://github.com/LedgerBoardApp/ledgerboard/commit/b1b0e87aada70b80a30f4ec3bb92cabdcfad19cc))
+* the field for renaming a column stays inside its column ([cdfb526](https://github.com/LedgerBoardApp/ledgerboard/commit/cdfb526fc45525e12cc4153c818ac5fd3a7ac1a6))
+* ticket details keep lists, code blocks and any other text ([#311](https://github.com/LedgerBoardApp/ledgerboard/issues/311)) ([3ae4fa1](https://github.com/LedgerBoardApp/ledgerboard/commit/3ae4fa13d019885816488c3cefef778ceecc1853))
+* VS Code no longer stops saving when a file just changed ([22bdc63](https://github.com/LedgerBoardApp/ledgerboard/commit/22bdc636e24296e612fd2b70f558301371efd5b9))
+
+
+### Performance
+
+* use less data on a first visit ([00bf576](https://github.com/LedgerBoardApp/ledgerboard/commit/00bf57630bd3c097301e774d59a4219a442d4f7f))
+
+
+### Documentation
+
+* a shorter README with current pictures ([#330](https://github.com/LedgerBoardApp/ledgerboard/issues/330)) ([00bf576](https://github.com/LedgerBoardApp/ledgerboard/commit/00bf57630bd3c097301e774d59a4219a442d4f7f))
+
 ## [1.3.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.2.0...v1.3.0) (2026-12-22)
 
 
