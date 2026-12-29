@@ -206,11 +206,11 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@types/vscode": "^1.103.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "26.x",
-    "typescript-eslint": "8.76.0",
+    "typescript-eslint": "8.77.0",
     "eslint": "^10.17.0",
     "esbuild": "^0.28.2",
     "mocha": "^11.8.2",
