@@ -802,9 +802,6 @@
       if (question.field.endsWith(".order")) {
         return configQuestionValue(config, questionPath(question.field.slice(0, -6)))?.map((item) => item.id) ?? [];
       }
-      if (question.kind === "id-collision" || question.kind === "delete-edit") {
-        return configQuestionValue(config, questionPath(question.field));
-      }
       return configQuestionValue(config, questionPath(question.field));
     }
     const board = bundle.board || parseBoard(bundle.boardSource);
@@ -1121,14 +1118,11 @@
     pending = renumberBoardQuestions(pending, numbered.numbers);
     const known = { ...boardQuestions(pending), ...boardQuestions(conflicts) };
     for (const id of Object.keys(resolutions)) delete known[id];
-    const unsafe = {};
-    for (const [id, question] of Object.entries(known)) if (question.scope === "config" && UNSAFE_CONFIG.test(question.field)) {
-      unsafe[id] = question;
-      delete known[id];
-    }
+    const unsafe = Object.values(known).filter((question) => question.scope === "config" && UNSAFE_CONFIG.test(question.field));
+    for (const question of unsafe) delete known[question.id];
     const merged = mergeBoardBundles({ base: numbered.base, local, external, resolutions, keepNewTickets: true, project: true, pending: known, strictExternal: true });
     if (merged.conflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
-      return { base, bundle: local, questions: known, conflicts: [...merged.conflicts, ...Object.values(unsafe)], changes: [] };
+      return { base, bundle: local, questions: known, conflicts: [...merged.conflicts, ...unsafe], changes: [] };
     }
     for (const question of conflicts.filter(fieldQuestion)) if (known[question.id]) {
       const value = questionValue(local, question);
@@ -1138,7 +1132,7 @@
       incoming: true, when });
     const numbers = { ...numbered.numbers, ...merged.renames };
     return { base: external, bundle: open.bundle, questions: open.questions,
-      conflicts: [...Object.values(open.questions), ...Object.values(unsafe), ...[...conflicts, ...merged.conflicts].filter((conflict) => !fieldQuestion(conflict))],
+      conflicts: [...Object.values(open.questions), ...unsafe, ...[...conflicts, ...merged.conflicts].filter((conflict) => !fieldQuestion(conflict))],
       changes: merged.changes, ...(Object.keys(numbers).length ? { renames: numbers } : {}) };
   }
 

@@ -80,7 +80,8 @@ test('returns from the top-level Diagrams view to the board with applied text', 
 });
 
 test('debounces text without losing it on redraw and applies selects immediately', async ({ page }) => {
-  await page.clock.install();
+  await page.clock.install({ time: new Date('2026-04-03T12:00:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-04-03T12:00:10.000Z'));
   await openBoard(page);
   await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
