@@ -5372,6 +5372,7 @@
 
     applyConfig();
     placeWorkspaceControls();
+    const externalView = externalRefresh && captureViewState();
     renderAll();
     if (!state.project && state.mergeConflicts.some(model.fieldQuestion)) setMergeConflicts(state.mergeConflicts);
     startupMark("board-rendered", { once: true });
@@ -5426,7 +5427,7 @@
       );
       renderExternalSummary();
       if (!state.externalSummary.length) showToast("Board refreshed from external changes.", "info");
-      restoreViewState(externalRefresh.view);
+      restoreViewState(externalView);
     } else {
       const status = state.project ? (["onedrive", "github"].includes(state.project.place) ? `This project is saved to ${state.project.place === "github" ? "GitHub" : "OneDrive"}.` : "This project is kept in this browser.")
         : storageMode === "draft"
@@ -7010,7 +7011,6 @@
     }
     state.externalReloadPending = {
       fileNames,
-      view: captureViewState(),
       base: currentBundle(),
       boardRevision: state.boardRevision,
       configRevision: state.configRevision,

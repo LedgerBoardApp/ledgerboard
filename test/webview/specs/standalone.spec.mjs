@@ -1427,7 +1427,7 @@ test('a folder deletion before typing leaves the open ticket editable and asks f
 });
 
 for (const kind of ['new ticket', 'existing field']) {
-  test(`a folder held save result keeps a newer edit to a ${kind} without duplicating or asking`, async ({ page }) => {
+  test(`a folder held save result keeps a newer edit to ${kind === 'new ticket' ? 'a new ticket' : 'an existing field'} without duplicating or asking`, async ({ page }) => {
     await openStandaloneFolder(page);
     await page.evaluate(() => { window.__ordinaryTimeout = window.setTimeout; });
     await holdOrdinaryAutosave(page);
@@ -1769,6 +1769,42 @@ test('a folder save between a two-file column rename waits without undoing eithe
   expect(await page.evaluate(() => window.__standaloneSources['KANBAN-CONFIG.md'])).toContain('"New name"');
   await expect(page.locator('#projectConflictDialog')).toBeHidden();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('My concurrent title');
+});
+
+test('a folder refresh response never takes focus back from a field clicked while it was loading', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await openCardDialog(page, 'AO-001');
+  await expect(page.locator('#cardDialog')).toBeFocused();
+  await page.evaluate(() => {
+    const dispatch = window.dispatchEvent.bind(window);
+    window.__heldExternalLoads = [];
+    window.dispatchEvent = (event) => {
+      if (event.type === 'message' && event.data?.type === 'load') {
+        window.__heldExternalLoads.push(event);
+        return true;
+      }
+      return dispatch(event);
+    };
+    window.__releaseExternalLoad = () => {
+      for (const event of window.__heldExternalLoads.splice(0)) dispatch(event);
+    };
+  });
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Their unrelated title');
+  await expect.poll(() => page.evaluate(() => window.__heldExternalLoads.length)).toBe(1);
+  await page.locator('#cardDescription').click();
+  await page.locator('#cardDescription').evaluate((input) => input.setSelectionRange(2, 2));
+  const scroll = await page.locator('#boardCanvas').evaluate((node) => { node.scrollLeft = 45; return node.scrollLeft; });
+  expect(scroll).toBeGreaterThan(0);
+  await page.evaluate(() => window.__releaseExternalLoad());
+  await expect(page.locator('#cardDescription')).toBeFocused();
+  expect(await page.locator('#cardDescription').evaluate((input) => input.selectionStart)).toBe(2);
+  expect(await page.locator('#boardCanvas').evaluate((node) => node.scrollLeft)).toBe(scroll);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('What I typed');
+  await expect(page.locator('#cardDescription')).toHaveValue('What I typed');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('What I typed');
+  expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their unrelated title');
 });
 
 test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive app data', async ({ page }) => {

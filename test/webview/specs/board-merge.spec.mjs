@@ -566,8 +566,7 @@ test.describe('semantic board changes', () => {
         let boardSource = harness.boardSource();
         if (list === 'columns') {
           const board = model.parseBoard(boardSource);
-          board.columns.find((column) => column.id === id).label = external;
-          boardSource = model.serializeBoard(board);
+          boardSource = model.serializeBoard(model.reconfigureColumns(board, config.columns));
         }
         window.dispatchEvent(new MessageEvent('message', { data: {
           type: 'externalChange', status: 'valid', projectConflict: true, fileNames: ['KANBAN-CONFIG.md'],
