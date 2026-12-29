@@ -74,9 +74,9 @@ function boardPanelContext(): vscode.ExtensionContext {
 	} as unknown as vscode.ExtensionContext;
 }
 
-function captureBoardMessages(panel: BoardPanel): Array<{ type: string; bundle?: BoardBundle }> {
-	const messages: Array<{ type: string; bundle?: BoardBundle }> = [];
-	Reflect.set(panel, 'postBoardMessage', (message: { type: string; bundle?: BoardBundle }) => {
+function captureBoardMessages(panel: BoardPanel): Array<{ type: string; bundle?: BoardBundle; editorDirty?: boolean }> {
+	const messages: Array<{ type: string; bundle?: BoardBundle; editorDirty?: boolean }> = [];
+	Reflect.set(panel, 'postBoardMessage', (message: { type: string; bundle?: BoardBundle; editorDirty?: boolean }) => {
 		messages.push(message);
 		return Promise.resolve(true);
 	});
@@ -256,10 +256,9 @@ suite('Extension Test Suite', function () {
 				assert.equal(initialValidations, 1, 'The first board load must validate the current bundle once.');
 				const base = await repository.readFromDisk();
 				const source = base.boardSource.replace('<!-- empty -->', card({ id: 'AO-001', title: 'Current disk ticket', area: 'meta' }));
+				const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
 				await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(source));
-				await waitForDiagramEvent(() => vscode.workspace.textDocuments
-					.find((document) => document.uri.toString() === repository.uri(BOARD_FILE).toString())
-					?.getText().includes('Current disk ticket') === true, 'VS Code did not synchronize the changed board file.');
+				assert.equal(document.isDirty, false);
 
 				const reopened = new BoardRepository(root);
 				const validate = reopened.validate.bind(reopened);
@@ -2102,7 +2101,7 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
-	test('read observes unsaved editor text while readFromDisk observes the file', async () => {
+	test('an unsaved editor is not read as the board and does not overwrite disk', async () => {
 		await withWorkspace('dirty-editor', async (root) => {
 			const repository = new BoardRepository(root);
 			await repository.initialize();
@@ -2118,11 +2117,19 @@ suite('Extension Test Suite', function () {
 			);
 			assert.equal(await vscode.workspace.applyEdit(edit), true);
 
-			assert.match((await repository.read()).boardSource, /AO-001 — Unsaved ticket/);
+			await assert.rejects(repository.read(), (error: unknown) => {
+				const failure = storageContract.serializeError(error);
+				assert.equal(failure.message, 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.');
+				assert.equal(failure.documentDiskDivergence, true);
+				assert.deepEqual(failure.changedFiles, [BOARD_FILE]);
+				assert.match((failure.expected as BoardBundle).boardSource, /AO-001 — Unsaved ticket/);
+				return true;
+			});
 			assert.doesNotMatch((await repository.readFromDisk()).boardSource, /AO-001 — Unsaved ticket/);
 
 			assert.equal(await document.save(), true);
 			assert.match((await repository.readFromDisk()).boardSource, /AO-001 — Unsaved ticket/);
+			assert.match((await repository.read()).boardSource, /AO-001 — Unsaved ticket/);
 		});
 
 		test('staging reports all disk and editor differences without writing', async () => {
@@ -2136,7 +2143,11 @@ suite('Extension Test Suite', function () {
 					edit.insert(document.uri, document.positionAt(document.getText().length), '\n');
 				}
 				assert.equal(await vscode.workspace.applyEdit(edit), true);
-				const editorBundle = await repository.read();
+				const editorBundle = {
+					...base,
+					configSource: (await vscode.workspace.openTextDocument(repository.uri(CONFIG_FILE))).getText(),
+					historySource: (await vscode.workspace.openTextDocument(repository.uri(HISTORY_FILE))).getText(),
+				};
 				await assert.rejects(repository.stageSave({
 					base,
 					nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Pending · P1 · area:meta'),
@@ -2146,8 +2157,8 @@ suite('Extension Test Suite', function () {
 				}), (error: unknown) => {
 					const failure = storageContract.serializeError(error);
 					assert.equal(failure.code, 'stale-conflict');
-					assert.match(failure.message, /KANBAN-CONFIG\.md/);
-					assert.match(failure.message, /KANBAN-HISTORY\.md/);
+					assert.equal(failure.message, 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.');
+					assert.deepEqual(failure.changedFiles, [CONFIG_FILE, HISTORY_FILE]);
 					const conflict = failure as typeof failure & {
 						current: BoardBundle;
 						expected: BoardBundle;
@@ -2166,6 +2177,133 @@ suite('Extension Test Suite', function () {
 				);
 				assert.deepEqual(await repository.readFromDisk(), base);
 			});
+		});
+	});
+
+	test('opening a board with an unsaved editor shows disk and posts the plain notice', async () => {
+		await withWorkspace('dirty-editor-open', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const disk = base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Stored ticket · P2 · area:meta');
+			await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(disk));
+			const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(document.uri, document.positionAt(document.getText().length), '\n<!-- Unsaved editor text -->');
+			assert.equal(await vscode.workspace.applyEdit(edit), true);
+			const panel = Reflect.construct(BoardPanel, [boardPanelContext(), repository]) as BoardPanel;
+			const messages = captureBoardMessages(panel);
+			Reflect.set(panel, 'ready', true);
+			try {
+				await panel.setRepository(repository);
+				const load = messages.find((message) => message.type === 'load');
+				assert.equal(load?.bundle?.boardSource, disk);
+				assert.doesNotMatch(load?.bundle?.boardSource ?? '', /Unsaved editor text/);
+				assert.equal(messages.at(-1)?.type, 'loadError');
+				assert.equal(messages.at(-1)?.editorDirty, true);
+				assert.equal(Reflect.get(panel, 'editorWait'), true);
+				assert.equal(await document.save(), true);
+				await waitForDiagramEvent(() => Reflect.get(panel, 'editorWait') === false, 'The saved editor did not resume the board.');
+			} finally {
+				panel.dispose();
+				if (document.isDirty) {await document.save();}
+			}
+		});
+	});
+
+	test('format on save cannot rewrite a board saved by LedgerBoard', async () => {
+		await withWorkspace('format-on-save', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
+			await vscode.window.showTextDocument(document);
+			let calls = 0;
+			const formatter = vscode.languages.registerDocumentFormattingEditProvider({ language: 'markdown', scheme: 'file' }, {
+				provideDocumentFormattingEdits: (current) => {
+					if (current.uri.toString() !== document.uri.toString()) {return [];}
+					calls++;
+					return [vscode.TextEdit.replace(new vscode.Range(current.positionAt(0), current.positionAt(current.getText().length)),
+						current.getText().replace(/^ {4}/gm, '  '))];
+				},
+			});
+			const config = vscode.workspace.getConfiguration('editor', document.uri);
+			const old = config.inspect('formatOnSave')?.globalValue;
+			try {
+				await config.update('formatOnSave', true, vscode.ConfigurationTarget.Global);
+				const result = await saveReviewed(repository, {
+					base,
+					nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Kept formatting · P1 · area:meta\n    - **Description:** Four spaces'),
+					nextConfigSource: base.configSource, saveBoard: true, saveConfig: false,
+				});
+				assert.match(result.boardSource, / {4}- \*\*Description:\*\* Four spaces/);
+				assert.equal((await repository.readFromDisk()).boardSource, result.boardSource);
+				assert.equal(calls, 0);
+				assert.equal(document.isDirty, false);
+				assert.doesNotThrow(() => repository.validate(result));
+			} finally {
+				formatter.dispose();
+				await config.update('formatOnSave', old, vscode.ConfigurationTarget.Global);
+			}
+		});
+	});
+
+	test('a clean editor that has not caught up never blocks a disk edit and save', async () => {
+		await withWorkspace('clean-editor-lag', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
+			const external = base.boardSource.replace('<!-- empty -->', '- [ ] AO-002 — External · P2 · area:meta');
+			await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(external));
+			const observed = await repository.read();
+			assert.equal(observed.boardSource, external);
+			assert.equal(document.isDirty, false);
+			const staged = await repository.stageSave({
+				base, nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Local · P1 · area:meta'),
+				nextConfigSource: base.configSource, saveBoard: true, saveConfig: false, merge: true, keepNewTickets: true,
+			});
+			assert.match(staged.next.boardSource, /AO-001 — Local/);
+			assert.match(staged.next.boardSource, /AO-002 — External/);
+			const saved = await repository.saveReviewed(staged.operationId);
+			assert.equal((await repository.readFromDisk()).boardSource, saved.boardSource);
+		});
+	});
+
+	test('an unsaved editor waits until it is saved, then a semantic save can continue', async () => {
+		await withWorkspace('dirty-editor-resume', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+				base.boardSource.replace('<!-- empty -->', '- [ ] AO-002 — Editor · P2 · area:meta'));
+			assert.equal(await vscode.workspace.applyEdit(edit), true);
+			const request = {
+				base, nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Local · P1 · area:meta'),
+				nextConfigSource: base.configSource, saveBoard: true, saveConfig: false, merge: true, keepNewTickets: true,
+			};
+			const panel = Reflect.construct(BoardPanel, [boardPanelContext(), repository]) as BoardPanel;
+			Reflect.set(panel, 'handleMessage', () => Promise.resolve());
+			await assert.rejects(repository.stageSave(request), (error: unknown) => {
+				const failure = storageContract.serializeError(error);
+				assert.equal(failure.message, 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.');
+				assert.equal(failure.documentDiskDivergence, true);
+				Reflect.set(panel, 'editorWait', true);
+				return true;
+			});
+			assert.equal((await repository.readFromDisk()).boardSource, base.boardSource);
+			try {
+				assert.equal(await document.save(), true);
+				await waitForDiagramEvent(() => Reflect.get(panel, 'editorWait') === false, 'The saved editor did not resume the board.');
+				const staged = await repository.stageSave(request);
+				assert.match(staged.next.boardSource, /AO-001 — Local/);
+				assert.match(staged.next.boardSource, /AO-002 — Editor/);
+				assert.equal((await repository.saveReviewed(staged.operationId)).boardSource, staged.next.boardSource);
+			} finally {
+				panel.dispose();
+			}
 		});
 	});
 
@@ -2242,6 +2380,33 @@ suite('Extension Test Suite', function () {
 			assert.deepEqual(await repository.readFromDisk(), {
 				boardSource: result.boardSource, configSource: result.configSource, historySource: result.historySource,
 			});
+		});
+	});
+
+	test('semantic workspace saves report the assigned number when two tickets share a proposal', async () => {
+		await withWorkspace('semantic-number', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const proposal = (title: string) => base.boardSource.replace('<!-- empty -->', `- [ ] AO-001 — ${title} · P2 · area:meta`);
+			const external = proposal('External proposal');
+			const document = await vscode.workspace.openTextDocument(repository.uri(BOARD_FILE));
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), external);
+			assert.equal(await vscode.workspace.applyEdit(edit), true);
+			assert.equal(await document.save(), true);
+			const staged = await repository.stageSave({
+				base, nextBoardSource: proposal('Local proposal'), nextConfigSource: base.configSource,
+				saveBoard: true, saveConfig: false, merge: true, keepNewTickets: true,
+			});
+			assert.deepEqual(staged.conflicts, []);
+			assert.deepEqual(staged.renames, { 'AO-001': 'AO-002' });
+			assert.match(staged.next.boardSource, /AO-001 — External proposal/);
+			assert.match(staged.next.boardSource, /AO-002 — Local proposal/);
+			const result = await repository.saveReviewed(staged.operationId);
+			assert.deepEqual(result.renames, { 'AO-001': 'AO-002' });
+			assert.equal((await repository.readFromDisk()).boardSource, result.boardSource);
+			assert.deepEqual(boardModel.parseHistory(result.historySource).events.filter((event) => event.card === 'AO-002').map((event) => event.title), ['Local proposal']);
 		});
 	});
 

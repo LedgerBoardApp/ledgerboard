@@ -342,6 +342,36 @@ test('preserves recovery when verification fails after a write', async () => {
   });
 });
 
+test('a transient read immediately after a write is retried and a known mismatch is reconcilable', async () => {
+  const base = baseBundle();
+  const plan = model.planBundleSave(saveRequest(base));
+  const stored = { ...base };
+  let failed = false;
+  let writes = 0;
+  const result = await commitReviewedBundle({
+    adapterId: 'local', capabilities: storage.createCapabilities(), operationId: 'transient', eventTimestamp: AT,
+    base, reviewed: base, next: plan.bundle, events: plan.events, changedFiles: plan.changedFiles,
+    read: async () => {
+      if (writes && !failed) {
+        failed = true;
+        throw Object.assign(new Error('The file is being replaced'), { name: 'NotReadableError' });
+      }
+      return { ...stored };
+    },
+    writeFile: async (name, value) => {
+      writes++;
+      if (name === 'BOARD.md') stored.boardSource = value;
+      if (name === 'KANBAN-HISTORY.md') stored.historySource = value;
+    },
+  });
+  assert.equal(failed, true);
+  assert.deepEqual(result.persistedFiles, plan.changedFiles);
+  assert.deepEqual(result.snapshot, plan.bundle);
+  assert.equal(storage.canReconcileSave({ code: 'stale-conflict', current: stored, recovery: { observed: stored } }), true);
+  assert.equal(storage.canReconcileSave({ code: 'stale-conflict', current: stored, recovery: { observed: null, observationUnavailable: true } }), false);
+  assert.equal(storage.canReconcileSave({ code: 'stale-conflict', current: stored, documentDiskDivergence: true }), false);
+});
+
 test('preserves a completed prefix when another file changes between writes', async () => {
   const base = baseBundle();
   const plan = model.planBundleSave(saveRequest(base));

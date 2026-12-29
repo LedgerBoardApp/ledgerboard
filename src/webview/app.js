@@ -394,7 +394,6 @@
     projectVersion: 0,
     projectRenames: null,
     projectSaveId: null,
-    projectMergeBase: null,
     projectBoardConflictPath: null,
     projectExternalPending: null,
     storage: null,
@@ -451,6 +450,8 @@
   const projectDecisionSession = new Set();
   let projectDecisionBatch = [];
   const fileTyping = new Map();
+  const fileTicketRenames = new Map();
+  const fileTicketDeletions = new Map();
 
   const elements = collectElements();
   if (standalone) document.getElementById("diagramOneDriveVersions")?.remove();
@@ -491,6 +492,22 @@
     elements, model, getBoard: () => state.board, getState: () => state,
     getOptions: () => state.config,
     apply: applyPanelField,
+    canEditDeleted: () => !state.project,
+    typing: (id, field, local) => {
+      if (state.project || !id) return;
+      const key = `ticket:${id}:${field}`;
+      if (fileTyping.has(key)) return;
+      const question = model.ticketConflict(id, field, undefined, local);
+      const base = model.questionValue(currentBundle(), question);
+      fileTyping.set(key, { ...question, base, external: base });
+    },
+    end: (id, field) => {
+      if (field) fileTyping.delete(`ticket:${id}:${field}`);
+      else {
+        for (const [key, question] of fileTyping) if (question.ticketId === id) fileTyping.delete(key);
+        if (!state.mergeConflicts.some((question) => question.ticketId === id && question.field === "ticket")) fileTicketDeletions.delete(id);
+      }
+    },
     render: () => {
       if (elements.cardDialog.open) {
         elements.appShell.dataset.ticketPanel = "true";
@@ -1149,8 +1166,8 @@
 
   function openSampleFiles() {
     if (!sampleActive()) return;
-    elements.sampleBoardSource.textContent = model.serializeBoard(state.board);
-    elements.sampleConfigSource.textContent = model.serializeConfig(state.configSource, state.config);
+    elements.sampleBoardSource.textContent = currentBoardSource();
+    elements.sampleConfigSource.textContent = currentConfigSource();
     elements.sampleHistorySource.textContent = model.appendHistory(state.historySource, analyticsHistoryEvents());
     elements.sampleFilesDialog.showModal();
     document.getElementById("sampleFilesTitle").focus();
@@ -3058,7 +3075,7 @@
     const questions = Array.isArray(payload.questions) ? payload.questions.filter(model.fieldQuestion) : [];
     if (!questions.length) return;
     const values = Object.fromEntries(questions.map((question) => [question.id, question]));
-    const raw = { boardSource: payload.boardSource, configSource: payload.configSource, historySource: payload.historySource };
+    const raw = bundleSnapshot(payload);
     const shown = model.applyBoardQuestions(raw, values, "local");
     const refreshed = model.reconcileBoardQuestions({ bundle: shown, external: raw, pending: values, incoming: true,
       when: { remoteChanged: Date.now() } });
@@ -3066,7 +3083,6 @@
     state.config = model.parseConfig(refreshed.bundle.configSource);
     state.mergeConflicts = Object.values(refreshed.questions);
     state.mergeExternal = raw;
-    state.projectMergeBase = raw;
     persistFileQuestions();
   }
 
@@ -3699,7 +3715,7 @@
     ] });
     if (answer !== "confirm") return false;
     if (target.identity !== state.boardIdentity || target.project !== state.project?.id || target.storage !== state.storageMode
-        || target.external !== state.externalChange || target.merge !== state.mergeExternal || target.recovery !== state.storageRecovery
+        || target.external !== state.externalChange || !model.sameMergeValue(target.merge, state.mergeExternal) || target.recovery !== state.storageRecovery
         || (target.board !== state.boardSource || target.config !== state.configSource || target.history !== state.historySource)
           && (hasPendingBoardChanges() || state.externalChange || state.mergeExternal)) {
       showToast("The board changed while this question was open. Check it and try again.", "warning");
@@ -4297,7 +4313,7 @@
   function draftHasContent() {
     if (!isDraft() || !state.board) return false;
     const initial = model.createDraftBundle({ timeZone: state.config.workspace.timezone });
-    return model.serializeBoard(state.board) !== initial.boardSource
+    return currentBoardSource() !== initial.boardSource
       || JSON.stringify(state.config) !== JSON.stringify(model.parseConfig(initial.configSource))
       || state.historySource !== initial.historySource;
   }
@@ -4986,46 +5002,37 @@
   }
 
   function pendingProviderBundle() {
-    const currentBoardSource = model.serializeBoard(state.board);
-    const currentConfigSource = model.serializeConfig(state.configSource, state.config);
+    const boardSource = currentBoardSource();
+    const configSource = currentConfigSource();
     const review = state.saveReview;
     const recovery = state.storageRecovery;
     const reviewedIntent = review?.next || recovery?.next;
     if (reviewedIntent
-        && currentBoardSource === reviewedIntent.boardSource
-        && currentConfigSource === reviewedIntent.configSource) {
-      return {
-        boardSource: reviewedIntent.boardSource,
-        configSource: reviewedIntent.configSource,
-        historySource: reviewedIntent.historySource,
-      };
+        && boardSource === reviewedIntent.boardSource
+        && configSource === reviewedIntent.configSource) {
+      return bundleSnapshot(reviewedIntent);
     }
     if (reviewedIntent) {
       return model.planBundleSave({
         base: reviewedIntent,
         current: reviewedIntent,
-        nextBoardSource: currentBoardSource,
-        nextConfigSource: currentConfigSource,
-        saveBoard: currentBoardSource !== reviewedIntent.boardSource,
-        saveConfig: currentConfigSource !== reviewedIntent.configSource,
+        nextBoardSource: boardSource,
+        nextConfigSource: configSource,
+        saveBoard: boardSource !== reviewedIntent.boardSource,
+        saveConfig: configSource !== reviewedIntent.configSource,
         duplicateSources: state.duplicateSources,
         reorderedCardIds: pendingReorderedCardIds(),
         at: new Date().toISOString(),
       }).bundle;
     }
-    const base = review?.base || recovery?.base || {
-      boardSource: state.boardSource,
-      configSource: state.configSource,
-      historySource: state.historySource,
-      revision: state.baseRevision || undefined,
-    };
-    const saveBoard = currentBoardSource !== base.boardSource;
-    const saveConfig = currentConfigSource !== base.configSource;
+    const base = review?.base || recovery?.base || { ...currentBundle(), revision: state.baseRevision || undefined };
+    const saveBoard = boardSource !== base.boardSource;
+    const saveConfig = configSource !== base.configSource;
     const plan = model.planBundleSave({
       base,
       current: base,
-      nextBoardSource: currentBoardSource,
-      nextConfigSource: currentConfigSource,
+      nextBoardSource: boardSource,
+      nextConfigSource: configSource,
       saveBoard,
       saveConfig,
       duplicateSources: state.retryPending?.duplicateSources || state.duplicateSources,
@@ -5120,7 +5127,11 @@
         return;
       }
     }
-    if (differentBoard) fileTyping.clear();
+    if (differentBoard) {
+      fileTyping.clear();
+      fileTicketRenames.clear();
+      fileTicketDeletions.clear();
+    }
     if (differentBoard && elements.cardDialog.open) closeCardDialog({ restore: false });
     if (!state.externalReloadPending && elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
     if (state.quickAdd && state.board && !sameBoardOrigin(payload) && !boardSwitch?.preview) closeQuickAdd();
@@ -5201,9 +5212,7 @@
     }
     if (!state.boardIdentity || !sameBoardOrigin(payload, previousProjectId)) state.boardIdentity = {};
     state.rootName = rootName;
-    state.boardSource = boardSource;
-    state.configSource = configSource;
-    state.historySource = historySource;
+    setBundleSources(payload);
     state.board = board;
     state.config = config;
     state.historyEvents = history.events;
@@ -5363,6 +5372,7 @@
 
     applyConfig();
     placeWorkspaceControls();
+    const externalView = externalRefresh && captureViewState();
     renderAll();
     if (!state.project && state.mergeConflicts.some(model.fieldQuestion)) setMergeConflicts(state.mergeConflicts);
     startupMark("board-rendered", { once: true });
@@ -5417,7 +5427,7 @@
       );
       renderExternalSummary();
       if (!state.externalSummary.length) showToast("Board refreshed from external changes.", "info");
-      restoreViewState(externalRefresh.view);
+      restoreViewState(externalView);
     } else {
       const status = state.project ? (["onedrive", "github"].includes(state.project.place) ? `This project is saved to ${state.project.place === "github" ? "GitHub" : "OneDrive"}.` : "This project is kept in this browser.")
         : storageMode === "draft"
@@ -5526,7 +5536,8 @@
       elements.boardActionsToggle.disabled = false;
       boardQuickAddPending = null;
       if (boardSwitch) finishBoardSwitch({ restore: true });
-      showLoadError(message.message, message.canNormalize, opening, message);
+      if (message.editorDirty && state.board) waitForEditor([], message.message);
+      else showLoadError(message.message, message.canNormalize, opening, message);
     } else if (message.type === "boardOpened") {
       boardOpening = false;
       elements.boardActionsToggle.disabled = false;
@@ -5660,7 +5671,11 @@
       if (message.kind === "board-resolved") {
         projectBoardConflict = null;
         state.projectBoardConflictPath = null;
-        if (message.bundle && !state.dirtyBoard && !state.dirtyConfig) applyProjectBoard(message.bundle, { force: true });
+        if (message.bundle && !state.dirtyBoard && !state.dirtyConfig) {
+          if (ticketPanel.pending() && !ticketPanel.flush({ focus: false })) state.projectExternalPending = message;
+          else if (!state.dirtyBoard && !state.dirtyConfig) applyProjectBoard(message.bundle, { force: true });
+          else state.projectExternalPending = message;
+        }
       }
       if (message.kind === "deleted" && Array.isArray(message.paths)) projectDeletionNotice(message.id, message.paths);
       if (message.kind === "gone" && state.currentView !== "home") {
@@ -6325,7 +6340,8 @@
     }
     if (message.status === "invalid") {
       state.externalReloadPending = null;
-      showExternalInvalid(fileNames, message);
+      if (message.editorDirty) waitForEditor(fileNames, message.message);
+      else showExternalInvalid(fileNames, message);
       return;
     }
     if (state.project && message.bundle) {
@@ -6333,13 +6349,9 @@
       return;
     }
     if (message.bundle) {
-      if (state.mergeConflicts.some(model.fieldQuestion)) {
-        if (ticketPanel.pending()) ticketPanel.flush({ focus: false });
-        captureFileTyping(message.bundle);
-        if (receiveFileQuestions(message.bundle, message.changed)) return;
-      } else captureFileTyping(message.bundle);
-      if (message.base) state.projectMergeBase = message.base;
-      state.mergeExternal = bundleSnapshot(message.bundle);
+      const waiting = state.mergeConflicts.some(model.fieldQuestion);
+      captureFileTyping(message.bundle);
+      if (waiting && ticketPanel.pending()) ticketPanel.flush({ focus: false });
       if (state.mergeConflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
         state.mergeConflicts = state.mergeConflicts.filter((conflict) => conflict.kind !== "bundle-invalid");
         projectConflicts.delete("bundle:invalid");
@@ -6361,48 +6373,18 @@
         state.sampleCard.externalText = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
         state.sampleCard.externalNotice = false;
       }
-      const result = inspectSemanticExternal(message.bundle);
-      if (message.projectConflict && (result?.conflicts.length || message.conflicts?.length)) {
-        if (state.project && message.fileNames?.[0]) state.projectBoardConflictPath = message.fileNames[0];
-        state.externalChange = null;
-        renderExternalNotice();
-        setMergeConflicts(result?.conflicts.length ? result.conflicts : message.conflicts);
-        state.mergeAutoBlocked = true;
-        return;
-      }
-      if (ticketPanel.pending() && result?.changes.some((change) => change.kind === "ticket-deleted" && change.ticketId === state.editingCardId)) {
+      const result = takeFileBundle(message.bundle, message.projectConflict ? message.conflicts : [], message.changed);
+      if (ticketPanel.pending() && result.changes.some((change) => change.kind === "ticket-deleted" && change.ticketId === state.editingCardId)) {
         elements.cardExternalNotice.textContent = "This ticket was deleted outside LedgerBoard. Your text is still here to copy.";
         elements.cardExternalNotice.hidden = false;
       }
-      if (result?.conflicts.some((conflict) => ["bundle-invalid", "reference"].includes(conflict.kind))
-        && !hasUnsavedBoardWork()) {
-        state.externalChange = null;
-        renderExternalNotice();
-        setMergeConflicts(result.conflicts);
-        state.mergeAutoBlocked = true;
-        return;
-      }
-      if (result?.conflicts.length && hasUnsavedBoardWork()) {
-        state.externalChange = null;
-        renderExternalNotice();
-        setMergeConflicts(result.conflicts);
-        if (!state.saveInFlight && !state.mergeAutoBlocked) scheduleAutosave();
-        return;
-      }
-      if (hasUnsavedBoardWork() && result?.changes.length) {
-        state.externalChange = null;
-        renderExternalNotice();
-        if (state.mergeConflicts.length) setMergeConflicts(state.mergeConflicts);
-        else if (!state.saveInFlight) scheduleAutosave();
-        return;
-      }
-      if (hasUnsavedBoardWork() && !result?.changes.length && state.mergeConflicts.length) return;
-      if (hasUnsavedBoardWork() && message.fileNames?.length && !result?.changes.length) {
-        state.externalChange = null;
-        renderExternalNotice();
+      state.mergeAutoBlocked = hardMergeConflicts().length > 0 || Boolean(message.projectConflict && result.conflicts.length);
+      if (state.mergeAutoBlocked) return;
+      if (hasUnsavedBoardWork()) {
         if (!state.saveInFlight) scheduleAutosave();
         return;
       }
+      if (waiting || state.mergeConflicts.some(model.fieldQuestion)) return;
     }
     if (hasUnsavedBoardWork()) {
       showExternalConflict(fileNames);
@@ -6427,89 +6409,129 @@
     requestExternalRefresh(fileNames);
   }
 
-  function receiveFileQuestions(external, changed) {
-    if (state.project || !state.board) return false;
-    const pending = model.boardQuestions(Object.fromEntries(state.mergeConflicts.map((item) => [item.id, item])));
-    if (!Object.keys(pending).length) return false;
-    const current = localBundle();
-    const local = model.reconcileBoardQuestions({ bundle: current, pending });
-    const base = preserveFileTyping(state.projectMergeBase || currentBundle(), "local");
-    const result = model.mergeBoardBundles({ base, local: current,
-      external, keepNewTickets: true, resolutions: state.mergeResolutions, pending });
-    if (result.conflicts.some((item) => ["bundle-invalid", "reference"].includes(item.kind))) {
-      state.mergeExternal = bundleSnapshot(external);
-      setMergeConflicts([...Object.values(local.questions), ...result.conflicts.filter((item) => !model.fieldQuestion(item))]);
-      state.mergeAutoBlocked = true;
-      return true;
+  function takeFileBundle(external, conflicts = [], changed, options = {}) {
+    const base = options.base || currentBundle();
+    if (!state.project) captureFileTyping(external, base);
+    if (!state.project && elements.cardDialog.open && state.editingCardId
+      && !model.findCard(model.parseBoard(external.boardSource), state.editingCardId)) {
+      const found = model.findCard(state.board, state.editingCardId) || model.findCard(model.parseBoard(base.boardSource), state.editingCardId);
+      if (found && !fileTicketDeletions.has(state.editingCardId)) {
+        fileTicketDeletions.set(state.editingCardId, { card: structuredClone(found.card), position: found.column.cards.map((card) => card.id),
+          column: state.config.columns.find((column) => column.id === found.column.id), changed: changed || Date.now() });
+      }
+      if (ticketPanel.pending() && (found || fileTicketDeletions.has(state.editingCardId))) ticketPanel.flush({ focus: false });
     }
-    const fields = { ...model.boardQuestions(Object.fromEntries(result.conflicts.map((item) => [item.id, item]))), ...local.questions };
-    const ordinary = model.applyBoardQuestions(result.bundle, fields, "local");
-    const questions = model.reconcileBoardQuestions({ bundle: ordinary, external, conflicts: result.conflicts,
-      pending: local.questions, incoming: true, when: { remoteChanged: changed || Date.now() } });
-    state.projectMergeBase = bundleSnapshot(preserveFileTyping(external, "local"));
+    const result = model.reconcileFileBundle({ base, local: localBundle(), external: bundleSnapshot(external),
+      pending: model.boardQuestions(state.mergeConflicts),
+      conflicts, resolutions: options.resolutions || state.mergeResolutions, renames: options.renames,
+      when: { remoteChanged: changed || Date.now() } });
+    const view = captureViewState();
+    const boardChanged = result.bundle.boardSource !== currentBoardSource();
+    const configChanged = result.bundle.configSource !== currentConfigSource();
+    const historyChanged = result.bundle.historySource !== state.historySource;
+    if (boardChanged) state.board = model.parseBoard(result.bundle.boardSource);
+    if (configChanged) state.config = model.parseConfig(result.bundle.configSource);
+    if (historyChanged) state.historyEvents = model.parseHistory(result.bundle.historySource).events;
+    if (result.renames) {
+      if (view.focusCardId && Object.hasOwn(result.renames, view.focusCardId)) view.focusCardId = result.renames[view.focusCardId];
+      renameProjectTickets(result.renames);
+    }
+    setBundleSources(result.base);
     state.mergeExternal = bundleSnapshot(external);
-    state.board = model.parseBoard(preserveFileTyping(questions.bundle, "local").boardSource);
-    state.config = model.parseConfig(questions.bundle.configSource);
-    state.historyEvents = model.parseHistory(questions.bundle.historySource).events;
-    state.historySource = questions.bundle.historySource;
-    const projected = preserveFileTyping(model.applyBoardQuestions(external, questions.questions, "external", external), "local");
-    state.boardSource = projected.boardSource;
-    state.configSource = projected.configSource;
-    setMergeConflicts([...Object.values(questions.questions), ...result.conflicts.filter((conflict) => !model.fieldQuestion(conflict))]);
-    state.mergeAutoBlocked = hardMergeConflicts().length > 0;
+    if (result.conflicts.length || state.mergeConflicts.length) setMergeConflicts(result.conflicts);
+    if (result.changes.length) {
+      state.externalSummary = result.changes;
+      if (!hasUnsavedBoardWork()) renderExternalSummary();
+    }
     state.externalChange = null;
     renderExternalNotice();
-    renderBoard();
-    if (elements.cardDialog.open) ticketPanel.sync();
-    renderAnalytics();
-    if (state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
-    return true;
-  }
-
-  function fileTypingActive(field, ticketId = state.editingCardId) {
-    return elements.cardDialog.open && ticketId === state.editingCardId && (ticketPanel.pending(field)
-      || document.activeElement === elements[field === "title" ? "cardTitle" : "cardDescription"]);
+    state.mobileColumn = state.board.columns.find((column) => column.id === state.mobileColumn)?.id || state.board.columns[0].id;
+    if (state.mobileColumnIntent?.columnId !== state.mobileColumn) clearMobileColumnIntent();
+    if (boardChanged || configChanged) {
+      if (hasEditInProgress()) {
+        state.mergeRenderPending = true;
+        if (elements.cardDialog.open) ticketPanel.sync();
+      } else renderAll();
+    }
+    if (boardChanged || configChanged || result.renames) restoreViewState(view);
+    if (historyChanged) renderAnalytics();
+    return result;
   }
 
   function fileTypingPending(field, ticketId = state.editingCardId) {
-    return elements.cardDialog.open && ticketId === state.editingCardId && ticketPanel.pending(field);
+    return ticketId === state.editingCardId && ticketPanel.pending(field);
   }
 
-  function captureFileTyping(external) {
-    if (state.project || !elements.cardDialog.open || !state.editingCardId) return;
-    const baseline = state.projectMergeBase || currentBundle();
+  function captureFileTyping(external, bundle = currentBundle()) {
+    if (state.project) return;
+    if (!elements.cardDialog.open || !state.editingCardId) { fileTyping.clear(); return; }
     for (const field of ["title", "description"]) {
       const id = `ticket:${state.editingCardId}:${field}`;
-      if (!fileTypingActive(field)) { fileTyping.delete(id); continue; }
-      const question = { id, scope: "ticket", kind: "field", ticketId: state.editingCardId, field };
-      // Invalid text cannot be a question yet, but it must keep its old comparison base.
-      const old = fileTyping.get(id)?.local ?? model.questionValue(baseline, question);
+      if (!fileTypingPending(field)) { fileTyping.delete(id); continue; }
+      const question = model.ticketConflict(state.editingCardId, field);
+      const old = fileTyping.get(id)?.local ?? ticketPanel.baseline(field);
       const value = model.questionValue(external, question);
-      if (old === null || value === null) continue;
-      fileTyping.set(id, { ...question, local: old, external: value });
+      if (old === null) continue;
+      const previous = fileTyping.get(id);
+      const raw = model.questionValue(currentBundle(), question);
+      const known = model.questionValue(bundle, question);
+      const base = previous && model.sameMergeValue(raw, known) ? previous.base : known;
+      fileTyping.set(id, { ...question, ...previous, base,
+        local: old, external: value });
     }
-  }
-
-  function preserveFileTyping(bundle, side) {
-    const values = Object.fromEntries([...fileTyping].filter(([, question]) => fileTypingPending(question.field, question.ticketId)));
-    return model.applyBoardQuestions(bundle, values, side);
   }
 
   function renameProjectTickets(renames = {}) {
     if (!state.board || !renames || !Object.keys(renames).length) return;
+    const follow = (id) => renames[id] || id;
+    const pairs = (values) => Object.fromEntries(Object.entries(values || {}).map(([id, source]) => [follow(id), follow(source)]));
     for (const [from, to] of Object.entries(renames)) {
       const waiter = projectTicketRenameWaiters.get(from);
       if (waiter) { waiter.id = to; projectTicketRenameWaiters.delete(from); projectTicketRenameWaiters.set(to, waiter); }
+      if (linkedTickets.delete(from)) linkedTickets.add(to);
+      if (!state.project) {
+        fileTicketRenames.set(from, to);
+        for (const [id, value] of fileTicketRenames) if (value === from) fileTicketRenames.set(id, to);
+        for (const file of diagramLinks.linked(from)) {
+          void changeDiagramLink(file, to, true, { undo: false, quiet: true }).then((ok) => {
+            if (ok) void changeDiagramLink(file, from, false, { undo: false, quiet: true });
+          });
+        }
+      }
     }
     const editing = state.editingCardId;
     const focus = state.cardFocusId;
-    if (Object.hasOwn(renames, editing)) ticketPanel.rename(renames[editing]);
-    if (Object.hasOwn(renames, focus)) state.cardFocusId = renames[focus];
-    if (Object.hasOwn(renames, diagramReturnTicket)) diagramReturnTicket = renames[diagramReturnTicket];
-    if (Object.hasOwn(renames, diagramPickerTicket)) diagramPickerTicket = renames[diagramPickerTicket];
-    if (Object.hasOwn(renames, state.actionMenuCardId)) state.actionMenuCardId = renames[state.actionMenuCardId];
-    state.reorderedCardIds = new Set([...state.reorderedCardIds].map((id) => renames[id] || id));
-    state.duplicateSources = Object.fromEntries(Object.entries(state.duplicateSources).map(([id, source]) => [renames[id] || id, renames[source] || source]));
+    if (renames[editing]) ticketPanel.rename(renames[editing]);
+    state.cardFocusId = follow(focus);
+    diagramReturnTicket = follow(diagramReturnTicket);
+    diagramPickerTicket = follow(diagramPickerTicket);
+    if (renames[state.actionMenuCardId]) {
+      state.actionMenuCardId = renames[state.actionMenuCardId];
+      if (state.actionMenuTrigger) state.actionMenuTrigger.dataset.cardId = state.actionMenuCardId;
+      const found = model.findCard(state.board, state.actionMenuCardId);
+      if (found) populateCardActionMenuContext(found.card);
+    }
+    state.pendingDeletionCardId = follow(state.pendingDeletionCardId);
+    state.reorderedCardIds = new Set([...state.reorderedCardIds].map(follow));
+    state.duplicateSources = pairs(state.duplicateSources);
+    if (!state.project) {
+      const notes = model.renumberBoardQuestions(Object.fromEntries(fileTyping), renames);
+      fileTyping.clear();
+      for (const [id, question] of Object.entries(notes)) fileTyping.set(id, question);
+      if (state.pendingSave) {
+        const pending = state.pendingSave;
+        pending.mergeConflicts = Object.values(model.renumberBoardQuestions(pending.mergeConflicts, renames));
+        if (pending.request.questions) pending.request.questions = model.renumberBoardQuestions(pending.request.questions, renames);
+        for (const target of [pending, pending.request]) {
+          if (target.duplicateSources) target.duplicateSources = pairs(target.duplicateSources);
+          if (target.reorderedCardIds) target.reorderedCardIds = target.reorderedCardIds.map(follow);
+        }
+      }
+      state.mergeResolutions = Object.fromEntries(Object.entries(state.mergeResolutions).map(([id, choice]) => {
+        const match = id.match(/^ticket:(AO-\d+):(.*)$/);
+        return [match && renames[match[1]] ? `ticket:${renames[match[1]]}:${match[2]}` : id, choice];
+      }));
+    }
   }
 
   async function storedTicket(id) {
@@ -6542,9 +6564,7 @@
     if (boardChanged) state.board = model.parseBoard(bundle.boardSource);
     if (configChanged) state.config = model.parseConfig(bundle.configSource);
     if (historyChanged) state.historyEvents = model.parseHistory(bundle.historySource).events;
-    state.boardSource = bundle.boardSource;
-    state.configSource = bundle.configSource;
-    state.historySource = bundle.historySource;
+    setBundleSources(bundle);
     if (boardChanged || configChanged || Object.keys(renames).length) {
       if (configChanged) renderAll();
       else renderBoard();
@@ -6604,38 +6624,31 @@
     };
   }
 
+  function setBundleSources(bundle) {
+    Object.assign(state, bundleSnapshot(bundle));
+  }
+
   function currentBundle() {
-    return { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource };
+    return bundleSnapshot(state);
+  }
+
+  function currentBoardSource() { return model.serializeBoard(state.board); }
+  function currentConfigSource() { return model.serializeConfig(state.configSource, state.config); }
+
+  function arrivedSaveBundle(pending, external) {
+    const base = currentBundle();
+    const request = pending.request;
+    if (pending.saveBoard) base.boardSource = model.arrivedBoard({ base: base.boardSource, sent: request.nextBoardSource, external: external.boardSource });
+    if (pending.saveConfig) base.configSource = model.arrivedConfig(base.configSource, request.nextConfigSource, external.configSource);
+    return base;
   }
 
   function localBundle() {
     return {
-      boardSource: model.serializeBoard(state.board),
-      configSource: model.serializeConfig(state.configSource, state.config),
+      boardSource: currentBoardSource(),
+      configSource: currentConfigSource(),
       historySource: state.historySource,
     };
-  }
-
-  function inspectSemanticExternal(external) {
-    if (!state.board) return null;
-    const bundle = bundleSnapshot(external);
-    const base = state.projectMergeBase || currentBundle();
-    const local = localBundle();
-    try {
-      const result = model.mergeBoardBundles({ base, local, external: bundle, resolutions: state.mergeResolutions,
-        keepNewTickets: projectKeepsNewTickets(), pending: model.boardQuestions(Object.fromEntries(state.mergeConflicts.map((item) => [item.id, item]))) });
-      if (projectKeepsNewTickets() && state.mergeConflicts.some((conflict) => conflict.kind === "id-collision")) {
-        setMergeConflicts(state.mergeConflicts.filter((conflict) => conflict.kind !== "id-collision"));
-      }
-      if (result.changes.length) {
-        state.externalSummary = result.changes;
-        if (!hasUnsavedBoardWork()) renderExternalSummary();
-      }
-      return result;
-    } catch (error) {
-      if (hasUnsavedBoardWork()) showError(error);
-      return null;
-    }
   }
 
   function setMergeConflicts(conflicts) {
@@ -6699,87 +6712,7 @@
   }
 
   function setTicketField(board, conflict, value) {
-    const found = model.findCard(board, conflict.ticketId);
-    if (conflict.field === "ticket") {
-      if (value === null) {
-        if (found) found.column.cards.splice(found.cardIndex, 1);
-        return;
-      }
-      if (!value) return;
-      const card = { ...value, detailValues: { ...value.detailValues }, rawDetailLines: [...value.rawDetailLines] };
-      if (found) {
-        if (found.column.id === card.columnId) found.column.cards.splice(found.cardIndex, 1, card);
-        else {
-          found.column.cards.splice(found.cardIndex, 1);
-          insertMergeCard(board, card);
-        }
-      } else {
-        insertMergeCard(board, card);
-      }
-      return;
-    }
-    if (!found || value === undefined) return;
-    if (conflict.field === "column") {
-      model.moveCard(board, conflict.ticketId, value);
-      return;
-    }
-    if (["description", "assignee", "diagramPicture"].includes(conflict.field)) {
-      found.card.detailValues[conflict.field] = value ?? "";
-    } else if (conflict.field === "details") {
-      found.card.rawDetailLines = [...(found.card.rawDetailLines || []).filter((line) => {
-        const match = line.match(/^\s{4}- \*\*([^*]+):\*\*/);
-        return Boolean(match && ["description", "assignee", "diagram picture"].includes(match[1].toLowerCase()));
-      }), ...(Array.isArray(value) ? value : [])];
-    } else {
-      found.card[conflict.field] = value;
-    }
-  }
-
-  function insertMergeCard(board, card) {
-    const column = board.columns.find((item) => item.id === card.columnId);
-    if (!column) return;
-    const externalBoard = state.mergeExternal ? model.analyzeBoardSource(state.mergeExternal.boardSource).board : null;
-    const external = externalBoard ? model.findCard(externalBoard, card.id) : null;
-    const index = external?.column.id === card.columnId ? external.cardIndex : column.cards.length;
-    column.cards.splice(index, 0, card);
-  }
-
-  function configMergePath(config, field) {
-    const segments = model.configQuestionPath(field);
-    let target = config;
-    for (let index = 0; index < segments.length - 1; index += 1) {
-      const segment = segments[index];
-      if (Array.isArray(target)) target = target.find((item) => item.id === segment);
-      else target = target && Object.hasOwn(target, segment) ? target[segment] : undefined;
-    }
-    return { target, key: segments.at(-1) };
-  }
-
-  function setConfigField(config, conflict, value) {
-    const field = conflict.field;
-    if (field.endsWith(".order")) {
-      const path = configMergePath(config, field.slice(0, -6));
-      const directory = path.target?.[path.key];
-      if (Array.isArray(directory) && Array.isArray(value)) {
-        const priority = new Map(value.map((id, index) => [id, index]));
-        directory.sort((a, b) => (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity));
-      }
-      return;
-    }
-    const { target, key } = configMergePath(config, field);
-    if (!target) return;
-    if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("This settings field cannot be changed.");
-    if (Array.isArray(target)) {
-      const index = target.findIndex((item) => item.id === key);
-      if (value === null || value === undefined) {
-        if (index >= 0) target.splice(index, 1);
-      } else if (index >= 0) target.splice(index, 1, value);
-      else target.push(value);
-    } else if (value === null || value === undefined) {
-      delete target[key];
-    } else {
-      target[key] = value;
-    }
+    if (conflict.field !== "ticket" || value !== undefined) model.setTicketQuestion(board, conflict, value);
   }
 
   function applyConflictToDraft(board, config, conflict, choice = "external") {
@@ -6796,8 +6729,8 @@
         setTicketField(board, conflict, value);
       }
     } else if (conflict.scope === "config") {
-      setConfigField(config, conflict, value);
-      if (conflict.field.startsWith("columns.") && !sameColumnConfig(board, config)) {
+      model.setConfigQuestion(config, conflict.field, value);
+      if (conflict.field.startsWith("columns.")) {
         const aligned = model.reconfigureColumns(board, config.columns);
         board.lines = aligned.lines;
         board.columns = aligned.columns;
@@ -6805,17 +6738,15 @@
     }
   }
 
-  function sameColumnConfig(board, config) {
-    return board.columns.length === config.columns.length && board.columns.every((column, index) =>
-      column.id === config.columns[index].id && column.label === config.columns[index].name);
-  }
-
   function draftForSave() {
-    const board = model.parseBoard(model.serializeBoard(state.board));
-    const config = model.parseConfig(model.serializeConfig(state.configSource, state.config));
+    const board = model.parseBoard(currentBoardSource());
+    const config = model.parseConfig(currentConfigSource());
     if (!state.project) state.mergeConflicts.forEach((conflict) => applyConflictToDraft(board, config, conflict, "external"));
     if (!state.project) for (const question of fileTyping.values()) if (fileTypingPending(question.field, question.ticketId)) {
-      applyConflictToDraft(board, config, question, "external");
+      if (question.base !== null && !model.sameMergeValue(question.base, question.external)
+        && !model.sameMergeValue(question.local, question.external) && question.external !== null) {
+        applyConflictToDraft(board, config, question, "external");
+      }
     }
     return {
       boardSource: model.serializeBoard(board),
@@ -6925,7 +6856,7 @@
 
   function hasEditInProgress() {
     return ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
-      || !elements.cardActionMenu.hidden
+      || !elements.cardActionMenu.hidden || !elements.cardPanelMenu.hidden
       || [
         elements.deleteConfirmationDialog,
         elements.columnRemovalDialog,
@@ -6962,6 +6893,13 @@
         + "Compare before saving, or load the external version.",
       "warning",
     );
+  }
+
+  function waitForEditor(fileNames, message) {
+    state.externalChange = { kind: "invalid", fileNames, message, editorDirty: true };
+    renderExternalNotice();
+    updateSaveState("pending", "Unsaved changes", message);
+    setStatus(message, "warning");
   }
 
   function showExternalInvalid(fileNames, failure) {
@@ -7044,6 +6982,11 @@
 
   function resumeExternalRefresh() {
     flushMergeRender();
+    if (state.project && state.projectExternalPending && !ticketPanel.pending()) {
+      const pending = state.projectExternalPending;
+      state.projectExternalPending = null;
+      handleProjectExternal(pending);
+    }
     const pending = state.externalChange;
     if (pending?.kind !== "deferred" || hasEditInProgress()) return;
     if (hasUnsavedBoardWork()) {
@@ -7068,7 +7011,6 @@
     }
     state.externalReloadPending = {
       fileNames,
-      view: captureViewState(),
       base: currentBundle(),
       boardRevision: state.boardRevision,
       configRevision: state.configRevision,
@@ -7078,6 +7020,7 @@
 
   function captureViewState() {
     const active = document.activeElement;
+    const card = active?.closest?.(".kanban-card, .overview-card, [data-analytics-card-id]")?.dataset;
     return {
       scrollX: window.scrollX,
       scrollY: window.scrollY,
@@ -7086,9 +7029,7 @@
       boardLeft: elements.kanbanBoard.scrollLeft,
       lists: Object.fromEntries([...elements.kanbanBoard.querySelectorAll(".card-list")]
         .map((list) => [list.dataset.column, list.scrollTop])),
-      focusCardId: active?.closest?.(".kanban-card, .overview-card, [data-analytics-card-id]")?.dataset.cardId
-        || active?.closest?.(".overview-card, [data-analytics-card-id]")?.dataset.overviewCardId
-        || active?.closest?.("[data-analytics-card-id]")?.dataset.analyticsCardId || null,
+      focusCardId: card?.cardId || card?.overviewCardId || card?.analyticsCardId || null,
       focusOverviewColumn: active?.closest?.("[data-overview-column]")?.dataset.overviewColumn || null,
       focusOverviewAssignee: active?.closest?.("[data-overview-assignee]")?.dataset.overviewAssignee || null,
       focusId: active && active !== document.body && active.id ? active.id : null,
@@ -8818,7 +8759,7 @@
     return { ...model.findCard(state.board, id).card, column: column.id };
   }
 
-  function changeDiagramLink(file, ticketId, linked, { undo = true } = {}) {
+  function changeDiagramLink(file, ticketId, linked, { undo = true, quiet = false } = {}) {
     if (!file || !ticketId || (!file.fileId && !file.name && !file.title)) return Promise.resolve(false);
     const fileId = file.fileId || file.id || (typeof file.source === "string" ? file : file.name);
     let queue = diagramLinkQueues.get(fileId);
@@ -8828,7 +8769,7 @@
     }
     const latest = queue.active.get(ticketId);
     if (latest?.linked === linked) return latest.operation;
-    const operation = queue.tail.then(() => performDiagramLink(file, ticketId, linked, { undo })).catch((error) => {
+    const operation = queue.tail.then(() => performDiagramLink(file, ticketId, linked, { undo, quiet })).catch((error) => {
       showError(error);
       void diagramLinks.refresh();
       return false;
@@ -8843,7 +8784,7 @@
     return operation;
   }
 
-  async function performDiagramLink(file, ticketId, linked, { undo = true, copied = "" } = {}) {
+  async function performDiagramLink(file, ticketId, linked, { undo = true, copied = "", quiet = false } = {}) {
     if (!file || !ticketId) return false;
     if (linked && !sampleActive()) {
       ticketId = await storedTicket(ticketId);
@@ -8876,16 +8817,16 @@
       if (open) diagramEditor.openFile(next, { quiet: true });
       diagramLinks.set(next, source);
       await diagramLinks.refresh();
-      return performDiagramLink(next, ticketId, true, { undo, copied: next.title });
+      return performDiagramLink(next, ticketId, true, { undo, copied: next.title, quiet });
     }
     if (external && !linked && !sampleActive()) {
-      showToast(`${ticketId} is not linked to ${file.title || window.LedgerBoardDiagramLinks.nameOf(file)}.`, "info");
+      if (!quiet) showToast(`${ticketId} is not linked to ${file.title || window.LedgerBoardDiagramLinks.nameOf(file)}.`, "info");
       return true;
     }
     const current = managed ?? { ...file, title: file.title || window.LedgerBoardDiagramLinks.nameOf(file) };
     const has = current.tickets?.includes(ticketId);
     if (has === linked) {
-      showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
+      if (!quiet) showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
       return true;
     }
     if (sampleActive()) {
@@ -8910,8 +8851,8 @@
             showToast(upgraded?.message || "Upgrade this diagram to a writable copy before linking it.", "warning");
             return false;
           }
-          return upgraded.file.fileId === current.fileId ? performDiagramLink(upgraded.file, ticketId, linked, { undo })
-            : changeDiagramLink(upgraded.file, ticketId, linked, { undo });
+          return upgraded.file.fileId === current.fileId ? performDiagramLink(upgraded.file, ticketId, linked, { undo, quiet })
+            : changeDiagramLink(upgraded.file, ticketId, linked, { undo, quiet });
         }
         result = await diagramEditor.setTicketLink(ticketId, linked);
       } else {
@@ -8937,13 +8878,13 @@
             showToast(upgraded?.message || "Upgrade this diagram to a writable copy before linking it.", "warning");
             return false;
           }
-          return upgraded.file.fileId === current.fileId ? performDiagramLink(upgraded.file, ticketId, linked, { undo })
-            : changeDiagramLink(upgraded.file, ticketId, linked, { undo });
+          return upgraded.file.fileId === current.fileId ? performDiagramLink(upgraded.file, ticketId, linked, { undo, quiet })
+            : changeDiagramLink(upgraded.file, ticketId, linked, { undo, quiet });
         }
         const tickets = new Set(read.document.tickets);
         if (tickets.has(ticketId) === linked) {
           diagramLinks.set(current, disk.file.source);
-          showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
+          if (!quiet) showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
           return true;
         }
         if (linked) tickets.add(ticketId); else tickets.delete(ticketId);
@@ -8958,7 +8899,7 @@
         return false;
       }
       if (result.unchanged) {
-        showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
+        if (!quiet) showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
         return true;
       }
       if (result.source) diagramLinks.set(current, result.source);
@@ -8972,8 +8913,8 @@
         }
       }
     }
-    showToast(linked ? copied ? `Copied ${copied} to this project and linked it to ${ticketId}.` : `Linked ${current.title} to ${ticketId}.` : `Removed the link between ${current.title} and ${ticketId}.`,
-      "success", undo ? { undo: () => void changeDiagramLink(current, ticketId, !linked, { undo: false }) } : {});
+    if (!quiet) showToast(linked ? copied ? `Copied ${copied} to this project and linked it to ${ticketId}.` : `Linked ${current.title} to ${ticketId}.` : `Removed the link between ${current.title} and ${ticketId}.`,
+      "success", undo ? { undo: () => void changeDiagramLink(current, fileTicketRenames.get(ticketId) || ticketId, !linked, { undo: false }) } : {});
     return true;
   }
 
@@ -9294,16 +9235,22 @@
   }
 
   function applyPanelField(cardId, field, value) {
-    const found = model.findCard(state.board, cardId);
+    let found = model.findCard(state.board, cardId);
+    const deletion = !found && !state.project ? fileTicketDeletions.get(cardId) : null;
+    if (!found && deletion) {
+      const column = state.board.columns.find((item) => item.id === deletion.card.columnId);
+      if (!column && deletion.column) {
+        state.config.columns.push(structuredClone(deletion.column));
+        state.board = model.reconfigureColumns(state.board, state.config.columns);
+        state.dirtyConfig = true;
+      }
+      const target = state.board.columns.find((item) => item.id === deletion.card.columnId);
+      if (!target) return false;
+      found = { card: structuredClone(deletion.card), column: target, cardIndex: target.cards.length };
+    }
     if (!found) return false;
     const id = `ticket:${cardId}:${field}`;
     const typing = fileTyping.get(id);
-    if (typing && fileTypingPending(field, cardId)) {
-      const baseline = model.applyBoardQuestions(currentBundle(), { [id]: typing }, "local");
-      state.boardSource = baseline.boardSource;
-      if (state.projectMergeBase) state.projectMergeBase = model.applyBoardQuestions(state.projectMergeBase, { [id]: typing }, "local");
-    }
-    fileTyping.delete(id);
     if (field === "column") {
       model.moveCard(state.board, cardId, value);
       found.card.checked = value === "done";
@@ -9312,7 +9259,21 @@
     } else {
       found.card[field] = value;
     }
+    if (deletion) {
+      const next = deletion.position.slice(deletion.position.indexOf(cardId) + 1).find((item) => found.column.cards.some((card) => card.id === item));
+      const index = next ? found.column.cards.findIndex((card) => card.id === next) : found.column.cards.length;
+      found.column.cards.splice(index, 0, found.card);
+      const question = { ...model.ticketConflict(cardId, "ticket", deletion.card, found.card, null, "delete-edit"),
+        deleted: "there", position: deletion.position, localChanged: Date.now(), remoteChanged: deletion.changed };
+      setMergeConflicts([...state.mergeConflicts.filter((conflict) => conflict.id !== question.id), question]);
+    }
     model.validateBoard(state.board);
+    if (typing && fileTypingPending(field, cardId) && typing.base !== null && typing.external !== null
+        && !model.sameMergeValue(typing.base, typing.external) && !model.sameMergeValue(typing.local, typing.external)
+        && !model.sameMergeValue(typing.local, value) && !model.sameMergeValue(value, typing.external)) {
+      setMergeConflicts([...state.mergeConflicts.filter((conflict) => conflict.id !== id),
+        { ...typing, base: typing.local, local: value, localChanged: Date.now() }]);
+    }
     markDirty("board", { ticketMove: field === "column" });
     state.ticketEditDirty = true;
     if (field === "diagramPicture") {
@@ -11508,7 +11469,7 @@
   function showAnalyticsDrilldown(title, cardIds, opener = document.activeElement) {
     state.analyticsDrilldown = {
       title, cardIds, context: analyticsDrilldownContext(),
-      boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource,
+      ...currentBundle(),
     };
     if (opener instanceof HTMLElement) state.analyticsOpener = { node: opener, id: opener.id, key: opener.dataset.reportKey };
     elements.analyticsDrilldownPanel.hidden = false;
@@ -12061,7 +12022,7 @@
         manual,
         quiet,
         automatic: !manual,
-        automaticMove: state.autoSaveMove && canAutosaveMove(),
+        automaticMove: state.autoSaveMove,
         resolved,
         project: Boolean(state.project),
         duplicateSources,
@@ -12071,19 +12032,14 @@
         mergeExternal: state.mergeExternal,
         phase: "stage",
         request: {
-          base: state.storageRecovery?.base || {
-            boardSource: state.boardSource,
-            configSource: state.configSource,
-            historySource: state.historySource,
-            revision: state.baseRevision || undefined,
-          },
+          base: state.storageRecovery?.base || { ...currentBundle(), revision: state.baseRevision || undefined },
           nextBoardSource,
           nextConfigSource,
           saveBoard,
           saveConfig,
           duplicateSources,
           reorderedCardIds,
-          ...(state.mergeConflicts.some(model.fieldQuestion) ? { questions: model.boardQuestions(Object.fromEntries(state.mergeConflicts.map((item) => [item.id, item]))) } : {}),
+          ...(state.mergeConflicts.some(model.fieldQuestion) ? { questions: model.boardQuestions(state.mergeConflicts) } : {}),
           ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions }, keepNewTickets: projectKeepsNewTickets() } : {}),
           ...(replaceInvalid ? { replaceInvalid: true } : {}),
           ...(state.project ? { resolved, version: state.projectVersion, renames: state.projectRenames, saveId: projectSaveIdentity() } : {}),
@@ -12125,8 +12081,10 @@
       .map((conflict) => [conflict.id, conflict])).values()];
     pending.mergeConflicts = conflicts;
     pending.mergeExternal = review.current;
+    if (review.renames) pending.mergeRenames = review.renames;
     pending.semantic = review.semantic === true;
     if (review.semantic && review.changes?.length) state.externalSummary = review.changes;
+    if (review.semantic && !state.project) takeFileBundle(review.current, conflicts, undefined, { renames: review.renames });
     if (conflicts.length) {
       state.mergeExternal = bundleSnapshot(review.current);
       setMergeConflicts(conflicts);
@@ -12135,12 +12093,9 @@
       state.pendingSave = null;
       state.saveInFlight = false;
       state.mergeAutoBlocked = false;
-      state.boardSource = review.current.boardSource;
-      state.configSource = review.current.configSource;
-      state.historySource = review.current.historySource;
-      state.projectMergeBase = bundleSnapshot(review.current);
-      state.dirtyBoard = false;
-      state.dirtyConfig = false;
+      const projected = model.applyBoardQuestions(localBundle(), state.mergeConflicts, "external", review.current);
+      if (projected.boardSource === review.current.boardSource) state.dirtyBoard = false;
+      if (projected.configSource === review.current.configSource) state.dirtyConfig = false;
       persistFileQuestions();
       updateDirtyState();
       updateSaveState("pending", mergeConflictLabel(), "Your choice is kept. Unrelated work can still save.");
@@ -12199,12 +12154,18 @@
     const pending = state.pendingSave;
     if (!pending) return;
     finishSaveOperation(state.activeSaveOperation?.id);
-    if (pending.semantic && !pending.project) rebaseAfterSave(result, pending);
+    if (pending.project && ticketPanel.pending() && !ticketPanel.flush({ focus: false })) {
+      state.projectExternalPending = { bundle: result, version: result.version, renames: result.renames };
+    }
+    if (pending.semantic && !pending.project) {
+      pending.mergeConflicts = takeFileBundle(result, pending.mergeConflicts, undefined,
+        { base: arrivedSaveBundle(pending, result), renames: result.renames || pending.mergeRenames }).conflicts;
+    }
     const newerProjectEdits = pending.project && (state.boardRevision !== pending.boardRevision || state.configRevision !== pending.configRevision);
     if (pending.project) {
       state.projectVersion = result.version ?? state.projectVersion;
       if (!newerProjectEdits) {
-        applyProjectBoard(result, { force: true, renames: result.renames });
+        if (!ticketPanel.pending()) applyProjectBoard(result, { force: true, renames: result.renames });
         state.projectRenames = null;
         state.projectSaveId = null;
       } else {
@@ -12218,10 +12179,8 @@
       }
     }
 
-    if (!newerProjectEdits) {
-      state.boardSource = result.boardSource;
-      state.configSource = result.configSource;
-      state.historySource = result.historySource;
+    if (!newerProjectEdits && (pending.project ? !ticketPanel.pending() : !pending.semantic)) {
+      setBundleSources(result);
       state.historyEvents = model.parseHistory(result.historySource).events;
     }
     state.storageMode = result.storageMode || state.storageMode;
@@ -12256,7 +12215,6 @@
       state.dirtyConfig ||= hardMergeConflicts().some((conflict) => conflict.scope === "config");
       state.mergeAutoBlocked = hardMergeConflicts().length > 0;
     }
-    if (!pending.project && state.mergeConflicts.some(model.fieldQuestion)) state.projectMergeBase = bundleSnapshot(result);
     if (!pending.project) persistFileQuestions();
     if (pending.semantic && !state.mergeConflicts.length) {
       state.mergeResolutions = {};
@@ -12266,7 +12224,7 @@
     state.pendingSave = null;
     state.saveInFlight = false;
     settleProjectWaiters(true);
-    if (pending.project && state.projectExternalPending && !newerProjectEdits) {
+    if (pending.project && state.projectExternalPending && !newerProjectEdits && !ticketPanel.pending()) {
       const external = state.projectExternalPending;
       state.projectExternalPending = null;
       void projectRequest("projectCurrent").then((reply) => {
@@ -12330,67 +12288,6 @@
     if (state.saveQueued || ((state.dirtyBoard || state.dirtyConfig) && !state.mergeAutoBlocked)) scheduleAutosave();
   }
 
-  function rebaseAfterSave(result, pending) {
-    const view = captureViewState();
-    const local = localBundle();
-    const resolutions = {};
-    const staged = model.parseBoard(pending.request.nextBoardSource);
-    const base = model.parseBoard(pending.request.base.boardSource);
-    for (const card of staged.columns.flatMap((column) => column.cards)) {
-      if (!projectKeepsNewTickets() && !model.findCard(base, card.id) && model.findCard(model.parseBoard(result.boardSource), card.id)) {
-        resolutions[`ticket:${card.id}:id`] = "mine";
-      }
-    }
-    for (const conflict of pending.mergeConflicts || []) {
-      if (conflict.kind === "field") resolutions[conflict.id] = "mine";
-      if (conflict.kind === "delete-edit") resolutions[conflict.id] = conflict.local === null ? "delete" : "keep-edited";
-      if (conflict.kind === "id-collision") delete resolutions[conflict.id];
-    }
-    try {
-      const options = {
-        base: pending.request.base,
-        local,
-        external: bundleSnapshot(result),
-        resolutions,
-        keepNewTickets: projectKeepsNewTickets(),
-      };
-      let merged = model.mergeBoardBundles(options);
-      if (state.boardRevision !== pending.boardRevision || state.configRevision !== pending.configRevision) {
-        for (const conflict of merged.conflicts) {
-          const card = conflict.ticketId ? model.findCard(staged, conflict.ticketId)?.card : null;
-          const own = conflict.field === "column" ? card?.columnId
-            : ["description", "assignee", "diagramPicture"].includes(conflict.field) ? card?.detailValues[conflict.field]
-              : conflict.field === "id" ? card : card?.[conflict.field];
-          if (card && (conflict.field !== "id" || !projectKeepsNewTickets()) && JSON.stringify(own) === JSON.stringify(conflict.external)) resolutions[conflict.id] = "mine";
-        }
-        merged = model.mergeBoardBundles(options);
-      }
-      if (merged.conflicts.length) {
-        pending.mergeConflicts = [...new Map([...(pending.mergeConflicts || []), ...merged.conflicts]
-          .map((conflict) => [conflict.id, conflict])).values()];
-      }
-      state.board = model.parseBoard(merged.bundle.boardSource);
-      state.config = model.parseConfig(merged.bundle.configSource);
-      for (const conflict of pending.mergeConflicts || []) {
-        if (conflict.kind === "id-collision" && !projectKeepsNewTickets()) {
-          const proposal = model.findCard(model.parseBoard(local.boardSource), conflict.ticketId)?.card || conflict.local;
-          if (proposal) applyConflictToDraft(state.board, state.config, { ...conflict, local: proposal }, "mine");
-        }
-      }
-      state.mobileColumn = state.board.columns.some((column) => column.id === state.mobileColumn)
-        ? state.mobileColumn : state.board.columns[0].id;
-      if (state.mobileColumnIntent?.columnId !== state.mobileColumn) clearMobileColumnIntent();
-      if (hasEditInProgress()) {
-        state.mergeRenderPending = true;
-      } else {
-        renderAll();
-        restoreViewState(view);
-      }
-    } catch (error) {
-      showError(error);
-    }
-  }
-
   function flushMergeRender() {
     if (!state.mergeRenderPending || hasEditInProgress()) return;
     state.mergeRenderPending = false;
@@ -12403,6 +12300,19 @@
     const message = typeof failure === "string" ? failure : failure?.message;
     const issue = model.ticketTextIssue(failure);
     const pending = state.pendingSave;
+    if (failure?.editorDirty) {
+      finishSaveOperation(state.activeSaveOperation?.id);
+      if (pending?.duplicateSources) state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
+      restoreReorderedCardIds(pending);
+      state.pendingSave = null;
+      state.saveInFlight = false;
+      state.saveQueued = false;
+      state.saveReview = null;
+      if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
+      waitForEditor(failure.changedFiles || [], message);
+      updateDirtyState();
+      return;
+    }
     if (state.reloadAfterPanelSave) {
       state.reloadAfterPanelSave = false;
       showToast("Reload is paused because the current board could not be saved.", "warning");
@@ -12412,14 +12322,11 @@
       showToast("The board switch is paused because the current board could not be saved.", "warning");
     }
     finishSaveOperation(state.activeSaveOperation?.id);
-    if (pending?.autoCommit && failure?.code === "stale-conflict" && !failure.recovery
+    const concurrent = !state.project && usesSemanticMerge() && window.LedgerBoardStorage.canReconcileSave(failure);
+    if (pending && (pending.autoCommit || concurrent && failure.recovery) && failure?.code === "stale-conflict" && (!failure.recovery || concurrent)
       && !failure.documentDiskDivergence && state.mergeRetries < MERGE_RETRY_LIMIT) {
       state.mergeRetries += 1;
-      if (failure.current) {
-        state.mergeExternal = bundleSnapshot(failure.current);
-        const result = inspectSemanticExternal(failure.current);
-        if (result?.conflicts.length) setMergeConflicts(result.conflicts);
-      }
+      if (failure.current) takeFileBundle(failure.current, [], undefined, { base: arrivedSaveBundle(pending, failure.current) });
       restoreReorderedCardIds(pending);
       state.pendingSave = null;
       state.saveInFlight = false;
@@ -12677,8 +12584,8 @@
       review: state.saveReview,
       failure: state.recoveryFailure,
       pendingLocal: {
-        boardSource: model.serializeBoard(state.board),
-        configSource: model.serializeConfig(state.configSource, state.config),
+        boardSource: currentBoardSource(),
+        configSource: currentConfigSource(),
       },
     });
     downloadRecovery(content);

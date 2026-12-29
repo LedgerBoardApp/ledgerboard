@@ -153,7 +153,8 @@
         window.LedgerBoardStorage.bundleSource(current, name)
         !== window.LedgerBoardStorage.bundleSource(plan.bundle, name)),
       eventTimestamp: "2026-04-03T12:00:00.000Z",
-      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
+      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true,
+        ...(plan.renames ? { renames: plan.renames } : {}) } : {}),
     };
     return reviewedSave;
   }
@@ -184,7 +185,7 @@
       },
     });
     reviewedSave = null;
-    return { ...state, events: stage.events };
+    return { ...state, events: stage.events, ...(stage.renames ? { renames: stage.renames } : {}) };
   }
 
   // Diagram files mirror the extension host's DiagramFileStore: a save re-reads

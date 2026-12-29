@@ -3113,7 +3113,10 @@
       if (projectRecord) await getProjectStore().pending(projectRecord.id, null, undefined, pendingOwner);
       written = stage.next;
     } catch (error) {
-      if (error instanceof storage.BundleStorageError && error.recovery) {
+      if (!projectRecord && storage.canReconcileSave(error)) {
+        stagedRecovery = null;
+        pendingSaveRecovery = null;
+      } else if (error instanceof storage.BundleStorageError && error.recovery) {
         stagedRecovery = error.recovery;
         pendingSaveRecovery = { directory: directoryHandle, recovery: stagedRecovery };
         if (error.canRetry) written = stagedRecovery.observed;
@@ -3133,6 +3136,7 @@
       storageMode: currentStorageMode(),
       needsExport: projectRecord ? !projectStore.persistent : Boolean(memoryBundle()?.needsExport),
       storage: storageDescriptor(),
+      ...(!projectRecord && stage.renames ? { renames: stage.renames } : {}),
     };
   }
 
@@ -4543,7 +4547,7 @@
           error = Object.assign(new Error("Folder access was not granted. Open the previous board or choose another folder to try again."), { code: "permission" });
         }
         if (saveFailure) finishSaveOperation(message.requestId);
-        if (saveFailure && error?.recovery) {
+        if (saveFailure && error?.recovery && (projectRecord || !storage.canReconcileSave(error))) {
           stagedRecovery = error.recovery;
           pendingSaveRecovery = {
             provider: providerAdapter,

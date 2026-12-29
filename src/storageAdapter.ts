@@ -66,6 +66,7 @@ export interface BundleSaveRequest {
   merge?: boolean;
   resolutions?: Record<string, MergeResolution>;
   questions?: Record<string, BundleMergeConflict>;
+  keepNewTickets?: boolean;
   replaceInvalid?: boolean;
 }
 
@@ -81,6 +82,7 @@ export interface ReviewedBundleSave {
   changes?: BundleMergeChange[];
   safeChanges?: boolean;
   semantic?: boolean;
+  renames?: Record<string, string>;
 }
 
 export interface ReviewedSaveRecovery {
@@ -102,6 +104,7 @@ export interface ReviewedSaveRecovery {
 
 export interface BundleSaveResult extends BundleSnapshot {
   events: HistoryEvent[];
+  renames?: Record<string, string>;
 }
 
 export interface BundleExport {
@@ -189,6 +192,7 @@ interface StorageContractRuntime {
     recovery?: ReviewedSaveRecovery;
     signal?: AbortSignal;
   }): Promise<{ snapshot: BundleSnapshot; persistedFiles: StorageBundleFile[] }>;
+  canReconcileSave(error: unknown): boolean;
   serializeError(error: unknown): {
     message: string;
     code: string;

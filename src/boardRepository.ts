@@ -38,6 +38,7 @@ const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 export const REPAIR_BACKUP_FILE = '.ledgerboard-repair-backup.json';
 export type BundleFileName = typeof BUNDLE_FILES[number];
+export const EDITOR_DIRTY_MESSAGE = 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.';
 
 export type { BoardBundle, BundleSnapshot } from './storageAdapter';
 
@@ -58,6 +59,7 @@ export type SaveRequest = BundleSaveRequest;
 
 export interface SaveResult extends BoardBundle {
   events: HistoryEvent[];
+  renames?: Record<string, string>;
 }
 
 export interface BoardRepairPreview {
@@ -195,21 +197,21 @@ export class BoardRepository implements StorageAdapterContract {
 
   public async read(): Promise<BoardBundle> {
     this.assertConnected('read');
-    const documents = await Promise.all(BUNDLE_FILES.map(async (fileName) => {
-      try {
-        return await vscode.workspace.openTextDocument(this.uri(fileName));
-      } catch (error) {
-        if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
-          throw new storageContract.MissingBundleFileError(fileName);
-        }
-        throw error;
-      }
-    }));
-    return {
-      boardSource: documents[0].getText(),
-      configSource: documents[1].getText(),
-      historySource: documents[2].getText(),
-    };
+    const disk = await this.readFromDisk();
+    const dirty = vscode.workspace.textDocuments.filter((document) => document.isDirty
+      && BUNDLE_FILES.some((name) => document.uri.toString() === this.uri(name).toString()));
+    if (!dirty.length) {return disk;}
+    const editor = { ...disk };
+    for (const document of dirty) {
+      const name = bundleFileName(document.uri);
+      if (name === BOARD_FILE) {editor.boardSource = document.getText();}
+      if (name === CONFIG_FILE) {editor.configSource = document.getText();}
+      if (name === HISTORY_FILE) {editor.historySource = document.getText();}
+    }
+    const error = new storageContract.SaveConflictError(disk, editor, disk, disk, null,
+      { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' });
+    error.message = EDITOR_DIRTY_MESSAGE;
+    throw error;
   }
 
   public async discover(): Promise<StorageTarget[]> {
@@ -257,17 +259,19 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async assertDocumentDiskSynchronized(): Promise<void> {
-    const document = await this.read();
-    const disk = await this.readFromDisk();
-    if (!bundlesMatch(document, disk)) {
-      throw new storageContract.SaveConflictError(
-        disk,
-        document,
-        document,
-        document,
-        null,
-        { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
-      );
+    await this.checked();
+  }
+
+  public dirtyFiles(): BundleFileName[] {
+    return BUNDLE_FILES.filter((name) => vscode.workspace.textDocuments.some((document) =>
+      document.uri.toString() === this.uri(name).toString() && document.isDirty));
+  }
+
+  private async checked(base?: BoardBundle, next?: BoardBundle, signal?: AbortSignal): Promise<BoardBundle> {
+    throwIfSaveAborted(signal);
+    try { return await this.read(); } catch (error) {
+      if (error instanceof storageContract.SaveConflictError) {Object.assign(error, { ...(base ? { base } : {}), ...(next ? { next } : {}) });}
+      throw error;
     }
   }
 
@@ -424,12 +428,7 @@ export class BoardRepository implements StorageAdapterContract {
       if (request.replaceInvalid) {
         plan = boardModel.planBundleSave({ ...request, current: request.base, at: eventTimestamp });
       } else if (request.merge) {
-        const current = await this.read();
-        const disk = await this.readFromDisk();
-        if (!bundlesMatch(current, disk)) {
-          throw new storageContract.SaveConflictError(disk, current, request.base, request.base, null,
-            { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' });
-        }
+        const current = await this.checked(request.base, request.base, options.signal);
         mergeCurrent = current;
         plan = boardModel.planBundleMergeSave({ request, current, at: eventTimestamp });
       } else {
@@ -450,20 +449,8 @@ export class BoardRepository implements StorageAdapterContract {
       );
     }
     throwIfSaveAborted(options.signal);
-    const current = await this.read();
+    const current = await this.checked(request.base, plan.bundle, options.signal);
     throwIfSaveAborted(options.signal);
-    const disk = await this.readFromDisk();
-    throwIfSaveAborted(options.signal);
-    if (!bundlesMatch(current, disk)) {
-      throw new storageContract.SaveConflictError(
-        disk,
-        current,
-        request.base,
-        plan.bundle,
-        null,
-        { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
-      );
-    }
     if (request.merge && !request.replaceInvalid && mergeCurrent && !bundlesMatch(mergeCurrent, current)) {
       plan = boardModel.planBundleMergeSave({ request, current, at: eventTimestamp });
     }
@@ -476,7 +463,8 @@ export class BoardRepository implements StorageAdapterContract {
       changedFiles: [...changedBundleFiles(current, plan.bundle).keys()],
       eventTimestamp,
       ...(request.replaceInvalid ? { conflicts: [], changes: [], safeChanges: true, semantic: true }
-        : 'conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
+        : 'conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true,
+          ...(plan.renames ? { renames: plan.renames } : {}) } : {}),
     };
     throwIfSaveAborted(options.signal);
     this.stagedSave = stage;
@@ -527,28 +515,16 @@ export class BoardRepository implements StorageAdapterContract {
         validate: (bundle) => this.validate(bundle),
         recovery: retry ? this.stagedRecovery : undefined,
         signal: options.signal,
-        read: async () => {
-          const document = await this.read();
-          const disk = await this.readFromDisk();
-          if (!bundlesMatch(document, disk)) {
-            throw new storageContract.SaveConflictError(
-              disk,
-              document,
-              stage.base,
-              stage.next,
-              null,
-              { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
-            );
-          }
-          return document;
-        },
+        read: () => this.checked(stage.base, stage.next, options.signal),
         writeFile: async (fileName, source) => {
           await this.applyChanges(new Map<BundleFileName, string>([[fileName, source]]));
         },
       });
     } catch (error) {
       const failure = storageContract.serializeError(error);
-      if (failure.recovery && 'operationId' in failure.recovery) {
+      if (storageContract.canReconcileSave(failure)) {
+        this.stagedRecovery = undefined;
+      } else if (failure.recovery && 'operationId' in failure.recovery) {
         this.stagedRecovery = failure.recovery;
       }
       throw error;
@@ -556,7 +532,7 @@ export class BoardRepository implements StorageAdapterContract {
     throwIfSaveAborted(options.signal);
     this.stagedSave = undefined;
     this.stagedRecovery = undefined;
-    return { ...stage.next, events: stage.events };
+    return { ...stage.next, events: stage.events, ...(stage.renames ? { renames: stage.renames } : {}) };
   }
 
   public discardStagedSave(): void {
@@ -582,9 +558,9 @@ export class BoardRepository implements StorageAdapterContract {
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(this.root, '*.md'));
     const reportChange = (uri: vscode.Uri) => {
       const fileName = bundleFileName(uri);
-      if (fileName && this.shouldReportChange(fileName, uri)) {
-        onChange(fileName);
-      }
+      if (fileName) {void this.shouldReportChange(fileName, uri).then((report) => {
+        if (report) {onChange(fileName);}
+      }, () => onChange(fileName));}
     };
     const reportDeletion = (uri: vscode.Uri) => {
       const fileName = bundleFileName(uri);
@@ -602,63 +578,29 @@ export class BoardRepository implements StorageAdapterContract {
     );
   }
 
-  private shouldReportChange(fileName: BundleFileName, uri: vscode.Uri): boolean {
-    if (!this.ownWriteTracker.isTracking(fileName)) {
-      return true;
+  private async shouldReportChange(fileName: BundleFileName, uri: vscode.Uri): Promise<boolean> {
+    if (!this.ownWriteTracker.isTracking(fileName)) {return true;}
+    try {
+      return !this.ownWriteTracker.matches(fileName, decoder.decode(await vscode.workspace.fs.readFile(uri)));
+    } catch (error) {
+      if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
+        this.ownWriteTracker.forget(fileName);
+        return true;
+      }
+      throw error;
     }
-    const document = vscode.workspace.textDocuments.find((item) => item.uri.toString() === uri.toString());
-    if (!document) {
-      this.ownWriteTracker.forget(fileName);
-      return true;
-    }
-    return !this.ownWriteTracker.matches(fileName, document.getText());
   }
 
   private async applyChanges(changes: ReadonlyMap<BundleFileName, string>): Promise<void> {
     for (const [fileName, content] of changes) {
       const change = new Map<BundleFileName, string>([[fileName, content]]);
       this.ownWriteTracker.remember(change);
-      let completed = false;
-      let committed = false;
       try {
-        const edit = new vscode.WorkspaceEdit();
-        const document = await vscode.workspace.openTextDocument(this.uri(fileName));
-        const originalSource = document.getText();
-        edit.replace(
-          document.uri,
-          new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
-          content,
-        );
-        if (!await vscode.workspace.applyEdit(edit)) {
-          throw new Error('VS Code rejected the Markdown workspace edit.');
-        }
-        try {
-          if (!await document.save()) {
-            throw new Error(`${fileName} could not be saved.`);
-          }
-          completed = true;
-        } catch (error) {
-          const persistedSource = decoder.decode(
-            await vscode.workspace.fs.readFile(this.uri(fileName)),
-          );
-          committed = persistedSource === content;
-          if (!committed && document.getText() !== originalSource) {
-            const revert = new vscode.WorkspaceEdit();
-            revert.replace(
-              document.uri,
-              new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
-              originalSource,
-            );
-            if (!await vscode.workspace.applyEdit(revert)) {
-              throw new Error(`The in-memory ${fileName} edit could not be restored after a failed save.`);
-            }
-          }
-          throw error;
-        }
-      } finally {
-        if (!completed && !committed) {
-          this.ownWriteTracker.forget(fileName);
-        }
+        await this.checked();
+        await vscode.workspace.fs.writeFile(this.uri(fileName), encoder.encode(content));
+      } catch (error) {
+        this.ownWriteTracker.forget(fileName);
+        throw error;
       }
     }
   }

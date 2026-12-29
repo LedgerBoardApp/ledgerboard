@@ -11,7 +11,7 @@
   };
   const textFields = ["title", "description"];
 
-  function create({ elements, model, getBoard, getState, apply, render, safety, reveal, restore: restoreFocus, error, duplicate, move, remove, getOptions }) {
+  function create({ elements, model, getBoard, getState, apply, render, safety, reveal, restore: restoreFocus, error, duplicate, move, remove, getOptions, typing, end, canEditDeleted }) {
     const panel = elements.cardDialog;
     const timers = new Map();
     let id = null;
@@ -28,11 +28,12 @@
     function found() { return id && getBoard() ? model.findCard(getBoard(), id) : null; }
     function isOpen() { return panel.open; }
     function pending(name) { return Boolean(isOpen() && (name ? field(name).value !== draft[name] : textFields.some((key) => pending(key)))); }
+    function baseline(name) { return textFields.includes(name) && draft[name] !== undefined ? model.normalizeText(draft[name], name) : applied[name]; }
     function values() { return Object.fromEntries(Object.entries(fields).map(([key]) => [key, field(key).value])); }
     function setDraft(name, value) { draft[name] = value; applied[name] = textFields.includes(name) ? model.normalizeText(value, name) : value; }
     function sameTyping(name, value) {
       if (!textFields.includes(name) || document.activeElement !== field(name)) return false;
-      const lineEnds = (text) => String(text ?? "").split("\n").map((line) => line.trimEnd()).join("\n");
+      const lineEnds = (text) => String(text ?? "").replace(/[^\S\n]+(?=\n|$)/g, "");
       return lineEnds(field(name).value) === lineEnds(value);
     }
 
@@ -135,8 +136,7 @@
         elements.cardExternalNotice.hidden = true;
         elements.cardExternalNotice.textContent = "";
       }
-      field("title").readOnly = missing;
-      field("description").readOnly = missing;
+      for (const name of textFields) field(name).readOnly = missing && !canEditDeleted?.();
       for (const name of ["column", "assignee", "priority", "area"]) field(name).disabled = missing;
       elements.cardPanelMore.disabled = missing;
     }
@@ -150,8 +150,8 @@
       }
       if (deleted) markDeleted(false);
       for (const [name, value] of Object.entries(next)) {
-        if (pending(name) || textFields.includes(name) && document.activeElement === field(name)) continue;
-        if (applied[name] !== value || !Object.hasOwn(applied, name)) {
+        if (pending(name)) continue;
+        if (applied[name] !== value) {
           const keep = sameTyping(name, value);
           setField(name, value);
           setDraft(name, keep ? field(name).value : value);
@@ -164,10 +164,11 @@
     function commit(name, { focus = false, tidyField = false } = {}) {
       if (!isOpen() || !Object.hasOwn(fields, name)) return true;
       clearTimer(name);
-      if (deleted) return false;
+      if (deleted && (!canEditDeleted?.() || !pending(name))) return true;
       const input = field(name);
       const raw = input.value;
       if (raw === draft[name]) {
+        if (textFields.includes(name)) end?.(id, name);
         if (name === "title" && !raw.trim()) {
           setError("Ticket title is required.");
           if (focus) input.focus({ preventScroll: true });
@@ -213,6 +214,7 @@
         if (tidyField && textFields.includes(name) && value !== raw) setField(name, value);
         setDraft(name, tidyField && textFields.includes(name) && !keep ? value : raw);
         applied[name] = value;
+        if (textFields.includes(name)) end?.(id, name);
         if (name === "title") namePanel(value);
         if (name === "column") reveal(id, value);
         if (name === "area") render();
@@ -225,7 +227,7 @@
     }
 
     function flush({ focus = false } = {}) {
-      if (!isOpen() || deleted) return true;
+      if (!isOpen()) return true;
       let valid = true;
       let invalid = null;
       for (const name of textFields) {
@@ -260,6 +262,7 @@
       if (isOpen() && !flush({ focus: true })) return false;
       const active = document.activeElement;
       const oldId = id;
+      if (oldId !== cardId) end?.(oldId);
       if (isOpen()) closeMenu();
       if (!isOpen() || !panel.contains(active)) {
         opener = active instanceof HTMLElement && active !== document.body && active.getClientRects().length ? active : null;
@@ -301,6 +304,7 @@
       if (!isOpen()) return true;
       if (!force && !flush({ focus: restore })) return false;
       clearTimers();
+      end?.(id);
       closeMenu();
       panel.close();
       if (elements.boardCanvas.scrollLeft > 0) elements.appShell.dataset.ticketScroll = "true";
@@ -381,6 +385,7 @@
         setField(name, value);
         if (name in (saved.draft || {})) draft[name] = saved.draft[name];
       }
+      for (const name of textFields) if (pending(name)) typing?.(id, name, baseline(name));
       setError(pending("title") && !field("title").value.trim() ? "Ticket title is required."
         : pending("title") ? titleError(field("title").value) : "");
       setError(pending("description") ? descriptionError(field("description").value) : "", "description");
@@ -427,7 +432,7 @@
         field(name).addEventListener("beforeinput", (event) => interceptLimit(name, event));
         field(name).addEventListener("paste", (event) => interceptLimit(name, event));
         field(name).addEventListener("input", () => {
-          if (deleted) return;
+          if (deleted && !canEditDeleted?.()) return;
           if (name === "title") {
             if (/[\r\n\u2028\u2029]/.test(field(name).value)) setField(name, field(name).value.replace(/\r\n|[\r\n\u2028\u2029]/g, " "));
             if (field(name).value.trim()) setError(titleError(field(name).value));
@@ -435,11 +440,17 @@
           if (name === "description") setError(descriptionError(field(name).value), name);
           growText(name);
           clearTimer(name);
-          if (pending(name)) timers.set(name, root.setTimeout(() => commit(name), 1000));
+          if (pending(name)) {
+            typing?.(id, name, baseline(name));
+            timers.set(name, root.setTimeout(() => commit(name), 1000));
+          } else {
+            end?.(id, name);
+            sync();
+          }
           safety();
         });
         field(name).addEventListener("blur", (event) => {
-          if (deleted) return;
+          if (deleted && !canEditDeleted?.()) return;
           if (event.relatedTarget instanceof Element && event.relatedTarget.closest("#kanbanBoard")) return;
           commit(name, { tidyField: true });
         });
@@ -477,7 +488,7 @@
     }
 
     configure();
-    return { open, close, rename, flush, pending, sync, values, suspended, fromSuspended, isOpen, closeMenu, onKeydown, growTitle, focusField, invalidField };
+    return { open, close, rename, flush, pending, baseline, sync, values, suspended, fromSuspended, isOpen, closeMenu, onKeydown, growTitle, focusField, invalidField };
   }
 
   root.LedgerBoardTicketPanel = Object.freeze({ create });

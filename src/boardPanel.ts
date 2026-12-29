@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { BoardRepository, readUtf8, type BoardBundle, type BundleValidation, type SaveRequest } from './boardRepository';
+import { BoardRepository, EDITOR_DIRTY_MESSAGE, readUtf8, type BoardBundle, type BundleValidation, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
 import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect } from './diagramCloudHosts';
 import { diagramDriveReply, type DiagramDriveHost } from './diagramDriveBridge';
@@ -8,6 +8,7 @@ import { diagramExportTypes, DiagramFileError, DiagramFileStore, diagramTreeRule
 import { DiagramModelRequests } from './diagramModel';
 import { DiagramOneDriveHost, type ConnectDiagramOneDrive, type DiagramOneDriveSession } from './diagramOneDriveHost';
 import { startupProfile } from './startupProfile';
+import { BUNDLE_FILES } from './templates';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -45,6 +46,7 @@ export class BoardPanel implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private watcher: vscode.Disposable | undefined;
   private externalChanges: ExternalChangeMonitor | undefined;
+  private editorWait = false;
   private ready = false;
   private boardLoaded = false;
   private openNewCardWhenReady = false;
@@ -149,11 +151,15 @@ export class BoardPanel implements vscode.Disposable {
     this.requestedRepository = repository;
     let bundle: BoardBundle | undefined;
     try {
-      bundle = await repository.read();
+      const read = await this.readForDisplay(repository);
+      bundle = read.bundle;
       if (!this.isLatestLoad(generation)) {return;}
       const validation = repository.validate(bundle);
       if (!await this.selectRepository(repository, generation)) {return;}
-      if (this.ready) {await this.postBundle(repository, bundle, validation, generation);}
+      if (this.ready) {
+        await this.postBundle(repository, bundle, validation, generation);
+        if (read.dirty) {await this.postLoadError(new Error(EDITOR_DIRTY_MESSAGE));}
+      }
     } catch (error) {
       if (!this.isLatestLoad(generation)) {return;}
       if (this.repository?.root.toString() !== repository.root.toString()) {
@@ -373,6 +379,8 @@ export class BoardPanel implements vscode.Disposable {
       const serialized = isSaveMessage || message.type === 'reload'
         ? storageContract.serializeError(error)
         : null;
+      const editorDirty = serialized?.documentDiskDivergence && error instanceof Error && error.message === EDITOR_DIRTY_MESSAGE;
+      if (editorDirty) {this.editorWait = true;}
       const blockedReload = message.type === 'reload'
         && serialized?.documentDiskDivergence === true;
       const messageType = isSaveMessage || blockedReload
@@ -381,7 +389,7 @@ export class BoardPanel implements vscode.Disposable {
       const saveFailure = messageType === 'saveError'
         ? serialized
         : null;
-      if (saveFailure?.recovery && this.repository) {
+      if (saveFailure?.recovery && !storageContract.canReconcileSave(saveFailure) && this.repository) {
         BoardPanel.saveRecoveries.set(
           this.repository.root.toString(),
           saveFailure.recovery,
@@ -393,6 +401,7 @@ export class BoardPanel implements vscode.Disposable {
         await this.panel.webview.postMessage({
           type: messageType,
           ...saveFailure,
+          ...(editorDirty ? { editorDirty: true } : {}),
           ...(message.requestId ? { requestId: message.requestId } : {}),
         });
       }
@@ -801,18 +810,30 @@ export class BoardPanel implements vscode.Disposable {
     let bundle: BoardBundle | undefined;
     try {
       startupProfile.mark('data-read-start');
-      bundle = await repository.read();
+      const read = await this.readForDisplay(repository);
+      bundle = read.bundle;
       if (!this.isLatestLoad(generation)) {return;}
       startupProfile.mark('data-read');
       const validation = repository.validate(bundle);
       startupProfile.mark('data-validated');
       if (!await this.selectRepository(repository, generation)) {return;}
       await this.postBundle(repository, bundle, validation, generation);
+      if (read.dirty) {await this.postLoadError(new Error(EDITOR_DIRTY_MESSAGE));}
     } catch (error) {
       if (this.isLatestLoad(generation)) {
         if (bundle && error && typeof error === 'object') {Object.assign(error, bundle);}
         throw error;
       }
+    }
+  }
+
+  private async readForDisplay(repository: BoardRepository): Promise<{ bundle: BoardBundle; dirty: boolean }> {
+    try { return { bundle: await repository.read(), dirty: false }; }
+    catch (error) {
+      const failure = storageContract.serializeError(error);
+      if (!failure.documentDiskDivergence || !failure.current) {throw error;}
+      this.editorWait = true;
+      return { bundle: failure.current, dirty: true };
     }
   }
 
@@ -876,10 +897,13 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   private async postLoadError(error: unknown): Promise<void> {
+    const editorDirty = error instanceof Error && error.message === EDITOR_DIRTY_MESSAGE;
+    if (editorDirty) {this.editorWait = true;}
     const posted = await this.postBoardMessage({
       type: 'loadError',
       message: errorMessage(error),
-      code: error && typeof error === 'object' && 'code' in error ? error.code : null,
+      code: !editorDirty && error && typeof error === 'object' && 'code' in error ? error.code : null,
+      ...(editorDirty ? { editorDirty: true } : {}),
       fileName: error && typeof error === 'object' && 'fileName' in error ? error.fileName : null,
       folderName: this.requestedRepository?.name || this.repository?.name || null,
       line: errorLine(error),
@@ -907,6 +931,10 @@ export class BoardPanel implements vscode.Disposable {
       read: () => repository.readFromDisk(),
       onChange: ({ bundle, fileNames }) => {
         if (repository !== this.repository) {return;}
+        if (repository.dirtyFiles().length) {
+          void this.postExternalChangeFailure(new Error(EDITOR_DIRTY_MESSAGE), fileNames);
+          return;
+        }
         try {
           repository.validate(bundle);
         } catch (error) {
@@ -923,10 +951,27 @@ export class BoardPanel implements vscode.Disposable {
     });
     const subscription = repository.watch((fileName) => monitor.notify(fileName as StorageBundleFile));
     this.externalChanges = monitor;
+    const changed = vscode.workspace.onDidChangeTextDocument((event) => this.editorReady(event.document));
+    const saved = vscode.workspace.onDidSaveTextDocument((document) => this.editorReady(document));
     this.watcher = new vscode.Disposable(() => {
       subscription.dispose();
+      changed.dispose();
+      saved.dispose();
       monitor.dispose();
       if (this.externalChanges === monitor) {this.externalChanges = undefined;}
+    });
+  }
+
+  private editorReady(document: vscode.TextDocument): void {
+    const repository = this.repository;
+    const fileName = BUNDLE_FILES.find((name) => document.uri.toString() === repository?.uri(name).toString());
+    if (!repository || !this.editorWait || document.isDirty || !fileName) {return;}
+    this.editorWait = false;
+    void repository.assertDocumentDiskSynchronized().then(() => repository.readFromDisk()).then((bundle) => {
+      if (repository === this.repository) {void this.panel.webview.postMessage({ type: 'externalChange', status: 'valid',
+        fileName, fileNames: [fileName], bundle, changed: Date.now() });}
+    }).catch((error) => {
+      if (repository === this.repository) {void this.postExternalChangeFailure(error, [fileName]);}
     });
   }
 
@@ -954,8 +999,10 @@ export class BoardPanel implements vscode.Disposable {
   private async postExternalChangeFailure(error: unknown, fileNames: StorageBundleFile[], bundle?: BoardBundle): Promise<void> {
     const serialized = storageContract.serializeError(error);
     const fileName = fileNames[0] ?? serialized.fileName;
-    const message = serialized.documentDiskDivergence
-      ? 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.'
+    const editorDirty = error instanceof Error && error.message === EDITOR_DIRTY_MESSAGE;
+    if (editorDirty) {this.editorWait = true;}
+    const message = editorDirty
+      ? EDITOR_DIRTY_MESSAGE
       : errorMessage(error);
     await this.panel.webview.postMessage({
       type: 'externalChange',
@@ -963,6 +1010,7 @@ export class BoardPanel implements vscode.Disposable {
       fileName,
       fileNames: fileName && fileNames.length === 0 ? [fileName] : fileNames,
       message,
+      ...(editorDirty ? { editorDirty: true } : {}),
       line: errorLine(error),
       canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
       ...(bundle ? { bundle } : {}),

@@ -2278,6 +2278,116 @@ test('an incoming board change keeps an open ticket and applies after it closes'
   await expect(page.locator('[data-card-id="AO-002"]')).toBeVisible();
 });
 
+test('a held save result never takes a newer title behind typing', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'T4');
+  await quickAdd(page, 'Second');
+  await choose(page, 'Held result');
+  const path = appFile('Held result');
+  await saved(page, path);
+  await page.evaluate(() => {
+    const dispatch = window.dispatchEvent;
+    window.__heldBoardResolved = [];
+    window.dispatchEvent = (event) => {
+      if (event.type === 'message' && event.data?.type === 'projectRemote' && event.data.kind === 'board-resolved' && window.__heldSaveResult) {
+        window.__heldBoardResolved.push(event);
+        return true;
+      }
+      if (event.type === 'message' && event.data?.type === 'saveResult' && !window.__heldSaveResult) {
+        window.__heldSaveResult = event;
+        return true;
+      }
+      return dispatch.call(window, event);
+    };
+    window.__releaseSaveResult = () => {
+      dispatch.call(window, window.__heldSaveResult);
+      for (const event of window.__heldBoardResolved.splice(0)) dispatch.call(window, event);
+    };
+  });
+  await openCardDialog(page, 'AO-002');
+  await page.locator('#cardTitle').fill('Second local');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__heldSaveResult))).toBe(true);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Mine while saving');
+  await page.evaluate((path) => {
+    const drive = window.__projectDrive;
+    const board = window.LedgerBoardModel.parseBoard(drive.files()[path]);
+    board.columns[0].cards.find((card) => card.id === 'AO-001').title = 'T12';
+    const source = window.LedgerBoardModel.serializeBoard(board);
+    drive.put(path, source);
+    window.__heldSaveResult.data.result.boardSource = source;
+    window.__releaseSaveResult();
+  }, path);
+  await expect(page.locator('#cardTitle')).toHaveValue('Mine while saving');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return (await store.conflicts((await store.active()).id))['ticket:AO-001:title'];
+  })).toMatchObject({ local: 'Mine while saving', external: 'T12' });
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Second local');
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await page.locator('#cardPanelClose').click();
+  await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  await expect(page.locator('#projectConflictMinePicture')).toHaveText('Mine while saving');
+  await expect(page.locator('#projectConflictOtherPicture')).toHaveText('T12');
+});
+
+test('a held save result keeps typing when the ticket was deleted outside', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Still here');
+  await quickAdd(page, 'Second');
+  await choose(page, 'Held deletion');
+  const path = appFile('Held deletion');
+  await saved(page, path);
+  await page.evaluate(() => {
+    const dispatch = window.dispatchEvent;
+    window.__heldBoardResolved = [];
+    window.dispatchEvent = (event) => {
+      if (event.type === 'message' && event.data?.type === 'projectRemote' && event.data.kind === 'board-resolved' && window.__heldSaveResult) {
+        window.__heldBoardResolved.push(event);
+        return true;
+      }
+      if (event.type === 'message' && event.data?.type === 'saveResult' && !window.__heldSaveResult) {
+        window.__heldSaveResult = event;
+        return true;
+      }
+      return dispatch.call(window, event);
+    };
+    window.__releaseSaveResult = () => {
+      dispatch.call(window, window.__heldSaveResult);
+      for (const event of window.__heldBoardResolved.splice(0)) dispatch.call(window, event);
+    };
+  });
+  await openCardDialog(page, 'AO-002');
+  await page.locator('#cardTitle').fill('Second local');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__heldSaveResult))).toBe(true);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('My unsaved title');
+  await page.evaluate((path) => {
+    const drive = window.__projectDrive;
+    const board = window.LedgerBoardModel.parseBoard(drive.files()[path]);
+    board.columns[0].cards = board.columns[0].cards.filter((card) => card.id !== 'AO-001');
+    const source = window.LedgerBoardModel.serializeBoard(board);
+    drive.put(path, source);
+    window.__heldSaveResult.data.result.boardSource = source;
+    window.__releaseSaveResult();
+  }, path);
+  await expect(page.locator('#cardTitle')).toHaveValue('My unsaved title');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return (await store.conflicts((await store.active()).id))['ticket:AO-001:ticket'];
+  })).toMatchObject({ kind: 'delete-edit', deleted: 'there' });
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await page.locator('#cardPanelClose').click();
+  await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  await expect(page.locator('#projectConflictMinePicture')).toContainText('My unsaved title');
+});
+
 test('a concurrent ticket number keeps both and an open panel follows the local ticket', async ({ page }) => {
   await fake(page);
   await newBoard(page);

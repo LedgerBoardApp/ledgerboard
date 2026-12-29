@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, closeSettings, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, openSettings, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
+import { boardSource, closeSettings, columnCardIds, finishDrag, historySource, holdOrdinaryAutosave, openBoard, openCardDialog, openSettings, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
 
 function external(page, edits) {
   return page.evaluate((edits) => {
@@ -23,6 +23,26 @@ test.describe('semantic board changes', () => {
     await expect(page.locator('#saveStateLabel')).toHaveText('Saved');
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
     expect(await boardSource(page)).toContain('An ordinary local edit');
+  });
+
+  test('an unsaved VS Code editor keeps local work and resumes when it is saved', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => window.ledgerboardHarness.queueStageFailures([{
+      code: 'stale-conflict', documentDiskDivergence: true, editorDirty: true, changedFiles: ['BOARD.md'],
+      message: 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.',
+    }]));
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Kept while the editor is dirty');
+    await page.locator('#cardPanelClose').click();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Unsaved changes');
+    await expect(page.locator('#statusMessage')).toContainText('An open VS Code editor has unsaved changes');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept while the editor is dirty');
+    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await expect.poll(() => boardSource(page)).toContain('Kept while the editor is dirty');
+    await waitForSaved(page);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
   });
 
   test('merges disjoint edits without a dialog or box and keeps the visible change and focus', async ({ page }) => {
@@ -253,6 +273,47 @@ test.describe('semantic board changes', () => {
     expect(source).toContain('Local title');
     expect(source).toContain('External beta');
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  });
+
+  test('a VS Code field-only review takes over outside tickets and settings without losing mine', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => { window.__ordinaryTimeout = window.setTimeout; });
+    await holdOrdinaryAutosave(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('My title');
+    await page.locator('#cardPanelClose').click();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      model.findCard(board, 'AO-001').card.title = 'Their first title';
+      model.findCard(board, 'AO-002').card.title = 'Their second title';
+      board.columns[0].cards.reverse();
+      const blocked = board.columns.find((column) => column.id === 'blocked');
+      blocked.cards = blocked.cards.filter((card) => card.id !== 'AO-005');
+      board.columns[0].cards.push(model.createCard(board, { title: 'Their new ticket', area: 'northstar', columnId: 'inbox' }));
+      const config = model.parseConfig(harness.configSource());
+      config.entities.find((entry) => entry.id === 'northstar').name = 'Outside label';
+      harness.replaceSources({ boardSource: model.serializeBoard(board),
+        configSource: model.serializeConfig(harness.configSource(), config) });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+    });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Their second title');
+    await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Their new ticket');
+    await expect(page.locator('[data-card-id="AO-005"]')).toHaveCount(0);
+    await expect(page.locator('[data-card-id="AO-003"]')).toContainText('Outside label');
+    await page.evaluate(() => { window.setTimeout = window.__ordinaryTimeout; });
+    await quickAdd(page, 'My unrelated edit');
+    await expect.poll(() => boardSource(page)).toContain('My unrelated edit');
+    const saved = await boardSource(page);
+    expect(saved).toContain('Their first title');
+    expect(saved).toContain('Their second title');
+    expect(saved).toContain('Their new ticket');
+    expect(saved).not.toContain('AO-005');
   });
 
   test('retains a competing move as a field decision', async ({ page }) => {
@@ -505,8 +566,7 @@ test.describe('semantic board changes', () => {
         let boardSource = harness.boardSource();
         if (list === 'columns') {
           const board = model.parseBoard(boardSource);
-          board.columns.find((column) => column.id === id).label = external;
-          boardSource = model.serializeBoard(board);
+          boardSource = model.serializeBoard(model.reconfigureColumns(board, config.columns));
         }
         window.dispatchEvent(new MessageEvent('message', { data: {
           type: 'externalChange', status: 'valid', projectConflict: true, fileNames: ['KANBAN-CONFIG.md'],
@@ -607,7 +667,40 @@ test.describe('semantic board changes', () => {
     const source = await boardSource(page);
     expect(source).toContain('AO-007 — External proposal');
     expect(source).toContain('AO-008 — Local proposal');
+    await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
     await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  });
+
+  test('a VS Code save follows the assigned ticket number without duplicating an open ticket', async ({ page }) => {
+    await openBoard(page);
+    await holdOrdinaryAutosave(page);
+    await quickAdd(page, 'Local proposal');
+    await openCardDialog(page, 'AO-007');
+    await page.locator('#cardColumn').selectOption('next');
+    await page.locator('#cardTitle').focus();
+    await page.locator('#cardTitle').evaluate((input) => input.setSelectionRange(4, 4));
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      const done = board.columns.find((column) => column.id === 'done');
+      const external = model.createCard(board, { title: 'External proposal', area: 'internal', columnId: 'done' });
+      external.checked = true;
+      done.cards.push(external);
+      harness.replaceSources({ boardSource: model.serializeBoard(board) });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+    });
+    await expect.poll(() => boardSource(page)).toContain('AO-008 — Local proposal');
+    expect(await boardSource(page)).toContain('AO-007 — External proposal');
+    await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
+    expect(await columnCardIds(page, 'next')).toContain('AO-008');
+    expect(await columnCardIds(page, 'done')).toContain('AO-007');
+    await expect(page.locator('#cardId')).toHaveValue('AO-008');
+    await expect(page.locator('#cardColumn')).toHaveValue('next');
+    await expect(page.locator('#cardTitle')).toBeFocused();
+    expect(await page.locator('#cardTitle').evaluate((input) => input.selectionStart)).toBe(4);
   });
 
   test('does not interrupt a drag when an earlier automatic edit finishes saving', async ({ page }) => {
