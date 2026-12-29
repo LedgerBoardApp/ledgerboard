@@ -36,8 +36,8 @@ These are the invariants of a Git-backed board repository:
 - **Stable identities:** preserve ticket, label, person, and column IDs across files and commits.
   Never renumber an accepted ticket or reuse an ID. If two new proposals claim the same number,
   LedgerBoard gives the local proposal the next free number and follows it in the open board.
-- **Explicit recovery:** after a conflict or incomplete write, stop, preserve a comparison, and make
-  an explicit reload, reapply, replacement, or complete-bundle recovery decision.
+- **Explicit recovery:** after a conflict or incomplete write whose outcome is unknown, stop, preserve
+  a comparison, and make an explicit reload, reapply, replacement, or complete-bundle recovery decision.
 
 LedgerBoard can detect stale local or provider state by comparing the complete base bundle and,
 where an adapter supplies them, revisions. That is not a replacement for Git's concurrency,
@@ -196,6 +196,9 @@ When the browser supports the File System Access API:
 
 Direct browser writes are sequential local file replacements, not an atomic multi-file
 transaction. A different process can still change a file after a reread and before a write.
+If a save sees a newer file whose contents are known, LedgerBoard takes that version and retries.
+If a column rename arrives in separate files, local edits wait until the three files agree and
+then save automatically. The same rules apply to VS Code.
 
 ### Import and explicit re-import
 
