@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { makeZip } from '../../fixtures/project-files.js';
-import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
+import { boardAction, chooseBoardFolder, columnCardIds, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
 import { diagramSource } from './studio-chrome-fixture.mjs';
 
 const require = createRequire(import.meta.url);
@@ -1524,13 +1524,17 @@ test('a folder save takes the assigned ticket number everywhere without duplicat
   await holdOrdinaryAutosave(page);
   await quickAdd(page, 'Local proposal');
   await openCardDialog(page, 'AO-007');
+  await page.locator('#cardColumn').selectOption('next');
   await page.locator('#cardTitle').focus();
   await page.locator('#cardTitle').evaluate((input) => input.setSelectionRange(4, 4));
   await page.evaluate(() => {
     const model = window.LedgerBoardModel;
     const files = window.__standaloneSources;
     const board = model.parseBoard(files['BOARD.md']);
-    board.columns[0].cards.push(model.createCard(board, { title: 'External proposal', area: 'northstar', columnId: 'inbox' }));
+    const done = board.columns.find((column) => column.id === 'done');
+    const external = model.createCard(board, { title: 'External proposal', area: 'northstar', columnId: 'done' });
+    external.checked = true;
+    done.cards.push(external);
     files['BOARD.md'] = model.serializeBoard(board);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
   });
@@ -1538,7 +1542,10 @@ test('a folder save takes the assigned ticket number everywhere without duplicat
   expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('AO-007 — External proposal');
   await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
   await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
+  expect(await columnCardIds(page, 'next')).toContain('AO-008');
+  expect(await columnCardIds(page, 'done')).toContain('AO-007');
   await expect(page.locator('#cardId')).toHaveValue('AO-008');
+  await expect(page.locator('#cardColumn')).toHaveValue('next');
   await expect(page.locator('#cardTitle')).toBeFocused();
   expect(await page.locator('#cardTitle').evaluate((input) => input.selectionStart)).toBe(4);
   await page.locator('#cardPanelClose').click();

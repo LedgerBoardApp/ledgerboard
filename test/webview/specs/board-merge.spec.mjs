@@ -677,13 +677,17 @@ test.describe('semantic board changes', () => {
     await holdOrdinaryAutosave(page);
     await quickAdd(page, 'Local proposal');
     await openCardDialog(page, 'AO-007');
+    await page.locator('#cardColumn').selectOption('next');
     await page.locator('#cardTitle').focus();
     await page.locator('#cardTitle').evaluate((input) => input.setSelectionRange(4, 4));
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
       const model = window.LedgerBoardModel;
       const board = model.parseBoard(harness.boardSource());
-      board.columns[0].cards.push(model.createCard(board, { title: 'External proposal', area: 'internal', columnId: 'inbox' }));
+      const done = board.columns.find((column) => column.id === 'done');
+      const external = model.createCard(board, { title: 'External proposal', area: 'internal', columnId: 'done' });
+      external.checked = true;
+      done.cards.push(external);
       harness.replaceSources({ boardSource: model.serializeBoard(board) });
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
     });
@@ -691,7 +695,10 @@ test.describe('semantic board changes', () => {
     expect(await boardSource(page)).toContain('AO-007 — External proposal');
     await expect(page.locator('[data-card-id="AO-008"]')).toContainText('Local proposal');
     await expect(page.locator('.kanban-card').filter({ hasText: 'Local proposal' })).toHaveCount(1);
+    expect(await columnCardIds(page, 'next')).toContain('AO-008');
+    expect(await columnCardIds(page, 'done')).toContain('AO-007');
     await expect(page.locator('#cardId')).toHaveValue('AO-008');
+    await expect(page.locator('#cardColumn')).toHaveValue('next');
     await expect(page.locator('#cardTitle')).toBeFocused();
     expect(await page.locator('#cardTitle').evaluate((input) => input.selectionStart)).toBe(4);
   });

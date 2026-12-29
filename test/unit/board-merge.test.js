@@ -94,24 +94,29 @@ test('file renames keep the assigned ticket once through review, watcher and sav
     card.id = id;
     doc.columns[0].cards.push(card);
   });
-  const local = add(base, 'Local proposal');
-  const external = add(base, 'External proposal');
+  const local = editBundle(add(base, 'Local proposal'), (doc) => model.moveCard(doc, 'AO-005', 'next'));
+  const external = editBundle(add(base, 'External proposal'), (doc) => model.moveCard(doc, 'AO-005', 'done'));
   const review = model.reconcileFileBundle({ base, local, external, renames: { 'AO-005': 'AO-006' } });
   assert.deepEqual(review.renames, { 'AO-005': 'AO-006' });
   assert.deepEqual(review.base, external);
-  assert.deepEqual(ids(review.bundle.boardSource), ['AO-001', 'AO-002', 'AO-003', 'AO-004', 'AO-005', 'AO-006']);
+  assert.deepEqual(ids(review.bundle.boardSource), ['AO-001', 'AO-002', 'AO-003', 'AO-004']);
+  assert.deepEqual(ids(review.bundle.boardSource, 'next'), ['AO-006']);
+  assert.deepEqual(ids(review.bundle.boardSource, 'done'), ['AO-005']);
   assert.equal(model.findCard(model.parseBoard(review.bundle.boardSource), 'AO-005').card.title, 'External proposal');
   assert.equal(model.findCard(model.parseBoard(review.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
+  assert.equal(model.findCard(model.parseBoard(review.bundle.boardSource), 'AO-005').column.id, 'done');
+  assert.equal(model.findCard(model.parseBoard(review.bundle.boardSource), 'AO-006').column.id, 'next');
   const watcher = model.reconcileFileBundle({ base: review.base, local: review.bundle, external: review.base });
   assert.deepEqual(watcher.base, external);
   assert.deepEqual(watcher.renames, undefined);
-  const saved = add(external, 'Local proposal', 'AO-006');
+  const saved = editBundle(add(external, 'Local proposal', 'AO-006'), (doc) => model.moveCard(doc, 'AO-006', 'next'));
   const result = model.reconcileFileBundle({ base: watcher.base, local: watcher.bundle, external: saved,
     renames: { 'AO-005': 'AO-006' } });
   assert.deepEqual(result.base, saved);
   assert.deepEqual(ids(result.bundle.boardSource), ids(saved.boardSource));
   assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
-  assert.equal(model.parseBoard(result.bundle.boardSource).columns[0].cards.filter((card) => card.title === 'Local proposal').length, 1);
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-006').column.id, 'next');
+  assert.equal(model.parseBoard(result.bundle.boardSource).columns.flatMap((column) => column.cards).filter((card) => card.title === 'Local proposal').length, 1);
 });
 
 test('assigned numbers keep a newer local ticket and remove an already copied original', () => {
