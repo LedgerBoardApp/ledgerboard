@@ -286,10 +286,11 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('#welcomePanel')).toBeHidden();
   });
 
-  test('keeps a ticket edit opened while an external refresh is in flight', async ({ page }) => {
+  test('keeps a ticket edit open and adopts disjoint data while an external refresh is in flight', async ({ page }) => {
     await openBoard(page);
     await page.evaluate(() => window.ledgerboardHarness.holdExternalReloads());
     await externalWrite(page, { board: RENAME_AO_002 });
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('externally');
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Typed during the refresh');
 
@@ -298,6 +299,6 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('#externalChangeNotice')).toBeVisible();
     await expect(page.locator('#cardDialog')).toBeVisible();
     await expect(page.locator('#cardTitle')).toHaveValue('Typed during the refresh');
-    await expect(page.locator('[data-card-id="AO-002"]')).not.toContainText('externally');
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('externally');
   });
 });

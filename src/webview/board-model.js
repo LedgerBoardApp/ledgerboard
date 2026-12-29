@@ -27,6 +27,7 @@
   const MAX_DESCRIPTION_LENGTH = 10000;
   const COLUMN_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
   const COLUMN_MARKER_PATTERN = /^##\s+(.+?)\s*<!--\s*ledgerboard-column:([a-z0-9][a-z0-9-]*)\s*-->\s*$/;
+  const UNSAFE_CONFIG = /(^|\.)(__proto__|constructor|prototype)(\.|$)/;
   const CONFIG_FENCE_PATTERN = /```json\s*([\s\S]*?)```/i;
   const BUNDLE_FORMAT_VERSION = 1;
   const SUPPORTED_BUNDLE_VERSIONS = Object.freeze([BUNDLE_FORMAT_VERSION]);
@@ -782,11 +783,8 @@
   }
 
   function questionPath(field) {
-    const path = field.split(".");
-    if (path.some((part) => ["__proto__", "constructor", "prototype"].includes(part))) {
-      throw new Error("This settings field cannot be changed.");
-    }
-    return path;
+    if (UNSAFE_CONFIG.test(field)) throw new Error("This settings field cannot be changed.");
+    return field.split(".");
   }
 
   function configQuestionValue(config, path) {
@@ -917,7 +915,6 @@
     }
     const parts = questionPath(field);
     const key = parts.pop();
-    if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("This settings field cannot be changed.");
     let parent = config;
     for (const part of parts) {
       parent = Array.isArray(parent) ? parent.find((item) => item.id === part)
@@ -1124,9 +1121,14 @@
     pending = renumberBoardQuestions(pending, numbered.numbers);
     const known = { ...boardQuestions(pending), ...boardQuestions(conflicts) };
     for (const id of Object.keys(resolutions)) delete known[id];
+    const unsafe = {};
+    for (const [id, question] of Object.entries(known)) if (question.scope === "config" && UNSAFE_CONFIG.test(question.field)) {
+      unsafe[id] = question;
+      delete known[id];
+    }
     const merged = mergeBoardBundles({ base: numbered.base, local, external, resolutions, keepNewTickets: true, project: true, pending: known, strictExternal: true });
     if (merged.conflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
-      return { base, bundle: local, questions: known, conflicts: merged.conflicts, changes: [] };
+      return { base, bundle: local, questions: known, conflicts: [...merged.conflicts, ...Object.values(unsafe)], changes: [] };
     }
     for (const question of conflicts.filter(fieldQuestion)) if (known[question.id]) {
       const value = questionValue(local, question);
@@ -1136,7 +1138,7 @@
       incoming: true, when });
     const numbers = { ...numbered.numbers, ...merged.renames };
     return { base: external, bundle: open.bundle, questions: open.questions,
-      conflicts: [...Object.values(open.questions), ...[...conflicts, ...merged.conflicts].filter((conflict) => !fieldQuestion(conflict))],
+      conflicts: [...Object.values(open.questions), ...Object.values(unsafe), ...[...conflicts, ...merged.conflicts].filter((conflict) => !fieldQuestion(conflict))],
       changes: merged.changes, ...(Object.keys(numbers).length ? { renames: numbers } : {}) };
   }
 

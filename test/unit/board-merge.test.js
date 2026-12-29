@@ -719,6 +719,16 @@ test('stale ticket questions disappear when neither copy contains the ticket and
   assert.deepEqual(ids(result.bundle.boardSource), ['AO-002']);
 });
 
+test('an unsafe host field remains visible without being projected into the board', () => {
+  const base = bundle();
+  const conflict = { id: 'config:__proto__.polluted', scope: 'config', kind: 'field', field: '__proto__.polluted', local: null, external: true };
+  const result = model.reconcileFileBundle({ base, local: base, external: base, conflicts: [conflict] });
+  assert.deepEqual(result.bundle, base);
+  assert.deepEqual(result.conflicts, [conflict]);
+  assert.deepEqual(model.reconcileFileBundle({ base, local: base, external: base, pending: { [conflict.id]: conflict } }).conflicts, [conflict]);
+  assert.throws(() => model.applyBoardQuestions(base, { [conflict.id]: conflict }, 'external'), /This settings field cannot be changed/);
+});
+
 test('an unknown setting removed here stays removed when another copy changes it', () => {
   const base = bundle(undefined, fixtures.FUTURE_FIELDS_CONFIG);
   const local = bundle(undefined, configChange(base.configSource, (config) => { delete config.workspace.futureWorkspaceField; }));

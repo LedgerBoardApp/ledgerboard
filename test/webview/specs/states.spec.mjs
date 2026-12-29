@@ -186,7 +186,9 @@ test.describe('load, save, and recovery states', () => {
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Keep this local edit');
     await page.locator('#cardPanelClose').click();
-    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'externalChange', fileName: 'BOARD.md', status: 'valid',
+    } })));
     await expect(page.locator('#externalChangeNotice')).toBeVisible();
     await boardAction(page, '#reloadButton');
     await expect(page.locator('#appConfirmDialog')).toBeVisible();
@@ -549,7 +551,9 @@ test.describe('load, save, and recovery states', () => {
     await page.locator('#cardTitle').fill('Local work in progress');
     await page.locator('#cardPanelClose').click();
 
-    await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
+    await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'externalChange', fileName: 'BOARD.md', status: 'valid',
+    } })));
 
     await expect(page.locator('#saveStateLabel')).toHaveText('External change');
     await expect(page.locator('#statusMessage')).toContainText('Your unsaved changes are kept');

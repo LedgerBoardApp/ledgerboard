@@ -3715,7 +3715,7 @@
     ] });
     if (answer !== "confirm") return false;
     if (target.identity !== state.boardIdentity || target.project !== state.project?.id || target.storage !== state.storageMode
-        || target.external !== state.externalChange || target.merge !== state.mergeExternal || target.recovery !== state.storageRecovery
+        || target.external !== state.externalChange || !model.sameMergeValue(target.merge, state.mergeExternal) || target.recovery !== state.storageRecovery
         || (target.board !== state.boardSource || target.config !== state.configSource || target.history !== state.historySource)
           && (hasPendingBoardChanges() || state.externalChange || state.mergeExternal)) {
       showToast("The board changed while this question was open. Check it and try again.", "warning");
@@ -12022,7 +12022,7 @@
         manual,
         quiet,
         automatic: !manual,
-        automaticMove: state.autoSaveMove && canAutosaveMove(),
+        automaticMove: state.autoSaveMove,
         resolved,
         project: Boolean(state.project),
         duplicateSources,
@@ -12323,7 +12323,7 @@
     }
     finishSaveOperation(state.activeSaveOperation?.id);
     const concurrent = !state.project && usesSemanticMerge() && window.LedgerBoardStorage.canReconcileSave(failure);
-    if (pending && (pending.autoCommit || concurrent) && failure?.code === "stale-conflict" && (!failure.recovery || concurrent)
+    if (pending && (pending.autoCommit || concurrent && failure.recovery) && failure?.code === "stale-conflict" && (!failure.recovery || concurrent)
       && !failure.documentDiskDivergence && state.mergeRetries < MERGE_RETRY_LIMIT) {
       state.mergeRetries += 1;
       if (failure.current) takeFileBundle(failure.current, [], undefined, { base: arrivedSaveBundle(pending, failure.current) });
